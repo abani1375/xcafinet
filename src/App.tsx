@@ -21,10 +21,12 @@ const siteStyleOptions = [
   { id: 'colored', label: 'رنگی', description: 'سایه‌ها و سطح‌ها با رنگ تأکیدی هماهنگ‌اند.' },
 ] as const
 type SiteStyle = typeof siteStyleOptions[number]['id']
-type AdminSettingsSection = 'profile' | 'catalog' | 'events' | 'print' | 'analytics' | 'seo' | 'security' | 'payment' | 'chat' | 'appearance'
+type AdminSettingsSection = 'profile' | 'catalog' | 'events' | 'print' | 'analytics' | 'seo' | 'security' | 'payment' | 'chat' | 'support' | 'social' | 'contact' | 'appearance'
 type AppearanceTab = 'site' | 'header'
 type AppearanceStyleGroup = 'simple' | 'neumorphic'
 type ColleagueChatSettings = { enabled: boolean; maxFileSizeMb: 1 | 2; retentionHours: 12 | 24 }
+type SocialNetwork = { id: string; url: string; icon: string }
+type ContactInfo = { address: string; phone: string; mapUrl: string }
 type PrintMode = 'blackAndWhite' | 'color'
 const printPaperTypes = [
   { id: 'a3', label: 'A3', dimensions: '۲۹٫۷ × ۴۲ سانتی‌متر' },
@@ -150,6 +152,11 @@ const colleagueChatMessagesStorageKey = 'xcafinet-colleague-chat-messages'
 const managerPrivateChatMessagesStorageKey = 'xcafinet-manager-private-chat-messages'
 const colleagueChatSettingsStorageKey = 'xcafinet-colleague-chat-settings'
 const printSettingsStorageKey = 'xcafinet-print-settings'
+const supportPageCodeStorageKey = 'xcafinet-support-page-code'
+const socialNetworksStorageKey = 'xcafinet-social-networks'
+const contactInfoStorageKey = 'xcafinet-contact-info'
+const goftinoWidgetId = '5qkMYj'
+const goftinoScriptElementId = 'goftino-widget-loader'
 const colleagueChatCleanupEvent = 'xcafinet-colleague-chat-cleanup'
 const demoOrdersStorageKey = 'xcafinet-demo-orders'
 const demoUserId = 'demo-user-negar'
@@ -160,6 +167,11 @@ const demoAdminWalletBalance = 128_400_000
 const demoOperators = [{ id: 'demo-operator-sara', fullName: 'سارا احمدی', isAvailable: true }]
 const maxDemoDocumentSize = 2 * 1024 * 1024
 const defaultColleagueChatSettings: ColleagueChatSettings = { enabled: true, maxFileSizeMb: 2, retentionHours: 24 }
+const defaultContactInfo: ContactInfo = {
+  address: 'اصفهان، شهرک شهید کشوری، بلوار گلستان، خیابان گلستان ۴، مجتمع تجاری شماره ۱',
+  phone: '09103584838',
+  mapUrl: '',
+}
 const profileImagesStorageKey = 'xcafinet-profile-images'
 const maxBirthDate = new Date()
 const themeStorageKey = 'xcafinet-theme'
@@ -415,6 +427,210 @@ function parseInternetUtcTime(value: unknown): number {
   }
 
   return timestamp
+}
+
+function loadSupportPageCode(): string {
+  try {
+    return localStorage.getItem(supportPageCodeStorageKey) ?? ''
+  } catch (error) {
+    console.error('Could not load the saved support page code.', error)
+    return ''
+  }
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function isSocialNetwork(value: unknown): value is SocialNetwork {
+  return typeof value === 'object'
+    && value !== null
+    && 'id' in value
+    && 'url' in value
+    && 'icon' in value
+    && typeof value.id === 'string'
+    && value.id.length > 0
+    && typeof value.url === 'string'
+    && isHttpUrl(value.url)
+    && typeof value.icon === 'string'
+    && value.icon.startsWith('data:image/webp;base64,')
+}
+
+function loadSocialNetworks(): SocialNetwork[] {
+  try {
+    const stored = localStorage.getItem(socialNetworksStorageKey)
+    if (stored === null) return []
+
+    const parsed: unknown = JSON.parse(stored)
+    if (Array.isArray(parsed) && parsed.every(isSocialNetwork)) return parsed
+
+    console.error('Stored social network settings have an invalid format; starting with an empty list.')
+  } catch (error) {
+    console.error('Could not load saved social network settings.', error)
+  }
+
+  return []
+}
+
+function isContactInfo(value: unknown): value is ContactInfo {
+  if (typeof value !== 'object' || value === null || !('address' in value) || !('phone' in value) || !('mapUrl' in value)) return false
+  if (typeof value.address !== 'string' || value.address.trim().length === 0) return false
+  if (typeof value.phone !== 'string' || !/^[+\d\s()-]+$/.test(normalizeDigits(value.phone)) || !/\d/.test(normalizeDigits(value.phone))) return false
+  return typeof value.mapUrl === 'string' && (value.mapUrl.trim() === '' || isHttpUrl(value.mapUrl))
+}
+
+function loadContactInfo(): ContactInfo {
+  try {
+    const stored = localStorage.getItem(contactInfoStorageKey)
+    if (stored === null) return defaultContactInfo
+
+    const parsed: unknown = JSON.parse(stored)
+    if (isContactInfo(parsed)) return parsed
+
+    console.error('Stored contact information has an invalid format; using the default details.')
+  } catch (error) {
+    console.error('Could not load the saved contact information.', error)
+  }
+
+  return defaultContactInfo
+}
+
+function getSocialNetworkLabel(url: string): string {
+  return new URL(url).hostname.replace(/^www\./, '')
+}
+
+function createSupportPageDocument(source: string): string {
+  const serializedSource = JSON.stringify(source).replace(/</g, '\\u003c')
+  return `<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://unpkg.com; connect-src https:; img-src data: https:; style-src 'unsafe-inline' https:; font-src https:; base-uri 'none'; form-action 'none'">
+  <title>پشتیبانی آنلاین</title>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+    const supportSource = ${serializedSource};
+    const root = document.getElementById('root');
+    if (!supportSource.trim()) {
+      root.textContent = 'هنوز کدی برای صفحهٔ پشتیبانی ذخیره نشده است.';
+    } else {
+      try {
+        const compiled = Babel.transform(supportSource, { presets: [['env', { modules: 'commonjs' }], ['react', { runtime: 'classic' }]] }).code;
+        const moduleState = { exports: {} };
+        const requireModule = (name) => {
+          if (name === 'react') return React;
+          if (name === 'react-dom' || name === 'react-dom/client') return ReactDOM;
+          throw new Error('ماژول پشتیبانی‌شده نیست: ' + name);
+        };
+        const renderComponent = 'const SupportComponent = module.exports.default || module.exports.SupportPage || (typeof SupportPage !== "undefined" ? SupportPage : null) || (typeof App !== "undefined" ? App : null) || (typeof module.exports === "function" ? module.exports : null); if (typeof SupportComponent !== "function") throw new Error("یک کامپوننت به نام SupportPage یا App تعریف کنید."); ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(SupportComponent));';
+        new Function('React', 'ReactDOM', 'require', 'module', 'exports', compiled + '\\n' + renderComponent)(React, ReactDOM, requireModule, moduleState, moduleState.exports);
+      } catch (error) {
+        root.textContent = error instanceof Error ? error.message : 'اجرای صفحهٔ پشتیبانی ناموفق بود.';
+      }
+    }
+  </script>
+</body>
+</html>`
+}
+
+type GoftinoWidgetApi = {
+  t: () => HTMLIFrameElement | null
+  open: () => void
+  close: () => void
+}
+
+let goftinoWidgetReadyPromise: Promise<GoftinoWidgetApi> | null = null
+
+function getGoftinoWidgetApi(): GoftinoWidgetApi | null {
+  return (window as Window & { Goftino?: GoftinoWidgetApi }).Goftino ?? null
+}
+
+function isGoftinoWidgetReady(api: GoftinoWidgetApi): boolean {
+  const widgetFrameWindow = api.t()?.contentWindow as (Window & { openbigwin?: () => void }) | null | undefined
+  return typeof widgetFrameWindow?.openbigwin === 'function'
+}
+
+function hideGoftinoLauncher(api: GoftinoWidgetApi): void {
+  const widgetDocument = api.t()?.contentDocument
+  if (!widgetDocument?.head) throw new Error('Could not access the Goftino widget document.')
+  if (widgetDocument.getElementById('xcafinet-goftino-launcher-style')) return
+
+  const style = widgetDocument.createElement('style')
+  style.id = 'xcafinet-goftino-launcher-style'
+  style.textContent = '#box-widget-icon{display:none!important;visibility:hidden!important;pointer-events:none!important}'
+  widgetDocument.head.appendChild(style)
+}
+
+function loadGoftinoWidget(): Promise<GoftinoWidgetApi> {
+  const existingApi = getGoftinoWidgetApi()
+  if (existingApi && isGoftinoWidgetReady(existingApi)) return Promise.resolve(existingApi)
+  if (goftinoWidgetReadyPromise) return goftinoWidgetReadyPromise
+
+  let storedUserId: string | null
+  try {
+    storedUserId = localStorage.getItem(`goftino_${goftinoWidgetId}`)
+  } catch (error) {
+    return Promise.reject(error)
+  }
+
+  const loadingPromise = new Promise<GoftinoWidgetApi>((resolve, reject) => {
+    let settled = false
+    let script = document.getElementById(goftinoScriptElementId) as HTMLScriptElement | null
+    const cleanup = () => {
+      window.clearTimeout(timeoutId)
+      window.removeEventListener('goftino_ready', handleReady)
+      script?.removeEventListener('error', handleScriptError)
+    }
+    const fail = (error: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(error)
+    }
+    const handleReady = () => {
+      const api = getGoftinoWidgetApi()
+      if (!api) {
+        fail(new Error('Goftino widget reported ready without exposing its API.'))
+        return
+      }
+
+      settled = true
+      cleanup()
+      resolve(api)
+    }
+    const handleScriptError = () => fail(new Error('The Goftino widget script failed to load.'))
+    const timeoutId = window.setTimeout(() => fail(new Error('Timed out while loading the Goftino widget.')), 20000)
+
+    window.addEventListener('goftino_ready', handleReady, { once: true })
+    if (!script) {
+      script = document.createElement('script')
+      script.id = goftinoScriptElementId
+      script.type = 'text/javascript'
+      script.async = true
+      script.addEventListener('error', handleScriptError, { once: true })
+      script.src = `https://www.goftino.com/widget/${goftinoWidgetId}${storedUserId ? `?o=${encodeURIComponent(storedUserId)}` : ''}`
+      document.head.appendChild(script)
+    } else {
+      script.addEventListener('error', handleScriptError, { once: true })
+    }
+  })
+
+  goftinoWidgetReadyPromise = loadingPromise.catch((error: unknown) => {
+    goftinoWidgetReadyPromise = null
+    throw error
+  })
+  return goftinoWidgetReadyPromise
 }
 
 function daysUntil(value: string): number {
@@ -903,6 +1119,8 @@ type IconName =
   | 'lock'
   | 'printer'
   | 'truck'
+  | 'phone'
+  | 'mapPin'
 
 const iconPaths: Record<IconName, ReactNode> = {
   home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-7h6v7" /></>,
@@ -940,6 +1158,8 @@ const iconPaths: Record<IconName, ReactNode> = {
   lock: <><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" /></>,
   printer: <><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7zM17 11h.01" /></>,
   truck: <><path d="M3 6h11v12H3zM14 10h4l3 3v5h-7zM17 10v3h4" /><circle cx="7.5" cy="18" r="2" /><circle cx="17.5" cy="18" r="2" /></>,
+  phone: <><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.4 19.4 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 2.8a2 2 0 0 1-.6 1.8L7.7 9.6a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 1.8-.6l2.8.5a2 2 0 0 1 1.7 2Z" /></>,
+  mapPin: <><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
 }
 
 function Icon({ name, size = 20, className = '' }: { name: IconName; size?: number; className?: string }) {
@@ -956,6 +1176,26 @@ function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }
     <button className="theme-toggle-button" type="button" aria-label={`تغییر به ${nextThemeLabel}`} aria-pressed={theme === 'dark'} title={`تغییر به ${nextThemeLabel}`} onClick={onToggle}>
       <Icon name={theme === 'light' ? 'moon' : 'sun'} size={18} />
     </button>
+  )
+}
+
+function SandboxedSupportChat({ source }: { source: string }) {
+  return (
+    <section className="panel appearance-panel support-chat-panel">
+      <div className="panel-heading">
+        <div className="catalog-manager-heading">
+          <span className="metric-icon purple"><Icon name="support" size={19} /></span>
+          <div><h2>پشتیبانی آنلاین</h2><p>گفت‌وگو با تیم پشتیبانی</p></div>
+        </div>
+      </div>
+      <iframe
+        className="support-chat-frame"
+        title="گفت‌وگوی پشتیبانی آنلاین"
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        srcDoc={createSupportPageDocument(source)}
+      />
+    </section>
   )
 }
 
@@ -1223,6 +1463,85 @@ const orders = [
   { id: 'XC-2035', service: 'توسعه وب‌سایت', date: '۲۳ آبان، ۰۹:۱۵', amount: '۳۸,۰۰۰,۰۰۰', status: 'تکمیل شده', tone: 'blue', initials: 'و' },
 ]
 
+const siteFooterYearFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+  year: 'numeric',
+  timeZone: 'Asia/Tehran',
+})
+const siteFooterYear = siteFooterYearFormatter.format(new Date())
+
+function SiteFooter({ contactInfo, socialNetworks, onNavigate }: {
+  contactInfo: ContactInfo
+  socialNetworks: SocialNetwork[]
+  onNavigate: (section: string) => void
+}) {
+  const sections = [
+    { title: 'دسترسی سریع', links: ['خانه', 'خدمات', 'رویدادها'] },
+    { title: 'خدمات و راهنما', links: ['خدمات چاپ و تکثیر', 'درباره ما', 'تماس با ما'] },
+  ]
+
+  return (
+    <footer className="site-footer">
+      <div className="site-footer-content">
+        <section className="site-footer-brand">
+          <div className="site-footer-brand-heading">
+            <img src="/kafinet-x-logo.png" alt="" />
+            <strong>کافی‌نت ایکس</strong>
+          </div>
+          <p>خدمات دیجیتال و اداری، ساده‌تر و قابل‌پیگیری.</p>
+          {socialNetworks.length > 0 && (
+            <nav className="site-footer-social-links" aria-label="شبکه‌های اجتماعی">
+              {socialNetworks.map((network) => {
+                const label = getSocialNetworkLabel(network.url)
+                return (
+                  <a key={network.id} href={network.url} target="_blank" rel="noopener noreferrer" aria-label={`باز کردن ${label} در برگهٔ جدید`} title={label}>
+                    <img src={network.icon} alt="" />
+                  </a>
+                )
+              })}
+            </nav>
+          )}
+        </section>
+        {sections.map((section) => (
+          <nav className="site-footer-column" aria-label={section.title} key={section.title}>
+            <h2>{section.title}</h2>
+            {section.links.map((link) => (
+              <button type="button" key={link} onClick={() => onNavigate(link)}>{link}</button>
+            ))}
+          </nav>
+        ))}
+        <section className="site-footer-column site-footer-contact">
+          <h2>تماس با ما</h2>
+          <p><Icon name="mapPin" size={15} />{contactInfo.address}</p>
+          <a href={`tel:${normalizeDigits(contactInfo.phone).replace(/[^\d+]/g, '')}`}><Icon name="phone" size={14} /><span dir="ltr">{contactInfo.phone}</span></a>
+          {contactInfo.mapUrl.trim() && <a className="site-footer-map" href={contactInfo.mapUrl} target="_blank" rel="noopener noreferrer">مشاهدهٔ موقعیت روی نقشه</a>}
+        </section>
+      </div>
+      <div className="site-footer-copyright">© {siteFooterYear} - تمامی حقوق برای سایت کافی‌نت ایکس محفوظ می‌باشد.</div>
+      <div className="login-showcase-wave site-footer-wave" aria-hidden="true">
+        <svg className="waves site-footer-wave-back" viewBox="0 24 150 28" preserveAspectRatio="none">
+          <defs>
+            <path id="site-footer-wave-back-shape" d="M-160 44c30 0 58-18 88-18s58 18 88 18 58-18 88-18 58 18 88 18v44h-352z" />
+          </defs>
+          <g className="parallax">
+            <use className="footer-wave-four" href="#site-footer-wave-back-shape" x="48" y="7" />
+            <use className="footer-wave-two" href="#site-footer-wave-back-shape" x="48" y="3" />
+          </g>
+        </svg>
+        <span className="site-footer-wave-wordmark">xcafinet</span>
+        <svg className="waves site-footer-wave-front" viewBox="0 24 150 28" preserveAspectRatio="none">
+          <defs>
+            <path id="site-footer-wave-front-shape" d="M-160 44c30 0 58-18 88-18s58 18 88 18 58-18 88-18 58 18 88 18v44h-352z" />
+          </defs>
+          <g className="parallax">
+            <use className="footer-wave-three" href="#site-footer-wave-front-shape" x="48" y="5" />
+            <use className="footer-wave-one" href="#site-footer-wave-front-shape" x="48" y="0" />
+          </g>
+        </svg>
+      </div>
+    </footer>
+  )
+}
+
 function App() {
   const [role, setRole] = useState<Role>('user')
   const [profileImages, setProfileImages] = useState<Partial<Record<Role, string>>>(loadProfileImages)
@@ -1233,6 +1552,11 @@ function App() {
   const [siteStyle, setSiteStyle] = useState<SiteStyle>(loadSiteStyle)
   const [colleagueChatSettings, setColleagueChatSettings] = useState<ColleagueChatSettings>(loadColleagueChatSettings)
   const [printSettings, setPrintSettings] = useState<PrintSettings>(loadPrintSettings)
+  const [supportPageCode, setSupportPageCode] = useState(loadSupportPageCode)
+  const [socialNetworks, setSocialNetworks] = useState<SocialNetwork[]>(loadSocialNetworks)
+  const [socialNetworksRevision, setSocialNetworksRevision] = useState(0)
+  const [contactInfo, setContactInfo] = useState<ContactInfo>(loadContactInfo)
+  const [contactInfoRevision, setContactInfoRevision] = useState(0)
   useLayoutEffect(() => {
     const appShell = document.querySelector<HTMLElement>('.app-shell')
     if (!appShell) throw new Error('Could not find the app shell to sync the page background.')
@@ -1255,8 +1579,16 @@ function App() {
   const [noticeOpen, setNoticeOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [supportMenuOpen, setSupportMenuOpen] = useState(false)
+  const [supportWidgetError, setSupportWidgetError] = useState('')
+  const [mobileSupportFullScreen, setMobileSupportFullScreen] = useState(false)
   const compactSupportMenuRef = useRef<HTMLDivElement>(null)
   const desktopSupportMenuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const className = 'goftino-mobile-fullscreen'
+    document.documentElement.classList.toggle(className, mobileSupportFullScreen)
+    return () => document.documentElement.classList.remove(className)
+  }, [mobileSupportFullScreen])
 
   useEffect(() => {
     const syncSettings = (event: StorageEvent) => {
@@ -1264,6 +1596,15 @@ function App() {
         const settings = loadColleagueChatSettings()
         setColleagueChatSettings(settings)
         if (!settings.enabled) setActivePage((current) => current === 'چت همکاران' ? 'داشبورد' : current)
+      }
+      if (event.key === supportPageCodeStorageKey || event.key === null) setSupportPageCode(loadSupportPageCode())
+      if (event.key === socialNetworksStorageKey || event.key === null) {
+        setSocialNetworks(loadSocialNetworks())
+        setSocialNetworksRevision((revision) => revision + 1)
+      }
+      if (event.key === contactInfoStorageKey || event.key === null) {
+        setContactInfo(loadContactInfo())
+        setContactInfoRevision((revision) => revision + 1)
       }
     }
 
@@ -1317,6 +1658,42 @@ function App() {
     }
 
     setPrintSettings(settings)
+    return true
+  }
+
+  const saveSupportPageCode = (code: string): boolean => {
+    try {
+      localStorage.setItem(supportPageCodeStorageKey, code)
+    } catch (error) {
+      console.error('Could not save the support page code.', error)
+      return false
+    }
+
+    setSupportPageCode(code)
+    return true
+  }
+
+  const saveSocialNetworks = (networks: SocialNetwork[]): boolean => {
+    try {
+      localStorage.setItem(socialNetworksStorageKey, JSON.stringify(networks))
+    } catch (error) {
+      console.error('Could not save social network settings.', error)
+      return false
+    }
+
+    setSocialNetworks(networks)
+    return true
+  }
+
+  const saveContactInfo = (info: ContactInfo): boolean => {
+    try {
+      localStorage.setItem(contactInfoStorageKey, JSON.stringify(info))
+    } catch (error) {
+      console.error('Could not save contact information.', error)
+      return false
+    }
+
+    setContactInfo(info)
     return true
   }
 
@@ -1756,6 +2133,39 @@ function App() {
     setSupportMenuOpen(false)
   }
 
+  const openOnlineSupport = () => {
+    setSupportMenuOpen(false)
+    setSupportWidgetError('')
+    void loadGoftinoWidget()
+      .then((api) => {
+        hideGoftinoLauncher(api)
+        setMobileSupportFullScreen(window.matchMedia('(max-width: 1120px)').matches)
+        api.open()
+      })
+      .catch((error: unknown) => {
+        console.error('Could not open the Goftino support widget.', error)
+        setMobileSupportFullScreen(false)
+        setSupportWidgetError('پشتیبانی آنلاین بارگذاری نشد؛ اتصال اینترنت و مجاز بودن دامنه را بررسی کنید.')
+      })
+  }
+
+  const closeMobileSupport = () => {
+    getGoftinoWidgetApi()?.close()
+    setMobileSupportFullScreen(false)
+  }
+
+  const openCustomSupportPreview = () => {
+    setActiveNav('حساب کاربری')
+    setActivePage('پشتیبانی آنلاین')
+    setSupportMenuOpen(false)
+  }
+
+  const openAiAssistant = () => {
+    setActiveNav('حساب کاربری')
+    setActivePage('دستیار هوش مصنوعی')
+    setSupportMenuOpen(false)
+  }
+
   const toggleTheme = () => setTheme((current) => current === 'light' ? 'dark' : 'light')
 
   const contentTitle = activeNav === 'خانه' || activeNav === 'حساب کاربری'
@@ -1777,8 +2187,8 @@ function App() {
       : true).length
   const supportMenuItems = (
     <>
-      <button type="button" role="menuitem" onClick={openSupportConversations}><Icon name="sparkle" size={17} /> دستیار هوش مصنوعی</button>
-      <button type="button" role="menuitem" onClick={openSupportConversations}><Icon name="chat" size={17} /> پشتیبانی آنلاین</button>
+      <button type="button" role="menuitem" onClick={openAiAssistant}><Icon name="sparkle" size={17} /> دستیار هوش مصنوعی</button>
+      <button type="button" role="menuitem" onClick={openOnlineSupport}><Icon name="chat" size={17} /> پشتیبانی آنلاین</button>
     </>
   )
 
@@ -1822,6 +2232,26 @@ function App() {
             <HeaderLiveClock />
           </nav>
           <div className="topbar-actions">
+              {socialNetworks.length > 0 && (
+                <nav className="header-social-links" aria-label="شبکه‌های اجتماعی">
+                  {socialNetworks.map((network) => {
+                    const label = getSocialNetworkLabel(network.url)
+                    return (
+                      <a
+                        key={network.id}
+                        className="header-social-link"
+                        href={network.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`باز کردن ${label} در برگهٔ جدید`}
+                        title={label}
+                      >
+                        <img src={network.icon} alt="" />
+                      </a>
+                    )
+                  })}
+                </nav>
+              )}
               <label className="search-box">
                 <Icon name="search" size={18} />
                 <input aria-label="جستجو" placeholder="جستجو در کافی‌نت ایکس..." value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -1933,15 +2363,16 @@ function App() {
 
           <section className="dashboard">
             {activeNav !== 'خانه' && activeNav !== 'حساب کاربری' ? (
-              <SectionPage section={activeNav} role={role} events={events} catalog={catalog} onOpenService={openEventService} onOpenContact={openSupportConversations} walletBalance={demoWalletBalance} />
+              <SectionPage section={activeNav} role={role} events={events} catalog={catalog} onOpenService={openEventService} onOpenContact={openSupportConversations} contactInfo={contactInfo} walletBalance={demoWalletBalance} />
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} />
             ) : (
-              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} />
+              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} />
             )}
           </section>
         </div>
       </main>}
+      <SiteFooter contactInfo={contactInfo} socialNetworks={socialNetworks} onNavigate={setActiveNav} />
       <footer className={`mobile-bottom-nav ${isServices ? 'service-bottom-nav' : ''}`} aria-label="ناوبری اصلی پایین صفحه">
         <button className={`mobile-service-launch ${activeNav === 'خدمات' ? 'active' : ''}`} type="button" onClick={() => setActiveNav('خدمات')} aria-label="خدمات" title="خدمات">
           <Icon name="grid" size={21} />
@@ -1967,6 +2398,18 @@ function App() {
       <div className="desktop-theme-toggle">
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </div>
+      {supportWidgetError && (
+        <div className="support-widget-error" role="alert">
+          <span>{supportWidgetError}</span>
+          <button type="button" aria-label="بستن پیام خطا" onClick={() => setSupportWidgetError('')}><Icon name="close" size={16} /></button>
+        </div>
+      )}
+      {mobileSupportFullScreen && (
+        <button className="mobile-support-fullscreen-close" type="button" onClick={closeMobileSupport}>
+          <Icon name="close" size={17} />
+          <span>بازگشت</span>
+        </button>
+      )}
     </div>
   )
 }
@@ -3275,6 +3718,7 @@ function SectionPage({
   catalog,
   onOpenService,
   onOpenContact,
+  contactInfo,
 }: {
   section: string
   role: Role
@@ -3283,6 +3727,7 @@ function SectionPage({
   catalog?: ServiceCatalogData
   onOpenService?: (serviceId: string) => void
   onOpenContact?: () => void
+  contactInfo: ContactInfo
 }) {
   const isServices = section === 'خدمات'
   const isEvents = section === 'رویدادها'
@@ -3400,7 +3845,7 @@ function SectionPage({
       ) : isAbout ? (
         <AboutUsPage />
       ) : isContact ? (
-        <ContactUsPage onOpenContact={onOpenContact} />
+        <ContactUsPage contactInfo={contactInfo} onOpenContact={onOpenContact} />
       ) : (
         <div className="feature-grid">{(isServices ? [
           ['طراحی و برندینگ', 'از ایده تا هویت بصری ماندگار', 'sparkle', 'violet'],
@@ -3416,7 +3861,7 @@ function SectionPage({
   )
 }
 
-function ContactUsPage({ onOpenContact }: { onOpenContact?: () => void }) {
+function ContactUsPage({ contactInfo, onOpenContact }: { contactInfo: ContactInfo; onOpenContact?: () => void }) {
   const topics: { title: string; description: string; icon: IconName; tone: string }[] = [
     { title: 'پیگیری سفارش', description: 'وضعیت یا جزئیات سفارش ثبت‌شده', icon: 'receipt', tone: 'violet' },
     { title: 'راهنمایی خدمات', description: 'انتخاب خدمت متناسب با نیازت', icon: 'grid', tone: 'blue' },
@@ -3468,19 +3913,38 @@ function ContactUsPage({ onOpenContact }: { onOpenContact?: () => void }) {
           <p className="contact-order-note"><Icon name="check" size={15} /> اگر دربارهٔ سفارشی پیام می‌دهی، شمارهٔ سفارش را هم بنویس.</p>
         </section>
       </div>
+      <section className="contact-office-grid" aria-label="اطلاعات دفتر">
+        <article className="panel contact-office-card">
+          <span className="contact-office-icon"><Icon name="mapPin" size={20} /></span>
+          <div>
+            <h2>آدرس دفتر</h2>
+            <p>{contactInfo.address}</p>
+          </div>
+        </article>
+        <article className="panel contact-office-card">
+          <span className="contact-office-icon"><Icon name="phone" size={19} /></span>
+          <div>
+            <h2>شماره دفتر</h2>
+            <a href={`tel:${normalizeDigits(contactInfo.phone).replace(/[^\d+]/g, '')}`} dir="ltr">{contactInfo.phone}</a>
+          </div>
+        </article>
+        <article className="panel contact-office-card">
+          <span className="contact-office-icon"><Icon name="globe" size={19} /></span>
+          <div>
+            <h2>موقعیت دفتر</h2>
+            {contactInfo.mapUrl.trim() ? (
+              <a href={contactInfo.mapUrl} target="_blank" rel="noopener noreferrer">مشاهده روی نقشه</a>
+            ) : (
+              <p className="contact-map-placeholder">نقشهٔ موقعیت مکانی به‌زودی اضافه می‌شود.</p>
+            )}
+          </div>
+        </article>
+      </section>
     </div>
   )
 }
 
 function AboutUsPage() {
-  const services: { title: string; description: string; icon: IconName }[] = [
-    { title: 'ثبت‌نام و امور اداری', description: 'راهنمایی برای انجام فرایندهای آنلاین', icon: 'receipt' },
-    { title: 'چاپ و اسکن', description: 'آماده‌سازی و دریافت آسان فایل‌ها', icon: 'printer' },
-    { title: 'اینترنت پرسرعت', description: 'دسترسی ساده به ابزارهای دیجیتال', icon: 'globe' },
-    { title: 'خدمات آموزشی', description: 'همراهی در ثبت‌نام و پیگیری آموزشی', icon: 'calendar' },
-    { title: 'بازی‌های آنلاین', description: 'محیطی مناسب برای سرگرمی', icon: 'sparkle' },
-    { title: 'پشتیبانی و مشاوره', description: 'پاسخ‌گویی و راهنمایی برای انتخاب خدمت', icon: 'support' },
-  ]
   const values: { title: string; description: string; icon: IconName }[] = [
     { title: 'یکپارچه', description: 'خدمات در یک پنل', icon: 'grid' },
     { title: 'قابل‌پیگیری', description: 'وضعیت سفارش‌ها', icon: 'clock' },
@@ -3519,22 +3983,6 @@ function AboutUsPage() {
           </article>
         ))}
       </div>
-
-      <section className="about-services" aria-labelledby="about-services-title">
-        <div className="about-services-heading">
-          <div><span className="eyebrow"><span className="eyebrow-dot" /> خدمات قابل دسترس</span><h2 id="about-services-title">چطور می‌تونیم همراهت باشیم؟</h2></div>
-          <p>از امور روزمره تا پشتیبانی، مسیر را متناسب با نیازت انتخاب کن.</p>
-        </div>
-        <div className="about-service-grid">
-          {services.map((service, index) => (
-            <article className="feature-card about-service-card" key={service.title}>
-              <span className={`feature-icon ${['violet', 'blue', 'mint'][index % 3]}`}><Icon name={service.icon} size={21} /></span>
-              <h3>{service.title}</h3>
-              <p>{service.description}</p>
-            </article>
-          ))}
-        </div>
-      </section>
 
       <section className="panel about-mission" aria-labelledby="about-mission-title">
         <span className="about-mission-icon"><Icon name="sparkle" size={20} /></span>
@@ -4408,6 +4856,16 @@ function PanelPage({
   setSiteStyle,
   colleagueChatSettings,
   onSaveColleagueChatSettings,
+  supportPageCode,
+  onSaveSupportPageCode,
+  onPreviewSupport,
+  onOpenGoftinoSupport,
+  socialNetworks,
+  socialNetworksRevision,
+  onSaveSocialNetworks,
+  contactInfo,
+  contactInfoRevision,
+  onSaveContactInfo,
   printSettings,
   onSavePrintSettings,
   addCategory,
@@ -4440,6 +4898,16 @@ function PanelPage({
   setSiteStyle: (siteStyle: SiteStyle) => void
   colleagueChatSettings: ColleagueChatSettings
   onSaveColleagueChatSettings: (settings: ColleagueChatSettings) => boolean
+  supportPageCode: string
+  onSaveSupportPageCode: (code: string) => boolean
+  onPreviewSupport: () => void
+  onOpenGoftinoSupport: () => void
+  socialNetworks: SocialNetwork[]
+  socialNetworksRevision: number
+  onSaveSocialNetworks: (networks: SocialNetwork[]) => boolean
+  contactInfo: ContactInfo
+  contactInfoRevision: number
+  onSaveContactInfo: (info: ContactInfo) => boolean
   printSettings: PrintSettings
   onSavePrintSettings: (settings: PrintSettings) => boolean
   addCategory: (category: CatalogCategory) => void
@@ -4486,6 +4954,8 @@ function PanelPage({
     'اپراتورها': 'مدیریت تیم پشتیبانی و اپراتورهای آنلاین.',
     'گفتگوها': 'پیام‌های تازه را بررسی و به گفتگوها پاسخ دهید.',
     'چت همکاران': 'گفتگوی گروهی همکاران و پیام خصوصی اپراتورها با مدیر سایت.',
+    'پشتیبانی آنلاین': 'از اینجا می‌توانید با تیم پشتیبانی گفت‌وگو کنید.',
+    'دستیار هوش مصنوعی': 'راهنمای هوشمند کافی‌نت ایکس.',
     'تنظیمات': 'تنظیمات حساب و ترجیحات پنل را تغییر دهید.',
     'سفارشات انجام‌شده': 'فهرست سفارش‌هایی که با موفقیت تکمیل شده‌اند.',
     'سفارشات': 'وضعیت و جزئیات سفارش‌های خود را پیگیری کنید.',
@@ -4580,6 +5050,16 @@ function PanelPage({
           setSiteStyle={setSiteStyle}
           colleagueChatSettings={colleagueChatSettings}
           onSaveColleagueChatSettings={onSaveColleagueChatSettings}
+          supportPageCode={supportPageCode}
+          onSaveSupportPageCode={onSaveSupportPageCode}
+          onPreviewSupport={onPreviewSupport}
+          onOpenGoftinoSupport={onOpenGoftinoSupport}
+          socialNetworks={socialNetworks}
+          socialNetworksRevision={socialNetworksRevision}
+          onSaveSocialNetworks={onSaveSocialNetworks}
+          contactInfo={contactInfo}
+          contactInfoRevision={contactInfoRevision}
+          onSaveContactInfo={onSaveContactInfo}
           printSettings={printSettings}
           onSavePrintSettings={onSavePrintSettings}
           role={role}
@@ -4603,7 +5083,7 @@ function PanelPage({
       ) : page === 'تنظیمات ظاهری' ? (
         <AppearanceSettings siteStyle={siteStyle} setSiteStyle={setSiteStyle} />
       ) : page === 'کیف پول' ? (
-        <SectionPage section="کیف پول" role={role} walletBalance={walletBalance} />
+        <SectionPage section="کیف پول" role={role} walletBalance={walletBalance} contactInfo={contactInfo} />
       ) : page === 'گفتگوها' ? (
         <DemoConversationPage
           role={role}
@@ -4627,6 +5107,15 @@ function PanelPage({
           title="چت همکاران غیرفعال است"
           description="مدیر سایت دسترسی چت همکاران را غیرفعال کرده است."
           notice="برای فعال‌سازی دوباره، مدیر سایت باید این قابلیت را از تنظیمات مدیریت روشن کند."
+        />
+      ) : page === 'پشتیبانی آنلاین' ? (
+        <SandboxedSupportChat source={supportPageCode} />
+      ) : page === 'دستیار هوش مصنوعی' ? (
+        <AdminSettingsNoticePage
+          icon="sparkle"
+          title="دستیار هوش مصنوعی"
+          description="راهنمای هوشمند برای پاسخ به پرسش‌های شما."
+          notice="دستیار هوش مصنوعی هنوز به سرویس پاسخ‌گویی متصل نشده است."
         />
       ) : isAdminPeoplePage ? (
         <section className="panel orders-panel panel-list admin-people-panel">
@@ -5209,6 +5698,170 @@ function EventManager({
   )
 }
 
+function SocialNetworksSettingsPage({ networks, onSave }: {
+  networks: SocialNetwork[]
+  onSave: (networks: SocialNetwork[]) => boolean
+}) {
+  const [drafts, setDrafts] = useState<SocialNetwork[]>(networks)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const updateNetwork = (id: string, updates: Partial<SocialNetwork>) => {
+    setDrafts((current) => current.map((network) => network.id === id ? { ...network, ...updates } : network))
+    setError('')
+    setSuccess('')
+  }
+
+  const addNetwork = () => {
+    const id = `social-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    setDrafts((current) => [...current, { id, url: '', icon: '' }])
+    setError('')
+    setSuccess('')
+  }
+
+  const save = () => {
+    const normalized = drafts.map((network) => ({ ...network, url: network.url.trim() }))
+    if (normalized.some((network) => !isHttpUrl(network.url))) {
+      setError('برای هر شبکه، لینک معتبر با شروع http:// یا https:// وارد کنید.')
+      setSuccess('')
+      return
+    }
+    if (normalized.some((network) => !network.icon)) {
+      setError('برای هر شبکه، یک آیکن بارگذاری کنید.')
+      setSuccess('')
+      return
+    }
+    if (!onSave(normalized)) {
+      setError('ذخیره‌سازی انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+      setSuccess('')
+      return
+    }
+    setDrafts(normalized)
+    setError('')
+    setSuccess('شبکه‌های اجتماعی ذخیره شدند.')
+  }
+
+  const uploadIcon = (id: string, file: File) => {
+    void createCatalogIcon(file).then((icon) => updateNetwork(id, { icon })).catch((cause: unknown) => {
+      setError(cause instanceof Error ? cause.message : 'آیکن بارگذاری نشد.')
+      setSuccess('')
+    })
+  }
+
+  return (
+    <section className="settings-section social-settings-page">
+      <div className="settings-section-heading">
+        <div>
+          <span className="eyebrow"><span className="eyebrow-dot" /> نمایش در هدر</span>
+          <h2>شبکه‌های اجتماعی</h2>
+          <p>برای هر شبکه، لینک و آیکن دلخواه را اضافه کنید تا کنار جست‌وجوی هدر نمایش داده شود.</p>
+        </div>
+        <button className="secondary-button" type="button" onClick={addNetwork}><Icon name="plus" size={16} /> افزودن شبکه</button>
+      </div>
+      {drafts.length === 0 ? (
+        <div className="panel social-networks-empty">هنوز شبکه‌ای اضافه نشده است.</div>
+      ) : (
+        <div className="social-networks-list">
+          {drafts.map((network, index) => (
+            <article className="panel social-network-row" key={network.id}>
+              <label className="settings-field">
+                <span>لینک شبکهٔ {new Intl.NumberFormat('fa-IR').format(index + 1)}</span>
+                <input type="url" dir="ltr" value={network.url} placeholder="https://example.com/your-page" onChange={(event) => updateNetwork(network.id, { url: event.target.value })} />
+              </label>
+              <IconUploadField
+                label="آیکن شبکه"
+                value={network.icon}
+                onUpload={(file) => uploadIcon(network.id, file)}
+                onRemove={() => updateNetwork(network.id, { icon: '' })}
+              />
+              <button className="icon-button social-network-delete" type="button" aria-label="حذف شبکه" onClick={() => {
+                setDrafts((current) => current.filter((item) => item.id !== network.id))
+                setError('')
+                setSuccess('')
+              }}><Icon name="trash" size={17} /></button>
+            </article>
+          ))}
+        </div>
+      )}
+      {error && <p className="catalog-feedback error" role="alert">{error}</p>}
+      {success && <p className="catalog-feedback success" role="status">{success}</p>}
+      <button className="primary-button catalog-submit" type="button" onClick={save}><Icon name="check" size={16} /> ذخیره شبکه‌ها</button>
+    </section>
+  )
+}
+
+function ContactInfoSettingsPage({ info, onSave }: {
+  info: ContactInfo
+  onSave: (info: ContactInfo) => boolean
+}) {
+  const [draft, setDraft] = useState<ContactInfo>(info)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const save = () => {
+    const normalized = {
+      address: draft.address.trim(),
+      phone: draft.phone.trim(),
+      mapUrl: draft.mapUrl.trim(),
+    }
+
+    if (!normalized.address) {
+      setError('آدرس دفتر را وارد کنید.')
+      setSuccess('')
+      return
+    }
+    if (!/^[+\d\s()-]+$/.test(normalizeDigits(normalized.phone)) || !/\d/.test(normalizeDigits(normalized.phone))) {
+      setError('شماره دفتر را به‌صورت معتبر وارد کنید.')
+      setSuccess('')
+      return
+    }
+    if (normalized.mapUrl && !isHttpUrl(normalized.mapUrl)) {
+      setError('لینک نقشه باید با http:// یا https:// شروع شود.')
+      setSuccess('')
+      return
+    }
+    if (!onSave(normalized)) {
+      setError('ذخیرهٔ اطلاعات تماس انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+      setSuccess('')
+      return
+    }
+
+    setDraft(normalized)
+    setError('')
+    setSuccess('اطلاعات دفتر ذخیره شد.')
+  }
+
+  return (
+    <section className="settings-section contact-info-settings">
+      <div className="settings-section-heading">
+        <div>
+          <span className="eyebrow"><span className="eyebrow-dot" /> نمایش در صفحهٔ تماس با ما</span>
+          <h2>اطلاعات دفتر</h2>
+          <p>آدرس، تلفن و لینک موقعیت مکانی که کاربران در صفحهٔ «تماس با ما» می‌بینند.</p>
+        </div>
+      </div>
+      <div className="contact-info-settings-grid">
+        <label className="settings-field">
+          <span>آدرس دفتر</span>
+          <input value={draft.address} onChange={(event) => { setDraft((current) => ({ ...current, address: event.target.value })); setError(''); setSuccess('') }} />
+        </label>
+        <label className="settings-field">
+          <span>شماره دفتر</span>
+          <input type="tel" dir="ltr" value={draft.phone} onChange={(event) => { setDraft((current) => ({ ...current, phone: event.target.value })); setError(''); setSuccess('') }} />
+        </label>
+        <label className="settings-field">
+          <span>لینک موقعیت روی نقشه (اختیاری)</span>
+          <input type="url" dir="ltr" value={draft.mapUrl} placeholder="https://maps.google.com/..." onChange={(event) => { setDraft((current) => ({ ...current, mapUrl: event.target.value })); setError(''); setSuccess('') }} />
+          <small>تا وقتی لینک وارد نکنید، در صفحهٔ تماس وضعیت «به‌زودی» نمایش داده می‌شود.</small>
+        </label>
+      </div>
+      {error && <p className="catalog-feedback error" role="alert">{error}</p>}
+      {success && <p className="catalog-feedback success" role="status">{success}</p>}
+      <button className="primary-button catalog-submit" type="button" onClick={save}><Icon name="check" size={16} /> ذخیره اطلاعات دفتر</button>
+    </section>
+  )
+}
+
 function AdminSettingsPage({
   section,
   setSection,
@@ -5216,6 +5869,16 @@ function AdminSettingsPage({
   setSiteStyle,
   colleagueChatSettings,
   onSaveColleagueChatSettings,
+  supportPageCode,
+  onSaveSupportPageCode,
+  onPreviewSupport,
+  onOpenGoftinoSupport,
+  socialNetworks,
+  socialNetworksRevision,
+  onSaveSocialNetworks,
+  contactInfo,
+  contactInfoRevision,
+  onSaveContactInfo,
   printSettings,
   onSavePrintSettings,
   role,
@@ -5238,6 +5901,16 @@ function AdminSettingsPage({
   setSiteStyle: (siteStyle: SiteStyle) => void
   colleagueChatSettings: ColleagueChatSettings
   onSaveColleagueChatSettings: (settings: ColleagueChatSettings) => boolean
+  supportPageCode: string
+  onSaveSupportPageCode: (code: string) => boolean
+  onPreviewSupport: () => void
+  onOpenGoftinoSupport: () => void
+  socialNetworks: SocialNetwork[]
+  socialNetworksRevision: number
+  onSaveSocialNetworks: (networks: SocialNetwork[]) => boolean
+  contactInfo: ContactInfo
+  contactInfoRevision: number
+  onSaveContactInfo: (info: ContactInfo) => boolean
   printSettings: PrintSettings
   onSavePrintSettings: (settings: PrintSettings) => boolean
   role: Role
@@ -5264,6 +5937,9 @@ function AdminSettingsPage({
     { id: 'security', label: 'امنیت سایت', icon: 'lock' },
     { id: 'payment', label: 'درگاه پرداخت', icon: 'wallet' },
     { id: 'chat', label: 'چت همکاران', icon: 'chat' },
+    { id: 'support', label: 'پشتیبانی', icon: 'support' },
+    { id: 'social', label: 'شبکه‌های اجتماعی', icon: 'globe' },
+    { id: 'contact', label: 'اطلاعات تماس', icon: 'phone' },
     { id: 'appearance', label: 'تنظیمات ظاهری', icon: 'settings' },
   ]
 
@@ -5316,6 +5992,12 @@ function AdminSettingsPage({
           />
         ) : section === 'chat' ? (
           <ColleagueChatSettingsPage settings={colleagueChatSettings} onSave={onSaveColleagueChatSettings} />
+        ) : section === 'support' ? (
+          <SupportSettingsPage code={supportPageCode} onSave={onSaveSupportPageCode} onPreview={onPreviewSupport} onOpenGoftino={onOpenGoftinoSupport} />
+        ) : section === 'social' ? (
+          <SocialNetworksSettingsPage key={socialNetworksRevision} networks={socialNetworks} onSave={onSaveSocialNetworks} />
+        ) : section === 'contact' ? (
+          <ContactInfoSettingsPage key={contactInfoRevision} info={contactInfo} onSave={onSaveContactInfo} />
         ) : (
           <AppearanceSettings siteStyle={siteStyle} setSiteStyle={setSiteStyle} />
         )}
@@ -5557,6 +6239,86 @@ function ColleagueChatSettingsPage({ settings, onSave }: {
         <p className="colleague-chat-settings-note">تنظیمات و پیام‌ها در همین مرورگر ذخیره می‌شوند. تا وقتی برنامه باز است، پاک‌سازی هر دقیقه بررسی می‌شود.</p>
         {feedback && <p className={`catalog-feedback ${feedback.isError ? 'error' : 'success'}`} role={feedback.isError ? 'alert' : 'status'}>{feedback.message}</p>}
       </form>
+    </section>
+  )
+}
+
+function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
+  code: string
+  onSave: (code: string) => boolean
+  onPreview: () => void
+  onOpenGoftino: () => void
+}) {
+  const [activeMode, setActiveMode] = useState<'online' | 'assistant'>('online')
+  const [draft, setDraft] = useState(code)
+  const [feedback, setFeedback] = useState<{ message: string; isError: boolean } | null>(null)
+
+  const saveDraft = (): boolean => {
+    if (!onSave(draft)) {
+      setFeedback({ message: 'ذخیرهٔ کد انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.', isError: true })
+      return false
+    }
+
+    setFeedback({ message: 'کد صفحهٔ پشتیبانی ذخیره شد.', isError: false })
+    return true
+  }
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    saveDraft()
+  }
+
+  const handlePreview = () => {
+    if (saveDraft()) onPreview()
+  }
+
+  return (
+    <section className="panel appearance-panel print-settings-panel support-settings-panel">
+      <div className="panel-heading">
+        <div className="catalog-manager-heading">
+          <span className="metric-icon purple"><Icon name="support" size={19} /></span>
+          <div><h2>تنظیمات پشتیبانی</h2><p>پشتیبانی آنلاین را تنظیم کنید یا دستیار هوش مصنوعی را انتخاب کنید.</p></div>
+        </div>
+      </div>
+      <div className="print-mode-buttons support-mode-buttons" role="group" aria-label="روش پشتیبانی">
+        <button type="button" className={`print-mode-button ${activeMode === 'online' ? 'active' : ''}`} aria-pressed={activeMode === 'online'} onClick={() => { setActiveMode('online'); setFeedback(null); onOpenGoftino() }}>
+          <Icon name="chat" size={18} />
+          <span>پشتیبانی آنلاین</span>
+        </button>
+        <button type="button" className={`print-mode-button ${activeMode === 'assistant' ? 'active' : ''}`} aria-pressed={activeMode === 'assistant'} onClick={() => { setActiveMode('assistant'); setFeedback(null) }}>
+          <Icon name="sparkle" size={18} />
+          <span>دستیار هوش مصنوعی</span>
+        </button>
+      </div>
+      {activeMode === 'online' ? (
+        <form className="support-settings-form" onSubmit={handleSubmit}>
+          <label className="settings-field support-code-field">
+            کد کامپوننت React صفحهٔ پشتیبانی
+            <textarea
+              className="support-code-editor"
+              dir="ltr"
+              spellCheck={false}
+              maxLength={50000}
+              value={draft}
+              onChange={(event) => { setDraft(event.target.value); setFeedback(null) }}
+              placeholder={'function SupportPage() {\n  return (\n    <main dir="rtl">\n      <h1>پشتیبانی آنلاین</h1>\n      <p>چطور می‌تونم کمکتون کنم؟</p>\n    </main>\n  )\n}'}
+              aria-label="کد React صفحه پشتیبانی آنلاین"
+            />
+            <small>یک کامپوننت با نام SupportPage و JSX وارد کنید؛ React در محیطی ایزوله اجرا می‌شود.</small>
+          </label>
+          <div className="support-settings-actions">
+            <button className="primary-button settings-save" type="submit">ذخیره کد</button>
+            <button className="print-mode-button support-preview-button" type="button" onClick={handlePreview}>ذخیره و پیش‌نمایش کد React</button>
+          </div>
+          <p className="colleague-chat-settings-note">این نسخه، کد را فقط در همین مرورگر ذخیره می‌کند. برای انتشار مشترک بین کاربران به بک‌اند نیاز است.</p>
+          {feedback && <p className={`catalog-feedback ${feedback.isError ? 'error' : 'success'}`} role={feedback.isError ? 'alert' : 'status'}>{feedback.message}</p>}
+        </form>
+      ) : (
+        <div className="support-ai-placeholder">
+          <span className="metric-icon purple"><Icon name="sparkle" size={20} /></span>
+          <div><strong>دستیار هوش مصنوعی</strong><p>این گزینه فعلاً آمادهٔ اتصال به سرویس هوش مصنوعی نیست.</p></div>
+        </div>
+      )}
     </section>
   )
 }
