@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ForwardRefExoticComponent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import DatePickerModule, { type CalendarProps, type DatePickerProps } from 'react-multi-date-picker'
 import persian from 'react-date-object/calendars/persian'
 import persianFa from 'react-date-object/locales/persian_fa'
@@ -12,6 +13,11 @@ const DatePicker = (DatePickerModule as unknown as { default: ForwardRefExoticCo
 type Role = 'user' | 'operator' | 'admin'
 type ServiceView = 'categories' | 'all'
 type Theme = 'light' | 'dark'
+const getDemoPrintOrderMenuPortalTarget = () => {
+  const appShell = document.querySelector<HTMLElement>('.app-shell')
+  if (!appShell) throw new Error('Could not find the app shell to display the print order menu.')
+  return appShell
+}
 const siteStyleOptions = [
   { id: 'simple', label: 'ساده', description: 'ظاهر معمول سایت با رنگ‌های ساده، مرزبندی ظریف و بدون سایه‌های نئومورفیک.' },
   { id: 'glass', label: 'شیشه‌ای ساده', description: 'سطح‌های شفاف با تاری پس‌زمینه و ظاهر شیشه‌ای.' },
@@ -134,6 +140,52 @@ type DemoOrder = {
   messages: DemoMessage[]
   additionalServices?: DemoAdditionalService[]
 }
+type DemoPrintOrder = {
+  id: string
+  userId: string
+  userName: string
+  printType: 'bw' | 'color'
+  paperSize: 'A3' | 'A4' | 'A5'
+  printSides: 'single' | 'double'
+  printContent: 'text' | 'image' | 'combined'
+  quantity: number
+  deliveryMethod: 'post' | 'courier'
+  fileName: string
+  fileSize: number
+  notes: string
+  totalPrice: number | null
+  status: string
+  createdAt: string
+}
+type DemoPrintOrderDraft = Omit<DemoPrintOrder, 'id' | 'status' | 'createdAt'>
+const demoPrintOrderStatuses = [
+  'ثبت سفارش',
+  'در انتظار بررسی',
+  'در حال چاپ',
+  'در حال آماده‌سازی',
+  'در حال ارسال',
+  'تکمیل شده',
+] as const
+type DemoPrintOrderStatus = typeof demoPrintOrderStatuses[number]
+const demoPrintOrderTrackingSteps: { title: string; detail: string; icon: IconName }[] = [
+  { title: 'ثبت سفارش', detail: 'سفارش با مشخصات ثبت‌شده دریافت شد.', icon: 'receipt' },
+  { title: 'بررسی و تأیید', detail: 'فایل و مشخصات سفارش بررسی می‌شوند.', icon: 'check' },
+  { title: 'چاپ', detail: 'سفارش برای چاپ آماده می‌شود.', icon: 'printer' },
+  { title: 'آماده‌سازی', detail: 'سفارش چاپ‌شده بسته‌بندی می‌شود.', icon: 'cart' },
+  { title: 'ارسال', detail: 'سفارش برای تحویل ارسال می‌شود.', icon: 'truck' },
+]
+const demoPrintOrderTrackingStepByStatus: Record<string, number> = {
+  'ثبت سفارش': 0,
+  'در انتظار بررسی': 1,
+  'در حال بررسی': 1,
+  'در انتظار تأیید': 1,
+  'در حال چاپ': 2,
+  'در حال آماده‌سازی': 3,
+  'آماده‌سازی': 3,
+  'در حال ارسال': 4,
+  'تکمیل شده': 5,
+  'تحویل شده': 5,
+}
 type AppEvent = { id: string; title: string; startDate: string; endDate: string; categoryId?: string; serviceId?: string }
 type AdminUserGender = 'female' | 'male' | 'undisclosed'
 type AdminUser = { id: string; fullName: string; phone: string; nationalCode: string; birthDate?: string; gender?: AdminUserGender; isOnline: boolean }
@@ -159,6 +211,9 @@ const goftinoWidgetId = '5qkMYj'
 const goftinoScriptElementId = 'goftino-widget-loader'
 const colleagueChatCleanupEvent = 'xcafinet-colleague-chat-cleanup'
 const demoOrdersStorageKey = 'xcafinet-demo-orders'
+const demoPrintOrdersStorageKey = 'xcafinet-demo-print-orders'
+const demoPrintFilesDatabaseName = 'xcafinet-demo-print-files'
+const demoPrintFilesStoreName = 'files'
 const demoUserId = 'demo-user-negar'
 const demoUserName = 'نگار محمدی'
 const demoUserPhone = '۰۹۱۲ ۳۴۵ ۶۷۸۹'
@@ -777,6 +832,136 @@ function loadDemoOrders(): DemoOrder[] {
   }
 
   return []
+}
+
+function isDemoPrintOrder(value: unknown): value is DemoPrintOrder {
+  return typeof value === 'object'
+    && value !== null
+    && 'id' in value
+    && 'userId' in value
+    && 'userName' in value
+    && 'printType' in value
+    && 'paperSize' in value
+    && 'printSides' in value
+    && 'printContent' in value
+    && 'quantity' in value
+    && 'deliveryMethod' in value
+    && 'fileName' in value
+    && 'fileSize' in value
+    && 'notes' in value
+    && 'totalPrice' in value
+    && 'status' in value
+    && 'createdAt' in value
+    && typeof value.id === 'string'
+    && typeof value.userId === 'string'
+    && typeof value.userName === 'string'
+    && (value.printType === 'bw' || value.printType === 'color')
+    && (value.paperSize === 'A3' || value.paperSize === 'A4' || value.paperSize === 'A5')
+    && (value.printSides === 'single' || value.printSides === 'double')
+    && (value.printContent === 'text' || value.printContent === 'image' || value.printContent === 'combined')
+    && typeof value.quantity === 'number'
+    && Number.isSafeInteger(value.quantity)
+    && value.quantity >= 300
+    && (value.deliveryMethod === 'post' || value.deliveryMethod === 'courier')
+    && typeof value.fileName === 'string'
+    && value.fileName.length > 0
+    && typeof value.fileSize === 'number'
+    && Number.isSafeInteger(value.fileSize)
+    && value.fileSize >= 0
+    && value.fileSize <= 10 * 1024 * 1024
+    && typeof value.notes === 'string'
+    && value.notes.length <= 1000
+    && (value.totalPrice === null || (typeof value.totalPrice === 'number' && Number.isSafeInteger(value.totalPrice) && value.totalPrice >= 0))
+    && typeof value.status === 'string'
+    && typeof value.createdAt === 'string'
+    && !Number.isNaN(Date.parse(value.createdAt))
+}
+
+function loadDemoPrintOrders(): DemoPrintOrder[] {
+  try {
+    const stored = localStorage.getItem(demoPrintOrdersStorageKey)
+    if (stored === null) return []
+
+    const parsed: unknown = JSON.parse(stored)
+    if (Array.isArray(parsed) && parsed.every(isDemoPrintOrder)) return parsed
+
+    console.error('Stored demo print orders have an invalid format; starting with an empty list.')
+  } catch (error) {
+    console.error('Could not load the saved demo print orders.', error)
+  }
+
+  return []
+}
+
+function openDemoPrintFilesDatabase(): Promise<IDBDatabase> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('IndexedDB is not available in this browser.'))
+  }
+
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(demoPrintFilesDatabaseName, 1)
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(demoPrintFilesStoreName)) {
+        request.result.createObjectStore(demoPrintFilesStoreName, { keyPath: 'id' })
+      }
+    }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error('Could not open the print-file database.'))
+    request.onblocked = () => reject(new Error('Opening the print-file database was blocked.'))
+  })
+}
+
+async function storeDemoPrintOrderFile(orderId: string, file: File): Promise<void> {
+  const database = await openDemoPrintFilesDatabase()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(demoPrintFilesStoreName, 'readwrite')
+      transaction.objectStore(demoPrintFilesStoreName).put({ id: orderId, file })
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not save the print file.'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('Saving the print file was aborted.'))
+    })
+  } finally {
+    database.close()
+  }
+}
+
+async function deleteDemoPrintOrderFile(orderId: string): Promise<void> {
+  const database = await openDemoPrintFilesDatabase()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(demoPrintFilesStoreName, 'readwrite')
+      transaction.objectStore(demoPrintFilesStoreName).delete(orderId)
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not remove the print file.'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('Removing the print file was aborted.'))
+    })
+  } finally {
+    database.close()
+  }
+}
+
+async function getDemoPrintOrderFile(orderId: string): Promise<Blob | null> {
+  const database = await openDemoPrintFilesDatabase()
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = database.transaction(demoPrintFilesStoreName, 'readonly')
+      const request = transaction.objectStore(demoPrintFilesStoreName).get(orderId)
+      let file: Blob | null = null
+      request.onsuccess = () => {
+        const record: unknown = request.result
+        if (typeof record === 'object' && record !== null && 'file' in record && record.file instanceof Blob) {
+          file = record.file
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('Could not read the print file.'))
+      transaction.oncomplete = () => resolve(file)
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not read the print file.'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('Reading the print file was aborted.'))
+    })
+  } finally {
+    database.close()
+  }
 }
 
 function isColleagueChatMessage(value: unknown): value is ColleagueChatMessage {
@@ -1423,7 +1608,9 @@ const navItems: { label: string; icon: IconName }[] = [
   { label: 'حساب کاربری', icon: 'user' },
 ]
 const desktopNavItems: { label: string; icon: IconName }[] = [
-  ...navItems.filter((item) => item.label === 'خدمات' || item.label === 'رویدادها'),
+  ...navItems.filter((item) => item.label === 'خدمات'),
+  { label: 'خانه', icon: 'home' },
+  ...navItems.filter((item) => item.label === 'رویدادها'),
   { label: 'خدمات چاپ و تکثیر', icon: 'printer' },
   { label: 'درباره ما', icon: 'users' },
   { label: 'تماس با ما', icon: 'support' },
@@ -1432,6 +1619,8 @@ const sidebarItems: Record<Role, { label: string; icon: IconName }[]> = {
   admin: [
     { label: 'داشبورد', icon: 'grid' },
     { label: 'کیف پول', icon: 'wallet' },
+    { label: 'سفارشات', icon: 'receipt' },
+    { label: 'سفارشات چاپ', icon: 'printer' },
     { label: 'مدیران', icon: 'users' },
     { label: 'کاربران', icon: 'users' },
     { label: 'اپراتورها', icon: 'support' },
@@ -1450,6 +1639,7 @@ const sidebarItems: Record<Role, { label: string; icon: IconName }[]> = {
     { label: 'داشبورد', icon: 'grid' },
     { label: 'کیف پول', icon: 'wallet' },
     { label: 'سفارشات', icon: 'receipt' },
+    { label: 'سفارشات چاپ', icon: 'printer' },
     { label: 'دانلودها', icon: 'download' },
     { label: 'گفتگوها', icon: 'chat' },
     { label: 'حساب من', icon: 'user' },
@@ -1568,6 +1758,7 @@ function App() {
   const [events, setEvents] = useState(loadEvents)
   const [cart, setCart] = useState(loadCart)
   const [demoOrders, setDemoOrders] = useState(loadDemoOrders)
+  const [demoPrintOrders, setDemoPrintOrders] = useState(loadDemoPrintOrders)
   const demoWalletBalance = demoOrders.reduce((balance, order) => balance + (order.refundAmount ?? 0), demoWalletInitialBalance)
   const [activeDemoOrderId, setActiveDemoOrderId] = useState<string | null>(null)
   const [requestedServiceId, setRequestedServiceId] = useState<string | null>(null)
@@ -1606,6 +1797,7 @@ function App() {
         setContactInfo(loadContactInfo())
         setContactInfoRevision((revision) => revision + 1)
       }
+      if (event.key === demoPrintOrdersStorageKey || event.key === null) setDemoPrintOrders(loadDemoPrintOrders())
     }
 
     window.addEventListener('storage', syncSettings)
@@ -1659,6 +1851,55 @@ function App() {
 
     setPrintSettings(settings)
     return true
+  }
+
+  const updateDemoPrintOrderStatus = (orderId: string, status: DemoPrintOrderStatus): string | null => {
+    if (!demoPrintOrders.some((order) => order.id === orderId)) {
+      return 'این سفارش دیگر در فهرست سفارش‌ها وجود ندارد.'
+    }
+
+    const nextOrders = demoPrintOrders.map((order) => (
+      order.id === orderId ? { ...order, status } : order
+    ))
+    try {
+      localStorage.setItem(demoPrintOrdersStorageKey, JSON.stringify(nextOrders))
+    } catch (error) {
+      console.error('Could not save the updated demo print order status.', error)
+      return 'ذخیرهٔ وضعیت انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.'
+    }
+
+    setDemoPrintOrders(nextOrders)
+    return null
+  }
+
+  const saveDemoPrintOrder = async (draft: DemoPrintOrderDraft, file: File): Promise<string | null> => {
+    const order: DemoPrintOrder = {
+      ...draft,
+      id: `XP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      status: 'در انتظار بررسی',
+      createdAt: new Date().toISOString(),
+    }
+    const nextOrders = [order, ...demoPrintOrders]
+
+    let fileStored = false
+    try {
+      await storeDemoPrintOrderFile(order.id, file)
+      fileStored = true
+      localStorage.setItem(demoPrintOrdersStorageKey, JSON.stringify(nextOrders))
+    } catch (error) {
+      console.error('Could not save the demo print order.', error)
+      if (fileStored) {
+        try {
+          await deleteDemoPrintOrderFile(order.id)
+        } catch (cleanupError) {
+          console.error('Could not remove the print file after the order failed to save.', cleanupError)
+        }
+      }
+      return null
+    }
+
+    setDemoPrintOrders(nextOrders)
+    return order.id
   }
 
   const saveSupportPageCode = (code: string): boolean => {
@@ -2220,7 +2461,7 @@ function App() {
             {desktopNavItems.map((item) => (
               <button
                 key={item.label}
-                className={`nav-link ${activeNav === item.label ? 'active' : ''}`}
+                className={`nav-link${item.label === 'خانه' ? ' nav-link-desktop-home' : ''} ${activeNav === item.label ? 'active' : ''}`}
                 onClick={() => { setActiveNav(item.label); setMobileMenuOpen(false) }}
                 aria-label={item.label === 'سبد خرید' && cartCount > 0 ? `سبد خرید، ${cartCount} مورد` : item.label}
               >
@@ -2303,7 +2544,16 @@ function App() {
         <>
           <main className="service-main">
             {activeNav === 'خدمات چاپ و تکثیر' ? (
-              <PrintCopyPage settings={printSettings} />
+              <PrintCopyPage
+                settings={printSettings}
+                userId={demoUserId}
+                userName={demoUserName}
+                onSubmitOrder={saveDemoPrintOrder}
+                onViewOrders={() => {
+                  setActivePage('سفارشات چاپ')
+                  setActiveNav('حساب کاربری')
+                }}
+              />
             ) : (
               <ServiceCatalog catalog={catalog} view={serviceView} setView={setServiceView} search={serviceSearch} setSearch={setServiceSearch} onAddToCart={addToCart} notice={cartNotice} openServiceId={requestedServiceId} onServiceRequestHandled={() => setRequestedServiceId(null)} onOpenPrintCopy={() => setActiveNav('خدمات چاپ و تکثیر')} />
             )}
@@ -2367,7 +2617,7 @@ function App() {
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} />
             ) : (
-              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} />
+              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} />
             )}
           </section>
         </div>
@@ -2581,7 +2831,19 @@ function MetricCard({ title, value, unit, change, icon, tone, note }: { title: s
   )
 }
 
-function PrintCopyPage({ settings }: { settings: PrintSettings }) {
+function PrintCopyPage({
+  settings,
+  userId,
+  userName,
+  onSubmitOrder,
+  onViewOrders,
+}: {
+  settings: PrintSettings
+  userId: string
+  userName: string
+  onSubmitOrder: (order: DemoPrintOrderDraft, file: File) => Promise<string | null>
+  onViewOrders: () => void
+}) {
   const [printType, setPrintType] = useState<'bw' | 'color'>('bw')
   const [paperSize, setPaperSize] = useState<'A3' | 'A4' | 'A5'>('A4')
   const [printSides, setPrintSides] = useState<'single' | 'double'>('single')
@@ -2592,6 +2854,9 @@ function PrintCopyPage({ settings }: { settings: PrintSettings }) {
   const [file, setFile] = useState<File | null>(null)
   const [fileError, setFileError] = useState('')
   const [orderNotice, setOrderNotice] = useState('')
+  const [submittedOrderId, setSubmittedOrderId] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [notes, setNotes] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const termsLinkRef = useRef<HTMLButtonElement>(null)
   const termsCloseRef = useRef<HTMLButtonElement>(null)
@@ -2645,9 +2910,42 @@ function PrintCopyPage({ settings }: { settings: PrintSettings }) {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    setOrderNotice('مشخصات سفارش آماده است؛ ثبت آنلاین پس از اتصال سرویس و درگاه پرداخت فعال می‌شود.')
+    if (!file || !deliveryMethod) {
+      setOrderNotice('برای ثبت سفارش، فایل و روش ارسال را انتخاب کن.')
+      return
+    }
+
+    setIsSubmitting(true)
+    try {
+      const orderId = await onSubmitOrder({
+        userId,
+        userName,
+        printType,
+        paperSize,
+        printSides,
+        printContent,
+        quantity,
+        deliveryMethod,
+        fileName: file.name,
+        fileSize: file.size,
+        notes: notes.trim(),
+        totalPrice: orderTotal,
+      }, file)
+      if (!orderId) {
+        setOrderNotice('ثبت سفارش آزمایشی انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کن.')
+        return
+      }
+
+      setSubmittedOrderId(orderId)
+      setOrderNotice(`سفارش آزمایشی ${orderId} ثبت شد؛ پرداخت واقعی انجام نشده است.`)
+    } catch (error) {
+      console.error('Could not submit the demo print order.', error)
+      setOrderNotice('ثبت سفارش آزمایشی انجام نشد؛ دوباره تلاش کن.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const paperSizes: { value: 'A3' | 'A4' | 'A5'; label: string; detail: string }[] = [
@@ -2827,11 +3125,16 @@ function PrintCopyPage({ settings }: { settings: PrintSettings }) {
               <div><span className="eyebrow">توضیحات تکمیلی</span><h2 id="print-notes-heading">توضیحات سفارش</h2></div>
               <span>در صورت نیاز، توضیحاتت را بنویس</span>
             </div>
-            <textarea name="print-notes" rows={3} maxLength={1000} placeholder="مثلاً ترتیب صفحات، نوع چاپ یا نکتهٔ خاصی دربارهٔ فایل..." />
+            <textarea name="print-notes" rows={3} maxLength={1000} value={notes} onChange={(event) => setNotes(event.currentTarget.value)} placeholder="مثلاً ترتیب صفحات، نوع چاپ یا نکتهٔ خاصی دربارهٔ فایل..." />
           </section>
 
           <p className="print-delivery-note"><Icon name="clock" size={15} /> هزینهٔ ارسال، در صورت انتخاب، جداگانه و پس از بررسی سفارش اعلام می‌شود.</p>
-          {orderNotice && <p className="print-order-notice" role="status">{orderNotice}</p>}
+          {orderNotice && (
+            <div className="print-order-feedback" role="status">
+              <p className="print-order-notice">{orderNotice}</p>
+              {submittedOrderId && <button className="text-button" type="button" onClick={onViewOrders}>مشاهدهٔ سفارشات چاپ <Icon name="arrow" size={15} /></button>}
+            </div>
+          )}
         </form>
 
         <aside className="print-order-sidebar" aria-label="خلاصه و ارسال سفارش">
@@ -2873,8 +3176,11 @@ function PrintCopyPage({ settings }: { settings: PrintSettings }) {
               </label>
               <button ref={termsLinkRef} className="print-terms-link" type="button" onClick={() => setTermsOpen(true)}>مطالعهٔ قوانین</button>
             </div>
-            <button className="primary-button print-submit-button" type="submit" form="print-copy-order-form"><Icon name="arrow" size={16} /> پرداخت و ثبت سفارش</button>
-            <p><Icon name="lock" size={13} /> ثبت آنلاین و پرداخت پس از اتصال سرویس فعال می‌شود.</p>
+            <button className="primary-button print-submit-button" type="submit" form="print-copy-order-form" disabled={submittedOrderId !== null || isSubmitting}>
+              <Icon name={submittedOrderId ? 'check' : 'arrow'} size={16} />
+              {submittedOrderId ? 'سفارش ثبت شد' : isSubmitting ? 'در حال ثبت سفارش...' : 'ثبت سفارش آزمایشی'}
+            </button>
+            <p><Icon name="lock" size={13} /> این ثبت آزمایشی است؛ پرداخت واقعی انجام نمی‌شود.</p>
           </section>
         </aside>
       </div>
@@ -4877,6 +5183,9 @@ function PanelPage({
   addEvent,
   deleteEvent,
   demoOrders,
+  demoPrintOrders,
+  onGetDemoPrintOrderFile,
+  onUpdateDemoPrintOrderStatus,
   activeDemoOrderId,
   onOpenDemoOrder,
   onSendDemoMessage,
@@ -4919,6 +5228,9 @@ function PanelPage({
   addEvent: (event: AppEvent) => void
   deleteEvent: (eventId: string) => void
   demoOrders: DemoOrder[]
+  demoPrintOrders: DemoPrintOrder[]
+  onGetDemoPrintOrderFile: (orderId: string) => Promise<Blob | null>
+  onUpdateDemoPrintOrderStatus: (orderId: string, status: DemoPrintOrderStatus) => string | null
   activeDemoOrderId: string | null
   onOpenDemoOrder: (orderId: string | null) => void
   onSendDemoMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment) => boolean
@@ -4938,6 +5250,144 @@ function PanelPage({
   const [pendingDeleteAdminPerson, setPendingDeleteAdminPerson] = useState<AdminUser | null>(null)
   const [reportingAdminPerson, setReportingAdminPerson] = useState<AdminUser | null>(null)
   const [adminPeopleActionError, setAdminPeopleActionError] = useState('')
+  const [openDemoPrintOrderMenuId, setOpenDemoPrintOrderMenuId] = useState<string | null>(null)
+  const demoPrintOrderMenuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const [demoPrintOrderMenuPosition, setDemoPrintOrderMenuPosition] = useState<{ top: number; left: number; maxHeight: number } | null>(null)
+  const [selectedDemoPrintOrder, setSelectedDemoPrintOrder] = useState<DemoPrintOrder | null>(null)
+  const [selectedDemoPrintTrackingOrder, setSelectedDemoPrintTrackingOrder] = useState<DemoPrintOrder | null>(null)
+  const [demoPrintOrderDownloadUrl, setDemoPrintOrderDownloadUrl] = useState<string | null>(null)
+  const [isLoadingDemoPrintOrderFile, setIsLoadingDemoPrintOrderFile] = useState(false)
+  const [demoPrintOrderDownloadError, setDemoPrintOrderDownloadError] = useState('')
+  const [selectedDemoPrintOrderStatusOrder, setSelectedDemoPrintOrderStatusOrder] = useState<DemoPrintOrder | null>(null)
+  const [demoPrintOrderStatusSelection, setDemoPrintOrderStatusSelection] = useState('')
+  const [demoPrintOrderStatusError, setDemoPrintOrderStatusError] = useState('')
+
+  const saveDemoPrintOrderStatus = () => {
+    if (!selectedDemoPrintOrderStatusOrder) {
+      throw new Error('No print order is selected for a status update.')
+    }
+
+    const status = demoPrintOrderStatuses.find((option) => option === demoPrintOrderStatusSelection)
+    if (!status) {
+      setDemoPrintOrderStatusError('لطفاً یک وضعیت معتبر برای سفارش انتخاب کنید.')
+      return
+    }
+
+    const error = onUpdateDemoPrintOrderStatus(selectedDemoPrintOrderStatusOrder.id, status)
+    if (error) {
+      setDemoPrintOrderStatusError(error)
+      return
+    }
+
+    setSelectedDemoPrintOrderStatusOrder(null)
+    setDemoPrintOrderStatusError('')
+  }
+
+  useEffect(() => {
+    if (!openDemoPrintOrderMenuId) return
+
+    const closeMenuOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest('.demo-print-order-actions, .demo-print-order-menu')) return
+      setOpenDemoPrintOrderMenuId(null)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenDemoPrintOrderMenuId(null)
+    }
+    document.addEventListener('pointerdown', closeMenuOnOutsideClick)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeMenuOnOutsideClick)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [openDemoPrintOrderMenuId])
+
+  useLayoutEffect(() => {
+    if (!openDemoPrintOrderMenuId) return
+
+    const updateMenuPosition = () => {
+      const button = demoPrintOrderMenuButtonRef.current
+      if (!button) return
+      const actions = button.parentElement
+      if (!actions) throw new Error('Could not find the print order actions container.')
+      const buttonRect = button.getBoundingClientRect()
+      const actionsRect = actions.getBoundingClientRect()
+      const top = buttonRect.bottom + 6
+      setDemoPrintOrderMenuPosition({
+        top,
+        left: Math.max(8, Math.min(actionsRect.left, window.innerWidth - 162)),
+        maxHeight: Math.max(80, window.innerHeight - top - 8),
+      })
+    }
+
+    updateMenuPosition()
+    window.addEventListener('resize', updateMenuPosition)
+    window.addEventListener('scroll', updateMenuPosition, true)
+    return () => {
+      window.removeEventListener('resize', updateMenuPosition)
+      window.removeEventListener('scroll', updateMenuPosition, true)
+    }
+  }, [openDemoPrintOrderMenuId])
+
+  useEffect(() => {
+    if (!selectedDemoPrintOrder) return
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedDemoPrintOrder(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedDemoPrintOrder])
+
+  useEffect(() => {
+    if (!selectedDemoPrintTrackingOrder) return
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedDemoPrintTrackingOrder(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedDemoPrintTrackingOrder])
+
+  useEffect(() => {
+    if (!selectedDemoPrintOrderStatusOrder) return
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedDemoPrintOrderStatusOrder(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedDemoPrintOrderStatusOrder])
+
+  useEffect(() => {
+    if (role !== 'admin' || !selectedDemoPrintOrder) return
+
+    let active = true
+    let downloadUrl: string | null = null
+    onGetDemoPrintOrderFile(selectedDemoPrintOrder.id)
+      .then((file) => {
+        if (!active) return
+        if (!file) {
+          setDemoPrintOrderDownloadError('فایل این سفارش در مرورگر موجود نیست. سفارش‌های قدیمی‌تر از ذخیره‌سازی فایل، فایل دانلودی ندارند.')
+          return
+        }
+
+        downloadUrl = URL.createObjectURL(file)
+        setDemoPrintOrderDownloadUrl(downloadUrl)
+      })
+      .catch((error: unknown) => {
+        console.error('Could not load the demo print order file for download.', error)
+        if (active) setDemoPrintOrderDownloadError('آماده‌سازی فایل برای دانلود انجام نشد. دوباره تلاش کن.')
+      })
+      .finally(() => {
+        if (active) setIsLoadingDemoPrintOrderFile(false)
+      })
+
+    return () => {
+      active = false
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl)
+    }
+  }, [role, selectedDemoPrintOrder, onGetDemoPrintOrderFile])
+
   const isAdminUsersPage = role === 'admin' && page === 'کاربران'
   const isAdminOperatorsPage = role === 'admin' && page === 'اپراتورها'
   const isAdminManagersPage = role === 'admin' && page === 'مدیران'
@@ -4958,13 +5408,35 @@ function PanelPage({
     'دستیار هوش مصنوعی': 'راهنمای هوشمند کافی‌نت ایکس.',
     'تنظیمات': 'تنظیمات حساب و ترجیحات پنل را تغییر دهید.',
     'سفارشات انجام‌شده': 'فهرست سفارش‌هایی که با موفقیت تکمیل شده‌اند.',
-    'سفارشات': 'وضعیت و جزئیات سفارش‌های خود را پیگیری کنید.',
+    'سفارشات': role === 'admin' ? 'پیگیری سفارش‌های خدمات ثبت‌شده توسط کاربران.' : 'وضعیت و جزئیات سفارش‌های خود را پیگیری کنید.',
+    'سفارشات چاپ': role === 'admin' ? 'بررسی سفارش‌های چاپ و تکثیر کاربران.' : 'پیگیری سفارش‌های چاپ و تکثیر ثبت‌شده.',
     'دانلودها': 'فایل‌های آمادهٔ سفارش‌های شما در این بخش قرار می‌گیرند.',
     'حساب من': 'اطلاعات شخصی و تنظیمات حساب کاربری.',
     'تنظیمات ظاهری': 'ظاهر سایت را مطابق سلیقهٔ خود انتخاب کنید.',
   }
   const list = orders
   const matching = list.filter((item) => `${item.id} ${item.service} ${item.status}`.includes(search.trim()))
+  const searchQuery = search.trim().toLocaleLowerCase()
+  const matchingAdminServiceOrders = demoOrders.filter((order) => (
+    `${order.id} ${order.userName} ${order.items.map((item) => item.name).join(' ')} ${order.status}`
+      .toLocaleLowerCase()
+      .includes(searchQuery)
+  ))
+  const visibleDemoPrintOrders = demoPrintOrders.filter((order) => role === 'admin'
+    || (role === 'user' && order.userId === demoUserId))
+  const demoPrintOrderNumberById = new Map(
+    [...visibleDemoPrintOrders]
+      .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
+      .map((order, index) => [order.id, index + 1] as const),
+  )
+  const matchingDemoPrintOrders = visibleDemoPrintOrders.filter((order) => (
+    `${order.id} ${order.userName} ${new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(order.createdAt))} ${order.status}`
+      .toLocaleLowerCase()
+      .includes(searchQuery)
+  ))
+  const selectedDemoPrintTrackingStep = selectedDemoPrintTrackingOrder
+    ? demoPrintOrderTrackingStepByStatus[selectedDemoPrintTrackingOrder.status]
+    : undefined
   const visibleDemoOrders = demoOrders.filter((order) => role === 'operator'
     ? order.operatorId === demoOperators[0].id
     : role === 'user'
@@ -5041,7 +5513,7 @@ function PanelPage({
 
   return (
     <>
-      {page !== 'کیف پول' && <div className="welcome-row section-welcome"><div><div className="eyebrow"><span className="eyebrow-dot" /> پنل {roleLabels[role]}</div><h1>{page}</h1><p>{pageDescriptions[page] ?? 'خلاصهٔ فعالیت‌ها و اطلاعات حساب شما.'}</p></div>{page !== 'دانلودها' && page !== 'تنظیمات' && page !== 'تنظیمات ظاهری' && page !== 'گفتگوها' && page !== 'چت همکاران' && <button className="primary-button" type="button" onClick={isAdminPeoplePage ? () => { setAdminPeopleActionError(''); setAddAdminPersonDialogOpen(true) } : undefined}><Icon name="plus" size={17} />افزودن مورد جدید</button>}</div>}
+      {page !== 'کیف پول' && <div className="welcome-row section-welcome"><div><div className="eyebrow"><span className="eyebrow-dot" /> پنل {roleLabels[role]}</div><h1>{page}</h1><p>{pageDescriptions[page] ?? 'خلاصهٔ فعالیت‌ها و اطلاعات حساب شما.'}</p></div>{page !== 'دانلودها' && page !== 'تنظیمات' && page !== 'تنظیمات ظاهری' && page !== 'گفتگوها' && page !== 'چت همکاران' && page !== 'سفارشات' && page !== 'سفارشات چاپ' && <button className="primary-button" type="button" onClick={isAdminPeoplePage ? () => { setAdminPeopleActionError(''); setAddAdminPersonDialogOpen(true) } : undefined}><Icon name="plus" size={17} />افزودن مورد جدید</button>}</div>}
       {page === 'تنظیمات' && role === 'admin' ? (
         <AdminSettingsPage
           section={adminSettingsSection}
@@ -5117,6 +5589,141 @@ function PanelPage({
           description="راهنمای هوشمند برای پاسخ به پرسش‌های شما."
           notice="دستیار هوش مصنوعی هنوز به سرویس پاسخ‌گویی متصل نشده است."
         />
+      ) : page === 'سفارشات چاپ' ? (
+        <section className="panel orders-panel panel-list">
+          <div className="panel-heading">
+            <div>
+              <h2>سفارشات چاپ</h2>
+              <p>{new Intl.NumberFormat('fa-IR').format(matchingDemoPrintOrders.length)} سفارش برای نمایش</p>
+            </div>
+          </div>
+          {matchingDemoPrintOrders.length === 0 ? (
+            <div className="downloads-empty">
+              <span className="downloads-empty-icon"><Icon name="printer" size={24} /></span>
+              <h3>{visibleDemoPrintOrders.length === 0 ? 'هنوز سفارش چاپی برای نمایش وجود ندارد' : 'سفارشی با این جست‌وجو پیدا نشد'}</h3>
+              <p>{visibleDemoPrintOrders.length === 0
+                ? 'سفارش‌های آزمایشی چاپ و تکثیر ثبت‌شده در این بخش نمایش داده می‌شوند.'
+                : 'عبارت جست‌وجو را تغییر بده و دوباره تلاش کن.'}</p>
+            </div>
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{role === 'user' ? 'شماره سفارش' : 'نام کاربر'}</th>
+                    <th>کد سفارش</th>
+                    <th>تاریخ و ساعت ثبت</th>
+                    <th>وضعیت</th>
+                    <th>عملیات</th>
+                  </tr>
+                </thead>
+                <tbody>{matchingDemoPrintOrders.map((order) => {
+                  const orderNumber = demoPrintOrderNumberById.get(order.id)
+                  if (orderNumber === undefined) throw new Error(`Could not find a display number for print order ${order.id}.`)
+                  return (
+                    <tr key={order.id}>
+                      <td>{role === 'user' ? new Intl.NumberFormat('fa-IR').format(orderNumber) : order.userName}</td>
+                      <td className="order-id">{order.id}</td>
+                      <td>{new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(order.createdAt))}</td>
+                      <td><span className={`status-pill ${order.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{order.status}</span></td>
+                      <td>
+                        <div className="dashboard-order-actions demo-print-order-actions">
+                          <button
+                            type="button"
+                            className="row-more"
+                            aria-label={`عملیات سفارش ${order.id}`}
+                            aria-haspopup="menu"
+                            aria-expanded={openDemoPrintOrderMenuId === order.id}
+                            onClick={(event) => {
+                              if (openDemoPrintOrderMenuId === order.id) {
+                                demoPrintOrderMenuButtonRef.current = null
+                                setOpenDemoPrintOrderMenuId(null)
+                                return
+                              }
+                              demoPrintOrderMenuButtonRef.current = event.currentTarget
+                              setOpenDemoPrintOrderMenuId(order.id)
+                            }}
+                          ><Icon name="more" size={18} /></button>
+                          {openDemoPrintOrderMenuId === order.id && demoPrintOrderMenuPosition && createPortal(
+                            <div
+                              className="dashboard-order-menu demo-print-order-menu"
+                              role="menu"
+                              style={{
+                                top: demoPrintOrderMenuPosition.top,
+                                left: demoPrintOrderMenuPosition.left,
+                                maxHeight: demoPrintOrderMenuPosition.maxHeight,
+                              }}
+                            >
+                              <button type="button" role="menuitem" onClick={() => {
+                                setOpenDemoPrintOrderMenuId(null)
+                                setSelectedDemoPrintTrackingOrder(null)
+                                setDemoPrintOrderDownloadUrl(null)
+                                setIsLoadingDemoPrintOrderFile(role === 'admin')
+                                setDemoPrintOrderDownloadError('')
+                                setSelectedDemoPrintOrder(order)
+                              }}><Icon name="receipt" size={15} /> جزئیات بیشتر</button>
+                              {role === 'admin' && (
+                                <button type="button" role="menuitem" onClick={() => {
+                                  setOpenDemoPrintOrderMenuId(null)
+                                  setSelectedDemoPrintOrderStatusOrder(order)
+                                  setDemoPrintOrderStatusSelection(order.status)
+                                  setDemoPrintOrderStatusError('')
+                                }}><Icon name="settings" size={15} /> تغییر وضعیت</button>
+                              )}
+                              {role === 'user' && (
+                                <button type="button" role="menuitem" onClick={() => {
+                                  setOpenDemoPrintOrderMenuId(null)
+                                  setSelectedDemoPrintOrder(null)
+                                  setDemoPrintOrderDownloadUrl(null)
+                                  setIsLoadingDemoPrintOrderFile(false)
+                                  setDemoPrintOrderDownloadError('')
+                                  setSelectedDemoPrintTrackingOrder(order)
+                                }}><Icon name="truck" size={15} /> پیگیری سفارش</button>
+                              )}
+                            </div>,
+                            getDemoPrintOrderMenuPortalTarget(),
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : role === 'admin' && page === 'سفارشات' ? (
+        <section className="panel orders-panel panel-list">
+          <div className="panel-heading">
+            <div>
+              <h2>سفارشات خدمات کاربران</h2>
+              <p>{new Intl.NumberFormat('fa-IR').format(matchingAdminServiceOrders.length)} سفارش برای نمایش</p>
+            </div>
+          </div>
+          {matchingAdminServiceOrders.length === 0 ? (
+            <div className="downloads-empty">
+              <span className="downloads-empty-icon"><Icon name="receipt" size={24} /></span>
+              <h3>{demoOrders.length === 0 ? 'هنوز سفارش خدماتی ثبت نشده' : 'سفارشی با این جست‌وجو پیدا نشد'}</h3>
+              <p>{demoOrders.length === 0 ? 'سفارش‌های خدماتی ثبت‌شده توسط کاربران در این بخش نمایش داده می‌شوند.' : 'عبارت جست‌وجو را تغییر بده و دوباره تلاش کن.'}</p>
+            </div>
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead><tr><th>کاربر</th><th>خدمات سفارش</th><th>کد سفارش</th><th>تاریخ ثبت</th><th>مبلغ کل</th><th>وضعیت</th></tr></thead>
+                <tbody>{matchingAdminServiceOrders.map((order) => (
+                  <tr key={order.id}>
+                    <td>{order.userName}</td>
+                    <td>{order.items.map((item) => `${item.name} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</td>
+                    <td className="order-id">{order.id}</td>
+                    <td>{new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(order.createdAt))}</td>
+                    <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(order.totalPrice)} ریال</td>
+                    <td><span className={`status-pill ${order.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{order.status}</span></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
       ) : isAdminPeoplePage ? (
         <section className="panel orders-panel panel-list admin-people-panel">
           <div className="panel-heading">
@@ -5222,6 +5829,148 @@ function PanelPage({
             </table>
           </div>
         </section>
+      )}
+      {page === 'سفارشات چاپ' && selectedDemoPrintOrder && (
+        <div className="public-service-details-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) {
+            setSelectedDemoPrintOrder(null)
+            setDemoPrintOrderDownloadUrl(null)
+            setIsLoadingDemoPrintOrderFile(false)
+          }
+        }}>
+          <section className="public-service-details-dialog dashboard-order-details-dialog demo-print-order-details-dialog" role="dialog" aria-modal="true" aria-labelledby="demo-print-order-details-title">
+            <div className="public-service-details-heading">
+              <div>
+                <span className="service-category-label">جزئیات سفارش چاپ</span>
+                <h2 id="demo-print-order-details-title">{selectedDemoPrintOrder.id}</h2>
+              </div>
+              <button type="button" className="close-category-dialog" aria-label="بستن جزئیات سفارش" onClick={() => {
+                setSelectedDemoPrintOrder(null)
+                setDemoPrintOrderDownloadUrl(null)
+                setIsLoadingDemoPrintOrderFile(false)
+              }}>×</button>
+            </div>
+            <dl className="dashboard-order-details-list">
+              <div><dt>نام کاربر</dt><dd>{selectedDemoPrintOrder.userName}</dd></div>
+              <div><dt>کد سفارش</dt><dd>{selectedDemoPrintOrder.id}</dd></div>
+              <div><dt>تاریخ و ساعت ثبت</dt><dd>{new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(selectedDemoPrintOrder.createdAt))}</dd></div>
+              <div><dt>وضعیت</dt><dd><span className={`status-pill ${selectedDemoPrintOrder.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{selectedDemoPrintOrder.status}</span></dd></div>
+              <div><dt>نام فایل</dt><dd>{selectedDemoPrintOrder.fileName}</dd></div>
+              <div><dt>نوع چاپ</dt><dd>{selectedDemoPrintOrder.printType === 'color' ? 'رنگی' : 'سیاه‌وسفید'}</dd></div>
+              <div><dt>اندازه کاغذ</dt><dd>{selectedDemoPrintOrder.paperSize}</dd></div>
+              <div><dt>قابلیت چاپ</dt><dd>{selectedDemoPrintOrder.printSides === 'single' ? 'یک‌رو' : 'دورو'}</dd></div>
+              <div><dt>محتوای فایل</dt><dd>{selectedDemoPrintOrder.printContent === 'text' ? 'متن' : selectedDemoPrintOrder.printContent === 'image' ? 'تصویر' : 'متن و تصویر'}</dd></div>
+              <div><dt>تعداد برگ</dt><dd>{new Intl.NumberFormat('fa-IR').format(selectedDemoPrintOrder.quantity)}</dd></div>
+              <div><dt>روش ارسال</dt><dd>{selectedDemoPrintOrder.deliveryMethod === 'post' ? 'پست' : 'پیک'}</dd></div>
+              <div><dt>مبلغ تخمینی</dt><dd>{selectedDemoPrintOrder.totalPrice === null ? 'پس از بررسی' : `${new Intl.NumberFormat('fa-IR').format(selectedDemoPrintOrder.totalPrice)} ریال`}</dd></div>
+              {selectedDemoPrintOrder.notes && <div><dt>توضیحات</dt><dd>{selectedDemoPrintOrder.notes}</dd></div>}
+            </dl>
+            {role === 'admin' && (
+              <div className="public-service-details-footer">
+                {demoPrintOrderDownloadError && <p className="user-form-error" role="alert">{demoPrintOrderDownloadError}</p>}
+                <a
+                  className="primary-button"
+                  href={role === 'admin' ? demoPrintOrderDownloadUrl ?? undefined : undefined}
+                  download={selectedDemoPrintOrder.fileName}
+                  aria-disabled={!demoPrintOrderDownloadUrl || role !== 'admin'}
+                  onClick={(event) => {
+                    if (!demoPrintOrderDownloadUrl || role !== 'admin') event.preventDefault()
+                  }}
+                >
+                  <Icon name="download" size={16} />
+                  {role === 'admin' && isLoadingDemoPrintOrderFile ? 'در حال آماده‌سازی فایل...' : 'دانلود فایل سفارش'}
+                </a>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+      {page === 'سفارشات چاپ' && role === 'admin' && selectedDemoPrintOrderStatusOrder && (
+        <div className="public-service-details-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setSelectedDemoPrintOrderStatusOrder(null)
+        }}>
+          <section className="public-service-details-dialog demo-print-order-details-dialog demo-print-order-status-dialog" role="dialog" aria-modal="true" aria-labelledby="demo-print-order-status-title">
+            <div className="public-service-details-heading">
+              <div>
+                <span className="service-category-label">مدیریت سفارش چاپ</span>
+                <h2 id="demo-print-order-status-title">تغییر وضعیت سفارش</h2>
+              </div>
+              <button type="button" className="close-category-dialog" aria-label="بستن تغییر وضعیت" onClick={() => setSelectedDemoPrintOrderStatusOrder(null)}>×</button>
+            </div>
+            <p className="demo-print-order-status-id">کد سفارش: {selectedDemoPrintOrderStatusOrder.id}</p>
+            <p className="demo-print-order-status-current">وضعیت فعلی: <strong>{selectedDemoPrintOrderStatusOrder.status}</strong></p>
+            <label className="demo-print-order-status-field" htmlFor="demo-print-order-status-select">وضعیت جدید</label>
+            <select
+              id="demo-print-order-status-select"
+              className="demo-print-order-status-select"
+              value={demoPrintOrderStatusSelection}
+              onChange={(event) => {
+                setDemoPrintOrderStatusSelection(event.target.value)
+                setDemoPrintOrderStatusError('')
+              }}
+            >
+              {!demoPrintOrderStatuses.some((status) => status === selectedDemoPrintOrderStatusOrder.status) && (
+                <option value={selectedDemoPrintOrderStatusOrder.status}>{selectedDemoPrintOrderStatusOrder.status} (وضعیت فعلی)</option>
+              )}
+              {demoPrintOrderStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+            </select>
+            {demoPrintOrderStatusError && <p className="user-form-error" role="alert">{demoPrintOrderStatusError}</p>}
+            <div className="demo-print-order-status-actions">
+              <button type="button" className="demo-print-order-status-cancel" onClick={() => setSelectedDemoPrintOrderStatusOrder(null)}>انصراف</button>
+              <button type="button" className="primary-button" onClick={saveDemoPrintOrderStatus}>
+                <Icon name="check" size={15} />
+                ذخیره وضعیت
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {page === 'سفارشات چاپ' && role === 'user' && selectedDemoPrintTrackingOrder && (
+        <div className="public-service-details-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setSelectedDemoPrintTrackingOrder(null)
+        }}>
+          <section className="public-service-details-dialog demo-print-order-details-dialog demo-print-tracking-dialog" role="dialog" aria-modal="true" aria-labelledby="demo-print-tracking-title">
+            <div className="public-service-details-heading">
+              <div>
+                <span className="service-category-label">پیگیری سفارش چاپ</span>
+                <h2 id="demo-print-tracking-title">{selectedDemoPrintTrackingOrder.id}</h2>
+              </div>
+              <button type="button" className="close-category-dialog" aria-label="بستن پیگیری سفارش" onClick={() => setSelectedDemoPrintTrackingOrder(null)}>×</button>
+            </div>
+            <dl className="dashboard-order-details-list demo-print-tracking-summary">
+              <div><dt>تاریخ ثبت</dt><dd>{new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(selectedDemoPrintTrackingOrder.createdAt))}</dd></div>
+              <div><dt>وضعیت فعلی</dt><dd><span className={`status-pill ${selectedDemoPrintTrackingOrder.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{selectedDemoPrintTrackingOrder.status}</span></dd></div>
+            </dl>
+            {selectedDemoPrintTrackingStep === undefined ? (
+              <p className="demo-print-tracking-unknown" role="status">این وضعیت هنوز به یکی از مراحل پیگیری سفارش وصل نشده است.</p>
+            ) : (
+              <ol className="demo-print-tracking-steps">
+                {demoPrintOrderTrackingSteps.map((step, index) => {
+                  const isComplete = index < selectedDemoPrintTrackingStep
+                  const isCurrent = index === selectedDemoPrintTrackingStep
+                  const stepState = isComplete ? 'complete' : isCurrent ? 'current' : 'upcoming'
+                  return (
+                    <li
+                      className={`demo-print-tracking-step ${stepState}`}
+                      key={step.title}
+                      aria-current={isCurrent ? 'step' : undefined}
+                      style={{ animationDelay: `${index * 100}ms` }}
+                    >
+                      <span className="demo-print-tracking-marker"><Icon name={isComplete ? 'check' : step.icon} size={15} /></span>
+                      <div>
+                        <div className="demo-print-tracking-step-title">
+                          <strong>{step.title}</strong>
+                          <small>{isComplete ? 'انجام‌شده' : isCurrent ? 'مرحلهٔ فعلی' : 'در انتظار'}</small>
+                        </div>
+                        <p>{step.detail}</p>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ol>
+            )}
+          </section>
+        </div>
       )}
       {isAdminPeoplePage && (addAdminPersonDialogOpen || editingAdminPerson) && (
         <AdminUserDialog
