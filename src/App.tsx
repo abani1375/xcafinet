@@ -2359,7 +2359,7 @@ function SiteFooter({ contactInfo, socialNetworks, onNavigate }: {
   )
 }
 
-function AnimatedLogoutButton({ onLogout }: { onLogout: () => void }) {
+function AnimatedLogoutButton({ onLogout, label = 'خروج از سایت' }: { onLogout: () => void; label?: string }) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const buttonStateRef = useRef<LogoutButtonState>('default')
   const animationRunningRef = useRef(false)
@@ -2410,9 +2410,9 @@ function AnimatedLogoutButton({ onLogout }: { onLogout: () => void }) {
       ref={buttonRef}
       type="button"
       className={`logoutButton logoutButton--dark ${isClicked ? 'clicked' : ''} ${isDoorSlammed ? 'door-slammed' : ''} ${isFalling ? 'falling' : ''}`}
-      aria-label="خروج از سایت"
+      aria-label={label}
       aria-busy={isClicked}
-      title="خروج از سایت"
+      title={label}
       onMouseEnter={() => {
         if (!animationRunningRef.current && buttonStateRef.current === 'default') updateButtonState('hover')
       }}
@@ -2449,7 +2449,7 @@ function AnimatedLogoutButton({ onLogout }: { onLogout: () => void }) {
         <path d="M93.4 86.3H58.6c-1.9 0-3.4-1.5-3.4-3.4V17.1c0-1.9 1.5-3.4 3.4-3.4h34.8c1.9 0 3.4 1.5 3.4 3.4v65.8c0 1.9-1.5 3.4-3.4 3.4z" />
         <circle cx="66" cy="50" r="3.7" />
       </svg>
-      <span className="button-text">خروج از سایت</span>
+      <span className="button-text">{label}</span>
     </button>
   )
 }
@@ -3449,7 +3449,7 @@ function App() {
             </nav>
             <div className="sidebar-bottom">
               <div className="logout-animation-container">
-                <AnimatedLogoutButton onLogout={handleLogout} />
+                <AnimatedLogoutButton onLogout={handleLogout} label={isMobileApp ? 'خروج از حساب' : 'خروج از سایت'} />
               </div>
               <div className="sidebar-footer">ساخته‌شده با <span>♥</span> برای شما <b>نسخه ۱.۴.۰</b></div>
             </div>

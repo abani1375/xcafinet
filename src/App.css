@@ -6529,8 +6529,27 @@ html.goftino-mobile-fullscreen body {
     font-size: 0;
   }
 
-  .sidebar-label,
-  .sidebar-bottom {
+  .sidebar-label {
+    display: none;
+  }
+
+  .sidebar .sidebar-bottom {
+    width: 100%;
+    margin-top: 0;
+    padding-top: 9px;
+    display: block;
+  }
+
+  .sidebar .logout-animation-container {
+    margin-bottom: 0;
+  }
+
+  .sidebar .logoutButton {
+    width: 100%;
+    height: 39px;
+  }
+
+  .sidebar .sidebar-footer {
     display: none;
   }
 
