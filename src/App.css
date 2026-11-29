@@ -108,6 +108,16 @@
   display: none;
 }
 
+.mobile-bottom-nav-links .tablet-home-nav-link {
+  display: none;
+}
+
+@media (min-width: 761px) and (max-width: 1120px) {
+  .mobile-bottom-nav-links .tablet-home-nav-link {
+    display: flex;
+  }
+}
+
 .cart-count {
   min-width: 17px;
   height: 17px;
@@ -11172,7 +11182,7 @@ html.goftino-mobile-fullscreen body {
 }
 
 .print-hero-animation img {
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .print-hero-copy {

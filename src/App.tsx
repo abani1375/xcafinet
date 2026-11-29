@@ -2698,6 +2698,10 @@ function App() {
           <Icon name="grid" size={21} />
         </button>
         <div className="mobile-bottom-nav-links">
+          <button type="button" className={`tablet-home-nav-link ${activeNav === 'خانه' ? 'active' : ''}`} onClick={() => setActiveNav('خانه')} aria-label="خانه">
+            <span className="bottom-nav-icon"><Icon name="home" size={19} /></span>
+            <span>خانه</span>
+          </button>
           {navItems.filter((item) => item.label !== 'خدمات' && item.label !== 'کیف پول' && item.label !== 'حساب کاربری').map((item) => <button key={item.label} className={activeNav === item.label ? 'active' : ''} onClick={() => setActiveNav(item.label)} aria-label={item.label === 'سبد خرید' && cartCount > 0 ? `سبد خرید، ${cartCount} مورد` : item.label}><span className="bottom-nav-icon"><Icon name={item.icon} size={19} />{item.label === 'سبد خرید' && cartCount > 0 && <span className="cart-count">{new Intl.NumberFormat('fa-IR').format(cartCount)}</span>}</span><span>{item.label}</span></button>)}
           <button type="button" className={activeNav === 'خدمات چاپ و تکثیر' ? 'active' : ''} onClick={() => setActiveNav('خدمات چاپ و تکثیر')} aria-label="خدمات چاپ و تکثیر" title="خدمات چاپ و تکثیر">
             <span className="bottom-nav-icon"><Icon name="printer" size={19} /></span>
@@ -3075,11 +3079,11 @@ function PrintCopyPage({
           <div className="print-hero-video-box">
             <picture className="print-hero-animation">
               <source
-                srcSet="/employee-using-printer-transparent.webp"
-                type="image/webp"
+                srcSet="/printer_animated_fixed.gif"
+                type="image/gif"
                 media="(prefers-reduced-motion: no-preference)"
               />
-              <img src="/employee-using-printer-transparent-poster.png" alt="" />
+              <img src="/print-copy-printer.png" alt="" />
             </picture>
           </div>
         </div>
@@ -4391,7 +4395,7 @@ function AboutUsPage() {
       <section className="panel about-intro" aria-labelledby="about-intro-title">
         <div className="about-intro-copy">
           <span className="about-intro-eyebrow"><Icon name="sparkle" size={15} /> آشنایی با کافی‌نت ایکس</span>
-          <h2 id="about-intro-title">کارهای دیجیتال، <span>ساده‌تر و در دسترس‌تر</span></h2>
+          <h2 id="about-intro-title">خدمات کافی‌نت، <span>ساده‌تر و در دسترس‌تر</span></h2>
           <p>در کافی‌نت ایکس، مسیر هر خدمت از ثبت درخواست تا انجام و پیگیری نهایی، در بستر خود سایت طی می‌شود. اپراتورها از طریق گفت‌وگوی اختصاصی داخل حساب کاربری با شما در ارتباط‌اند؛ بنابراین برای هماهنگی نیازی به تماس تلفنی یا پیام‌رسان‌های بیرونی ندارید.</p>
           <div className="about-intro-points">
             <span><Icon name="check" size={15} /> ارتباط با اپراتور در گفت‌وگوی اختصاصی</span>
