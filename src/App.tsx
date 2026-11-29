@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ForwardRefExoticComponent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Dispatch, type FormEvent, type ForwardRefExoticComponent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefAttributes, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import DatePickerModule, { type CalendarProps, type DatePickerProps, type DatePickerRef } from 'react-multi-date-picker'
 import persian from 'react-date-object/calendars/persian'
@@ -377,7 +377,7 @@ type CartItem = { serviceId: string; categoryName: string; name: string; descrip
 type DemoAttachment = { name: string; type: string; size: number; dataUrl?: string }
 type DemoMessageReply = { messageId: string; senderName: string; text: string }
 type DemoMessage = { id: string; senderRole: 'user' | 'operator'; senderName: string; text: string; createdAt: string; attachment?: DemoAttachment; replyTo?: DemoMessageReply }
-type ColleagueChatMessage = { id: string; senderRole: 'admin' | 'operator'; senderName: string; text: string; createdAt: string; attachment?: DemoAttachment }
+type ColleagueChatMessage = { id: string; senderRole: 'admin' | 'operator'; senderName: string; text: string; createdAt: string; attachment?: DemoAttachment; replyTo?: DemoMessageReply }
 type DemoAdditionalService = { id: string; item: CartItem; status: 'pending' | 'processing' | 'paid' | 'failed'; createdAt: string }
 type DemoOrder = {
   id: string
@@ -453,6 +453,7 @@ type AdminUserGender = 'female' | 'male' | 'undisclosed'
 type AdminUser = { id: string; fullName: string; phone: string; nationalCode: string; birthDate?: string; gender?: AdminUserGender; isOnline: boolean }
 type StoredAdminUser = Omit<AdminUser, 'isOnline'> & { isOnline?: boolean }
 type NewAdminUser = Omit<AdminUser, 'id' | 'isOnline'>
+type OperatorBlockedServices = Record<string, string[]>
 
 const catalogStorageKey = 'xcafinet-service-catalog-rial'
 const legacyCatalogStorageKey = 'xcafinet-service-catalog'
@@ -461,6 +462,7 @@ const legacyCartStorageKey = 'xcafinet-cart'
 const eventsStorageKey = 'xcafinet-events'
 const adminUsersStorageKey = 'xcafinet-admin-users'
 const adminOperatorsStorageKey = 'xcafinet-admin-operators'
+const operatorBlockedServicesStorageKey = 'xcafinet-operator-blocked-services'
 const adminManagersStorageKey = 'xcafinet-admin-managers'
 const colleagueChatMessagesStorageKey = 'xcafinet-colleague-chat-messages'
 const managerPrivateChatMessagesStorageKey = 'xcafinet-manager-private-chat-messages'
@@ -474,6 +476,7 @@ const goftinoScriptElementId = 'goftino-widget-loader'
 const colleagueChatCleanupEvent = 'xcafinet-colleague-chat-cleanup'
 const demoOrdersStorageKey = 'xcafinet-demo-orders'
 const demoPrintOrdersStorageKey = 'xcafinet-demo-print-orders'
+const demoPrintOrdersSeenStorageKey = 'xcafinet-demo-print-orders-seen'
 const demoPrintFilesDatabaseName = 'xcafinet-demo-print-files'
 const demoPrintFilesStoreName = 'files'
 const demoUserId = 'demo-user-negar'
@@ -636,6 +639,32 @@ function loadAdminPeople(storageKey: string, storageLabel: string): AdminUser[] 
   }
 
   return []
+}
+
+function loadOperatorBlockedServices(): OperatorBlockedServices {
+  try {
+    const stored = localStorage.getItem(operatorBlockedServicesStorageKey)
+    if (stored === null) return {}
+
+    const parsed: unknown = JSON.parse(stored)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      console.error('Stored operator service access has an invalid format; using open access for all services.')
+      return {}
+    }
+
+    const blockedServices: OperatorBlockedServices = {}
+    for (const [operatorId, serviceIds] of Object.entries(parsed)) {
+      if (!Array.isArray(serviceIds) || !serviceIds.every((serviceId) => typeof serviceId === 'string')) {
+        console.error('Stored operator service access has an invalid format; using open access for all services.')
+        return {}
+      }
+      blockedServices[operatorId] = serviceIds
+    }
+    return blockedServices
+  } catch (error) {
+    console.error('Could not load operator service access.', error)
+    return {}
+  }
 }
 
 function isAppEvent(value: unknown): value is AppEvent {
@@ -1218,6 +1247,22 @@ function loadDemoPrintOrders(): DemoPrintOrder[] {
   return []
 }
 
+function loadSeenDemoPrintOrderIds(): string[] {
+  try {
+    const stored = localStorage.getItem(demoPrintOrdersSeenStorageKey)
+    if (stored === null) return []
+
+    const parsed: unknown = JSON.parse(stored)
+    if (Array.isArray(parsed) && parsed.every((id) => typeof id === 'string')) return [...new Set(parsed)]
+
+    console.error('Stored viewed demo print orders have an invalid format; starting with an empty list.')
+  } catch (error) {
+    console.error('Could not load the viewed demo print orders.', error)
+  }
+
+  return []
+}
+
 function openDemoPrintFilesDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
     return Promise.reject(new Error('IndexedDB is not available in this browser.'))
@@ -1309,6 +1354,7 @@ function isColleagueChatMessage(value: unknown): value is ColleagueChatMessage {
     && typeof value.createdAt === 'string'
     && !Number.isNaN(Date.parse(value.createdAt))
     && (!('attachment' in value) || value.attachment === undefined || (isDemoAttachment(value.attachment) && typeof value.attachment.dataUrl === 'string'))
+    && (!('replyTo' in value) || value.replyTo === undefined || isDemoMessageReply(value.replyTo))
 }
 
 function loadColleagueChatMessages(storageKey = colleagueChatMessagesStorageKey): ColleagueChatMessage[] {
@@ -1961,6 +2007,13 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
   )
 }
 
+function isMobileAppExperience() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && (window.matchMedia('(max-width: 1120px)').matches
+      || window.matchMedia('(display-mode: standalone)').matches)
+}
+
 const roleLabels: Record<Role, string> = { user: 'کاربر', operator: 'اپراتور', admin: 'مدیریت' }
 const navItems: { label: string; icon: IconName }[] = [
   { label: 'خدمات', icon: 'grid' },
@@ -2024,6 +2077,173 @@ const siteFooterYearFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
   timeZone: 'Asia/Tehran',
 })
 const siteFooterYear = siteFooterYearFormatter.format(new Date())
+type LogoutButtonState = 'default' | 'hover' | 'walking1' | 'walking2' | 'falling1' | 'falling2' | 'falling3'
+const logoutButtonStates: Record<LogoutButtonState, Record<string, string>> = {
+  default: {
+    '--figure-duration': '100',
+    '--transform-figure': 'none',
+    '--walking-duration': '100',
+    '--transform-arm1': 'none',
+    '--transform-wrist1': 'none',
+    '--transform-arm2': 'none',
+    '--transform-wrist2': 'none',
+    '--transform-leg1': 'none',
+    '--transform-calf1': 'none',
+    '--transform-leg2': 'none',
+    '--transform-calf2': 'none',
+  },
+  hover: {
+    '--figure-duration': '100',
+    '--transform-figure': 'translateX(1.5px)',
+    '--walking-duration': '100',
+    '--transform-arm1': 'rotate(-5deg)',
+    '--transform-wrist1': 'rotate(-15deg)',
+    '--transform-arm2': 'rotate(5deg)',
+    '--transform-wrist2': 'rotate(6deg)',
+    '--transform-leg1': 'rotate(-10deg)',
+    '--transform-calf1': 'rotate(5deg)',
+    '--transform-leg2': 'rotate(20deg)',
+    '--transform-calf2': 'rotate(-20deg)',
+  },
+  walking1: {
+    '--figure-duration': '300',
+    '--transform-figure': 'translateX(11px)',
+    '--walking-duration': '300',
+    '--transform-arm1': 'translateX(-4px) translateY(-2px) rotate(120deg)',
+    '--transform-wrist1': 'rotate(-5deg)',
+    '--transform-arm2': 'translateX(4px) rotate(-110deg)',
+    '--transform-wrist2': 'rotate(-5deg)',
+    '--transform-leg1': 'translateX(-3px) rotate(80deg)',
+    '--transform-calf1': 'rotate(-30deg)',
+    '--transform-leg2': 'translateX(4px) rotate(-60deg)',
+    '--transform-calf2': 'rotate(20deg)',
+  },
+  walking2: {
+    '--figure-duration': '400',
+    '--transform-figure': 'translateX(17px)',
+    '--walking-duration': '300',
+    '--transform-arm1': 'rotate(60deg)',
+    '--transform-wrist1': 'rotate(-15deg)',
+    '--transform-arm2': 'rotate(-45deg)',
+    '--transform-wrist2': 'rotate(6deg)',
+    '--transform-leg1': 'rotate(-5deg)',
+    '--transform-calf1': 'rotate(10deg)',
+    '--transform-leg2': 'rotate(10deg)',
+    '--transform-calf2': 'rotate(-20deg)',
+  },
+  falling1: {
+    '--figure-duration': '1600',
+    '--walking-duration': '400',
+    '--transform-arm1': 'rotate(-60deg)',
+    '--transform-wrist1': 'none',
+    '--transform-arm2': 'rotate(30deg)',
+    '--transform-wrist2': 'rotate(120deg)',
+    '--transform-leg1': 'rotate(-30deg)',
+    '--transform-calf1': 'rotate(-20deg)',
+    '--transform-leg2': 'rotate(20deg)',
+  },
+  falling2: {
+    '--walking-duration': '300',
+    '--transform-arm1': 'rotate(-100deg)',
+    '--transform-arm2': 'rotate(-60deg)',
+    '--transform-wrist2': 'rotate(60deg)',
+    '--transform-leg1': 'rotate(80deg)',
+    '--transform-calf1': 'rotate(20deg)',
+    '--transform-leg2': 'rotate(-60deg)',
+  },
+  falling3: {
+    '--walking-duration': '500',
+    '--transform-arm1': 'rotate(-30deg)',
+    '--transform-wrist1': 'rotate(40deg)',
+    '--transform-arm2': 'rotate(50deg)',
+    '--transform-wrist2': 'none',
+    '--transform-leg1': 'rotate(-30deg)',
+    '--transform-leg2': 'rotate(20deg)',
+    '--transform-calf2': 'none',
+  },
+}
+
+function playDoorSlamSound() {
+  let audioContext: AudioContext
+  try {
+    audioContext = new AudioContext()
+  } catch (error) {
+    console.error('Could not create audio for the logout door-slam sound.', error)
+    return
+  }
+  const playSound = () => {
+    const now = audioContext.currentTime
+    const compressor = audioContext.createDynamicsCompressor()
+    const outputGain = audioContext.createGain()
+    compressor.threshold.setValueAtTime(-12, now)
+    compressor.knee.setValueAtTime(6, now)
+    compressor.ratio.setValueAtTime(8, now)
+    compressor.attack.setValueAtTime(0.003, now)
+    compressor.release.setValueAtTime(0.15, now)
+    const limiter = audioContext.createDynamicsCompressor()
+    limiter.threshold.setValueAtTime(-1, now)
+    limiter.knee.setValueAtTime(0, now)
+    limiter.ratio.setValueAtTime(20, now)
+    limiter.attack.setValueAtTime(0.001, now)
+    limiter.release.setValueAtTime(0.1, now)
+    outputGain.gain.setValueAtTime(32, now)
+    compressor.connect(outputGain)
+    outputGain.connect(limiter)
+    limiter.connect(audioContext.destination)
+
+    const impact = audioContext.createOscillator()
+    const impactGain = audioContext.createGain()
+    impact.type = 'triangle'
+    impact.frequency.setValueAtTime(115, now)
+    impact.frequency.exponentialRampToValueAtTime(38, now + 0.22)
+    impactGain.gain.setValueAtTime(0.57, now)
+    impactGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
+    impact.connect(impactGain)
+    impactGain.connect(compressor)
+    impact.start(now)
+    impact.stop(now + 0.36)
+
+    const noiseBuffer = audioContext.createBuffer(1, Math.ceil(audioContext.sampleRate * 0.2), audioContext.sampleRate)
+    const noiseData = noiseBuffer.getChannelData(0)
+    for (let index = 0; index < noiseData.length; index += 1) {
+      noiseData[index] = Math.random() * 2 - 1
+    }
+
+    const noise = audioContext.createBufferSource()
+    const filter = audioContext.createBiquadFilter()
+    const noiseGain = audioContext.createGain()
+    noise.buffer = noiseBuffer
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(900, now)
+    noiseGain.gain.setValueAtTime(0.3, now)
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2)
+    noise.connect(filter)
+    filter.connect(noiseGain)
+    noiseGain.connect(compressor)
+    noise.start(now)
+    noise.stop(now + 0.2)
+    window.setTimeout(() => {
+      void audioContext.close()
+    }, 500)
+  }
+
+  void audioContext.resume().then(playSound).catch((error: unknown) => {
+    console.error('Could not play the logout door-slam sound.', error)
+  })
+}
+
+function triggerLogoutImpact(button: HTMLButtonElement | null) {
+  const root = document.documentElement
+  const buttonBounds = button?.getBoundingClientRect()
+  root.style.setProperty('--logout-impact-x', `${buttonBounds ? buttonBounds.left + buttonBounds.width / 2 : window.innerWidth / 2}px`)
+  root.style.setProperty('--logout-impact-y', `${buttonBounds ? buttonBounds.top + buttonBounds.height / 2 : window.innerHeight / 2}px`)
+  root.classList.add('logout-impact')
+  window.setTimeout(() => {
+    root.classList.remove('logout-impact')
+    root.style.removeProperty('--logout-impact-x')
+    root.style.removeProperty('--logout-impact-y')
+  }, 900)
+}
 
 function SiteFooter({ contactInfo, socialNetworks, onNavigate }: {
   contactInfo: ContactInfo
@@ -2139,6 +2359,101 @@ function SiteFooter({ contactInfo, socialNetworks, onNavigate }: {
   )
 }
 
+function AnimatedLogoutButton({ onLogout }: { onLogout: () => void }) {
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const buttonStateRef = useRef<LogoutButtonState>('default')
+  const animationRunningRef = useRef(false)
+  const [buttonState, setButtonState] = useState<LogoutButtonState>('default')
+
+  const updateButtonState = (nextState: LogoutButtonState) => {
+    buttonStateRef.current = nextState
+    setButtonState(nextState)
+    for (const [property, value] of Object.entries(logoutButtonStates[nextState])) {
+      buttonRef.current?.style.setProperty(property, value)
+    }
+  }
+
+  const startLogoutAnimation = () => {
+    if (animationRunningRef.current || !['default', 'hover'].includes(buttonStateRef.current)) return
+
+    animationRunningRef.current = true
+    updateButtonState('walking1')
+    window.setTimeout(() => {
+      updateButtonState('walking2')
+      window.setTimeout(() => {
+        triggerLogoutImpact(buttonRef.current)
+        playDoorSlamSound()
+      }, 350)
+      window.setTimeout(() => {
+        updateButtonState('falling1')
+        window.setTimeout(() => {
+          updateButtonState('falling2')
+          window.setTimeout(() => {
+            updateButtonState('falling3')
+            window.setTimeout(() => {
+              updateButtonState('default')
+              animationRunningRef.current = false
+              onLogout()
+            }, 1000)
+          }, 300)
+        }, 400)
+      }, 400)
+    }, 300)
+  }
+
+  const isClicked = buttonState !== 'default' && buttonState !== 'hover'
+  const isDoorSlammed = ['walking2', 'falling1', 'falling2', 'falling3'].includes(buttonState)
+  const isFalling = ['falling1', 'falling2', 'falling3'].includes(buttonState)
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className={`logoutButton logoutButton--dark ${isClicked ? 'clicked' : ''} ${isDoorSlammed ? 'door-slammed' : ''} ${isFalling ? 'falling' : ''}`}
+      aria-label="خروج از سایت"
+      aria-busy={isClicked}
+      title="خروج از سایت"
+      onMouseEnter={() => {
+        if (!animationRunningRef.current && buttonStateRef.current === 'default') updateButtonState('hover')
+      }}
+      onMouseLeave={() => {
+        if (!animationRunningRef.current && buttonStateRef.current === 'hover') updateButtonState('default')
+      }}
+      onClick={startLogoutAnimation}
+    >
+      <svg className="doorway" viewBox="0 0 100 100" aria-hidden="true">
+        <path d="M93.4 86.3H58.6c-1.9 0-3.4-1.5-3.4-3.4V17.1c0-1.9 1.5-3.4 3.4-3.4h34.8c1.9 0 3.4 1.5 3.4 3.4v65.8c0 1.9-1.5 3.4-3.4 3.4z" />
+        <path className="bang" d="M40.5 43.7L26.6 31.4l-2.5 6.7zM41.9 50.4l-19.5-4-1.4 6.3zM40 57.4l-17.7 3.9 3.9 5.7z" />
+      </svg>
+      <svg className="figure" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="52.1" cy="32.4" r="6.4" />
+        <path d="M50.7 62.8c-1.2 2.5-3.6 5-7.2 4-3.2-.9-4.9-3.5-4-7.8.7-3.4 3.1-13.8 4.1-15.8 1.7-3.4 1.6-4.6 7-3.7 4.3.7 4.6 2.5 4.3 5.4-.4 3.7-2.8 15.1-4.2 17.9z" />
+        <g className="arm1">
+          <path d="M55.5 56.5l-6-9.5c-1-1.5-.6-3.5.9-4.4 1.5-1 3.7-1.1 4.6.4l6.1 10c1 1.5.3 3.5-1.1 4.4-1.5.9-3.5.5-4.5-.9z" />
+          <path className="wrist1" d="M69.4 59.9L58.1 58c-1.7-.3-2.9-1.9-2.6-3.7.3-1.7 1.9-2.9 3.7-2.6l11.4 1.9c1.7.3 2.9 1.9 2.6 3.7-.4 1.7-2 2.9-3.8 2.6z" />
+        </g>
+        <g className="arm2">
+          <path d="M34.2 43.6L45 40.3c1.7-.6 3.5.3 4 2 .6 1.7-.3 4-2 4.5l-10.8 2.8c-1.7.6-3.5-.3-4-2-.6-1.6.3-3.4 2-4z" />
+          <path className="wrist2" d="M27.1 56.2L32 45.7c.7-1.6 2.6-2.3 4.2-1.6 1.6.7 2.3 2.6 1.6 4.2L33 58.8c-.7 1.6-2.6 2.3-4.2 1.6-1.7-.7-2.4-2.6-1.7-4.2z" />
+        </g>
+        <g className="leg1">
+          <path d="M52.1 73.2s-7-5.7-7.9-6.5c-.9-.9-1.2-3.5-.1-4.9 1.1-1.4 3.8-1.9 5.2-.9l7.9 7c1.4 1.1 1.7 3.5.7 4.9-1.1 1.4-4.4 1.5-5.8.4z" />
+          <path className="calf1" d="M52.6 84.4l-1-12.8c-.1-1.9 1.5-3.6 3.5-3.7 2-.1 3.7 1.4 3.8 3.4l1 12.8c.1 1.9-1.5 3.6-3.5 3.7-2 0-3.7-1.5-3.8-3.4z" />
+        </g>
+        <g className="leg2">
+          <path d="M37.8 72.7s1.3-10.2 1.6-11.4 2.4-2.8 4.1-2.6c1.7.2 3.6 2.3 3.4 4l-1.8 11.1c-.2 1.7-1.7 3.3-3.4 3.1-1.8-.2-4.1-2.4-3.9-4.2z" />
+          <path className="calf2" d="M29.5 82.3l9.6-10.9c1.3-1.4 3.6-1.5 5.1-.1 1.5 1.4.4 4.9-.9 6.3l-8.5 9.6c-1.3 1.4-3.6 1.5-5.1.1-1.4-1.3-1.5-3.5-.2-5z" />
+        </g>
+      </svg>
+      <svg className="door" viewBox="0 0 100 100" aria-hidden="true">
+        <path d="M93.4 86.3H58.6c-1.9 0-3.4-1.5-3.4-3.4V17.1c0-1.9 1.5-3.4 3.4-3.4h34.8c1.9 0 3.4 1.5 3.4 3.4v65.8c0 1.9-1.5 3.4-3.4 3.4z" />
+        <circle cx="66" cy="50" r="3.7" />
+      </svg>
+      <span className="button-text">خروج از سایت</span>
+    </button>
+  )
+}
+
 function App() {
   const [role, setRole] = useState<Role>('user')
   const [profileImages, setProfileImages] = useState<Partial<Record<Role, string>>>(loadProfileImages)
@@ -2164,13 +2479,23 @@ function App() {
     if (!appShell) throw new Error('Could not find the app shell to sync the page background.')
     document.documentElement.style.background = getComputedStyle(appShell).background
   }, [theme, siteStyle])
-  const [activeNav, setActiveNav] = useState('خانه')
+  const [isMobileApp, setIsMobileApp] = useState(() => isMobileAppExperience())
+  const [activeNav, setActiveNavState] = useState(() => isMobileAppExperience() ? 'خدمات' : 'خانه')
+  const setActiveNav: Dispatch<SetStateAction<string>> = (nextNav) => {
+    setActiveNavState((currentNav) => {
+      const requestedNav = typeof nextNav === 'function' ? nextNav(currentNav) : nextNav
+      return requestedNav === 'خانه' && isMobileAppExperience() ? 'خدمات' : requestedNav
+    })
+  }
   const [serviceView, setServiceView] = useState<ServiceView>('all')
   const [catalog, setCatalog] = useState(loadServiceCatalog)
   const [events, setEvents] = useState(loadEvents)
   const [cart, setCart] = useState(loadCart)
   const [demoOrders, setDemoOrders] = useState(loadDemoOrders)
+  const [adminOperators, setAdminOperators] = useState(() => loadAdminPeople(adminOperatorsStorageKey, 'admin operators'))
+  const [blockedServicesByOperator, setBlockedServicesByOperator] = useState(loadOperatorBlockedServices)
   const [demoPrintOrders, setDemoPrintOrders] = useState(loadDemoPrintOrders)
+  const [seenDemoPrintOrderIds, setSeenDemoPrintOrderIds] = useState(loadSeenDemoPrintOrderIds)
   const demoWalletBalance = demoOrders.reduce((balance, order) => balance + (order.refundAmount ?? 0), demoWalletInitialBalance)
   const [activeDemoOrderId, setActiveDemoOrderId] = useState<string | null>(null)
   const [requestedServiceId, setRequestedServiceId] = useState<string | null>(null)
@@ -2183,9 +2508,31 @@ function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [supportMenuOpen, setSupportMenuOpen] = useState(false)
   const [supportWidgetError, setSupportWidgetError] = useState('')
+  const operatorsForAssignment = adminOperators.length > 0 ? adminOperators : demoOperators
+  const operatorIds = [...new Set([...demoOperators.map((operator) => operator.id), ...adminOperators.map((operator) => operator.id)])]
   const [mobileSupportFullScreen, setMobileSupportFullScreen] = useState(false)
   const compactSupportMenuRef = useRef<HTMLDivElement>(null)
   const desktopSupportMenuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const mobileViewport = window.matchMedia('(max-width: 1120px)')
+    const standaloneApp = window.matchMedia('(display-mode: standalone)')
+    const syncNavigationMode = () => {
+      const isMobileExperience = mobileViewport.matches || standaloneApp.matches
+      setIsMobileApp(isMobileExperience)
+      if (isMobileExperience) {
+        setActiveNavState((currentNav) => currentNav === 'خانه' ? 'خدمات' : currentNav)
+      }
+    }
+
+    mobileViewport.addEventListener('change', syncNavigationMode)
+    standaloneApp.addEventListener('change', syncNavigationMode)
+    syncNavigationMode()
+    return () => {
+      mobileViewport.removeEventListener('change', syncNavigationMode)
+      standaloneApp.removeEventListener('change', syncNavigationMode)
+    }
+  }, [])
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -2214,6 +2561,7 @@ function App() {
         setContactInfoRevision((revision) => revision + 1)
       }
       if (event.key === demoPrintOrdersStorageKey || event.key === null) setDemoPrintOrders(loadDemoPrintOrders())
+      if (event.key === demoPrintOrdersSeenStorageKey || event.key === null) setSeenDemoPrintOrderIds(loadSeenDemoPrintOrderIds())
     }
 
     window.addEventListener('storage', syncSettings)
@@ -2321,6 +2669,23 @@ function App() {
 
     setDemoPrintOrders(nextOrders)
     return order.id
+  }
+
+  const markPendingDemoPrintOrdersAsSeen = () => {
+    const newlySeenIds = demoPrintOrders
+      .filter((order) => order.status === 'در انتظار بررسی' && !seenDemoPrintOrderIds.includes(order.id))
+      .map((order) => order.id)
+    if (newlySeenIds.length === 0) return
+
+    const nextSeenIds = [...new Set([...seenDemoPrintOrderIds, ...newlySeenIds])]
+    try {
+      localStorage.setItem(demoPrintOrdersSeenStorageKey, JSON.stringify(nextSeenIds))
+    } catch (error) {
+      console.error('Could not mark the demo print orders as viewed.', error)
+      return
+    }
+
+    setSeenDemoPrintOrderIds(nextSeenIds)
   }
 
   const saveSupportPageCode = (code: string): boolean => {
@@ -2570,10 +2935,27 @@ function App() {
     setCart((current) => current.filter((item) => item.serviceId !== serviceId))
   }
 
+  const saveOperatorBlockedServices = (nextBlockedServices: OperatorBlockedServices): boolean => {
+    try {
+      localStorage.setItem(operatorBlockedServicesStorageKey, JSON.stringify(nextBlockedServices))
+    } catch (error) {
+      console.error('Could not save operator service access.', error)
+      return false
+    }
+
+    setBlockedServicesByOperator(nextBlockedServices)
+    return true
+  }
+
   const completeDemoPayment = () => {
     if (cart.length === 0) return false
-    const assignedOperator = demoOperators.find((operator) => operator.isAvailable)
-    if (!assignedOperator) return false
+    const assignedOperator = operatorsForAssignment.find((operator) => (
+      cart.every((item) => !blockedServicesByOperator[operator.id]?.includes(item.serviceId))
+    ))
+    if (!assignedOperator) {
+      setCartNotice('برای همهٔ خدمات این سفارش اپراتور دارای دسترسی وجود ندارد. لطفاً بعداً دوباره تلاش کنید.')
+      return false
+    }
 
     const now = new Date().toISOString()
     const order: DemoOrder = {
@@ -2679,7 +3061,7 @@ function App() {
       messages: [...order.messages, {
         id: `message-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
         senderRole,
-        senderName: senderRole === 'user' ? demoUserName : demoOperators[0].fullName,
+        senderName: senderRole === 'user' ? demoUserName : order.operatorName,
         text: normalizedText,
         createdAt: new Date().toISOString(),
         ...(attachment ? { attachment } : {}),
@@ -2859,10 +3241,13 @@ function App() {
     : sidebarItems[role].filter((item) => item.label !== 'چت همکاران')
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0)
   const conversationCount = demoOrders.filter((order) => role === 'operator'
-    ? order.operatorId === demoOperators[0].id
+    ? operatorIds.includes(order.operatorId)
     : role === 'user'
       ? order.userId === demoUserId
       : true).length
+  const pendingPrintOrderCount = role === 'admin'
+    ? demoPrintOrders.filter((order) => order.status === 'در انتظار بررسی' && !seenDemoPrintOrderIds.includes(order.id)).length
+    : 0
   const supportMenuItems = (
     <>
       <button type="button" role="menuitem" onClick={openAiAssistant}><Icon name="sparkle" size={17} /> دستیار هوش مصنوعی</button>
@@ -2889,7 +3274,7 @@ function App() {
     <div className={`app-shell ${isServices ? 'service-mode' : ''} ${isCart ? 'cart-mode' : ''} ${isEmptyCart ? 'empty-cart-mode' : ''}`} data-theme={theme} data-site-style={siteStyle} dir="rtl">
       <header className="topbar">
         <div className="topbar-inner">
-          <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setActiveNav('خانه') }} aria-label="کافی‌نت ایکس، خانه">
+          <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setActiveNav(isMobileApp ? 'خدمات' : 'خانه') }} aria-label={`کافی‌نت ایکس، ${isMobileApp ? 'خدمات' : 'خانه'}`}>
             <img className="brand-wordmark" src="/kafinet-x-wordmark.webp" alt="" />
           </a>
           <button className="mobile-menu-button" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label="باز کردن منو"><Icon name="grid" /></button>
@@ -2944,7 +3329,7 @@ function App() {
           </div>
         </div>
         <nav className={`main-nav ${mobileMenuOpen ? 'is-open' : ''}`} aria-label="ناوبری اصلی">
-          {desktopNavItems.map((item) => (
+          {desktopNavItems.filter((item) => !isMobileApp || item.label !== 'خانه').map((item) => (
             <button
               key={item.label}
               className={`nav-link${item.label === 'خانه' ? ' nav-link-desktop-home' : ''} ${activeNav === item.label ? 'active' : ''}`}
@@ -2960,7 +3345,7 @@ function App() {
         </nav>
       </header>
       <header className="compact-header">
-        <a className="brand compact-brand" href="#" onClick={(event) => { event.preventDefault(); setActiveNav('خانه') }} aria-label="کافی‌نت ایکس، خانه">
+        <a className="brand compact-brand" href="#" onClick={(event) => { event.preventDefault(); setActiveNav('خدمات') }} aria-label="کافی‌نت ایکس، خدمات">
           <img className="brand-wordmark" src="/kafinet-x-wordmark.webp" alt="" />
         </a>
         <div className="compact-header-actions">
@@ -3008,7 +3393,7 @@ function App() {
           <strong>{contentTitle}</strong>
         </div>
         <div className={`workspace ${isSidebarlessPage ? 'workspace-no-sidebar' : sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'}`}>
-          {!isSidebarlessPage && <aside className={`sidebar ${sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'}`} id="account-sidebar">
+          {!isSidebarlessPage && <aside className={`sidebar ${role === 'admin' ? 'sidebar-admin' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'}`} id="account-sidebar">
             <div className="account-card">
               <div className="account-topline">
                 <div className="account-avatar-wrap">
@@ -3039,15 +3424,33 @@ function App() {
             <div className="sidebar-label">منوی {roleLabels[role]}</div>
             <nav className="side-nav" id="account-sidebar-nav" aria-label={`منوی ${roleLabels[role]}`}>
               {visibleSidebarItems.map((item) => (
-              <button key={item.label} type="button" className={`side-link ${displayedActivePage === item.label && activeNav === 'حساب کاربری' ? 'active' : ''}`} aria-label={item.label} title={item.label} onClick={() => { setActivePage(item.label); setActiveNav('حساب کاربری') }}>
+              <button
+                key={item.label}
+                type="button"
+                className={`side-link ${displayedActivePage === item.label && activeNav === 'حساب کاربری' ? 'active' : ''}`}
+                aria-label={item.label === 'سفارشات چاپ' && pendingPrintOrderCount > 0
+                  ? `سفارشات چاپ، ${new Intl.NumberFormat('fa-IR').format(pendingPrintOrderCount)} سفارش در انتظار بررسی`
+                  : item.label}
+                title={item.label}
+                onClick={() => {
+                  if (role === 'admin' && item.label === 'سفارشات چاپ') markPendingDemoPrintOrdersAsSeen()
+                  setActivePage(item.label)
+                  setActiveNav('حساب کاربری')
+                }}
+              >
                   <Icon name={item.icon} size={18} />
                   <span>{item.label}</span>
                   {item.label === 'گفتگوها' && conversationCount > 0 && <span className="side-count">{new Intl.NumberFormat('fa-IR').format(conversationCount)}</span>}
+                  {item.label === 'سفارشات چاپ' && pendingPrintOrderCount > 0 && (
+                    <span className="side-count side-count-new-order" aria-live="polite">{new Intl.NumberFormat('fa-IR').format(pendingPrintOrderCount)}</span>
+                  )}
                 </button>
               ))}
             </nav>
             <div className="sidebar-bottom">
-              <button type="button" className="logout-link" aria-label="خروج از حساب" title="خروج از حساب" onClick={handleLogout}><Icon name="logout" size={18} /><span>خروج از حساب</span></button>
+              <div className="logout-animation-container">
+                <AnimatedLogoutButton onLogout={handleLogout} />
+              </div>
               <div className="sidebar-footer">ساخته‌شده با <span>♥</span> برای شما <b>نسخه ۱.۴.۰</b></div>
             </div>
           </aside>}
@@ -3058,7 +3461,7 @@ function App() {
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} />
             ) : (
-              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} />
+              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
             )}
           </section>
         </div>
@@ -3069,10 +3472,6 @@ function App() {
           <Icon name="grid" size={21} />
         </button>
         <div className="mobile-bottom-nav-links">
-          <button type="button" className={`tablet-home-nav-link ${activeNav === 'خانه' ? 'active' : ''}`} onClick={() => setActiveNav('خانه')} aria-label="خانه">
-            <span className="bottom-nav-icon"><Icon name="home" size={19} /></span>
-            <span>خانه</span>
-          </button>
           {navItems.filter((item) => item.label !== 'خدمات' && item.label !== 'کیف پول' && item.label !== 'حساب کاربری').map((item) => <button key={item.label} className={activeNav === item.label ? 'active' : ''} onClick={() => setActiveNav(item.label)} aria-label={item.label === 'سبد خرید' && cartCount > 0 ? `سبد خرید، ${cartCount} مورد` : item.label}><span className="bottom-nav-icon"><Icon name={item.icon} size={19} />{item.label === 'سبد خرید' && cartCount > 0 && <span className="cart-count">{new Intl.NumberFormat('fa-IR').format(cartCount)}</span>}</span><span>{item.label}</span></button>)}
           <button type="button" className={activeNav === 'خدمات چاپ و تکثیر' ? 'active' : ''} onClick={() => setActiveNav('خدمات چاپ و تکثیر')} aria-label="خدمات چاپ و تکثیر" title="خدمات چاپ و تکثیر">
             <span className="bottom-nav-icon"><Icon name="printer" size={19} /></span>
@@ -5204,8 +5603,13 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
   }))
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
+  const [replyingTo, setReplyingTo] = useState<ColleagueChatMessage | null>(null)
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const [openMessageMenuId, setOpenMessageMenuId] = useState<string | null>(null)
+  const [messageActionNotice, setMessageActionNotice] = useState('')
   const messageAreaRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const messageInputRef = useRef<HTMLInputElement>(null)
   const senderRole = role === 'admin' ? 'admin' : 'operator'
   const senderName = role === 'admin' ? 'آرمان رضایی' : 'سارا احمدی'
   const isManagerConversation = activeConversation === 'manager'
@@ -5245,7 +5649,13 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
       setMessagesByConversation((current) => {
         const sameMessages = (currentMessages: ColleagueChatMessage[], next: ColleagueChatMessage[]) =>
           currentMessages.length === next.length
-          && currentMessages.every((message, index) => message.id === next[index].id && message.createdAt === next[index].createdAt)
+          && currentMessages.every((message, index) => (
+            message.id === next[index].id
+            && message.createdAt === next[index].createdAt
+            && message.text === next[index].text
+            && message.replyTo?.messageId === next[index].replyTo?.messageId
+            && message.replyTo?.text === next[index].replyTo?.text
+          ))
 
         return sameMessages(current.team, nextMessages.team) && sameMessages(current.manager, nextMessages.manager)
           ? current
@@ -5278,8 +5688,26 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
     if (messageArea) messageArea.scrollTop = messageArea.scrollHeight
   }, [messages])
 
-  const saveMessage = (text: string, attachment?: DemoAttachment) => {
-    if (!text.trim() && !attachment) return
+  const persistMessages = (nextMessages: ColleagueChatMessage[], failureMessage: string) => {
+    const storageKey = isManagerConversation ? managerPrivateChatMessagesStorageKey : colleagueChatMessagesStorageKey
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(nextMessages))
+    } catch (storageError) {
+      console.error('Could not save the colleague chat messages.', storageError)
+      setError(failureMessage)
+      return false
+    }
+
+    setMessagesByConversation((current) => ({
+      ...current,
+      [isManagerConversation ? 'manager' : 'team']: nextMessages,
+    }))
+    setError('')
+    return true
+  }
+
+  const saveMessage = (text: string, attachment?: DemoAttachment, replyTo?: DemoMessageReply) => {
+    if (!text.trim() && !attachment) return false
     const newMessage: ColleagueChatMessage = {
       id: `colleague-message-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
       senderRole,
@@ -5287,28 +5715,80 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
       text,
       createdAt: new Date().toISOString(),
       ...(attachment ? { attachment } : {}),
+      ...(replyTo ? { replyTo } : {}),
     }
     const nextMessages = [...messages, newMessage]
-    const storageKey = isManagerConversation ? managerPrivateChatMessagesStorageKey : colleagueChatMessagesStorageKey
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(nextMessages))
-    } catch (storageError) {
-      console.error('Could not save the colleague chat message.', storageError)
-      setError('ارسال پیام انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.')
-      return
-    }
-
-    setMessagesByConversation((current) => ({
-      ...current,
-      [isManagerConversation ? 'manager' : 'team']: nextMessages,
-    }))
+    if (!persistMessages(nextMessages, 'ارسال پیام انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.')) return false
     if (text.trim()) setDraft('')
-    setError('')
+    return true
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    saveMessage(draft.trim())
+    if (!draft.trim()) return
+
+    if (editingMessageId) {
+      const messageToEdit = messages.find((message) => message.id === editingMessageId)
+      if (!messageToEdit || messageToEdit.senderRole !== senderRole || messageToEdit.attachment) {
+        setError('ویرایش این پیام امکان‌پذیر نیست.')
+        return
+      }
+
+      const nextMessages = messages.map((message) => (
+        message.id === editingMessageId ? { ...message, text: draft.trim() } : message
+      ))
+      if (persistMessages(nextMessages, 'ویرایش پیام انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.')) {
+        setDraft('')
+        setEditingMessageId(null)
+        setMessageActionNotice('پیام ویرایش شد.')
+      }
+      return
+    }
+
+    const replyTo = replyingTo
+      ? {
+          messageId: replyingTo.id,
+          senderName: replyingTo.senderName,
+          text: replyingTo.text || replyingTo.attachment?.name || 'پیوست',
+        }
+      : undefined
+    if (saveMessage(draft.trim(), undefined, replyTo)) {
+      setReplyingTo(null)
+      setMessageActionNotice('')
+    }
+  }
+
+  const handleReplyToMessage = (message: ColleagueChatMessage) => {
+    setReplyingTo(message)
+    setEditingMessageId(null)
+    setOpenMessageMenuId(null)
+    setMessageActionNotice('')
+    setError('')
+    messageInputRef.current?.focus()
+  }
+
+  const handleEditMessage = (message: ColleagueChatMessage) => {
+    if (message.senderRole !== senderRole || !message.text || message.attachment) return
+    setReplyingTo(null)
+    setEditingMessageId(message.id)
+    setDraft(message.text)
+    setOpenMessageMenuId(null)
+    setMessageActionNotice('')
+    setError('')
+    messageInputRef.current?.focus()
+  }
+
+  const handleCopyMessage = async (message: ColleagueChatMessage) => {
+    if (!message.text) return
+    try {
+      await navigator.clipboard.writeText(message.text)
+      setMessageActionNotice('متن پیام کپی شد.')
+      setOpenMessageMenuId(null)
+      setError('')
+    } catch (copyError) {
+      console.error(`Could not copy colleague chat message ${message.id}.`, copyError)
+      setError('کپی متن پیام انجام نشد؛ دسترسی کلیپ‌بورد را بررسی کنید.')
+    }
   }
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -5322,6 +5802,13 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
     }
 
     setError('')
+    const replyTo = replyingTo
+      ? {
+          messageId: replyingTo.id,
+          senderName: replyingTo.senderName,
+          text: replyingTo.text || replyingTo.attachment?.name || 'پیوست',
+        }
+      : undefined
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result !== 'string') {
@@ -5329,12 +5816,15 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
         return
       }
 
-      saveMessage('', {
+      if (saveMessage('', {
         name: file.name,
         type: file.type || 'application/octet-stream',
         size: file.size,
         dataUrl: reader.result,
-      })
+      }, replyTo)) {
+        setReplyingTo(null)
+        setMessageActionNotice('')
+      }
     }
     reader.onerror = () => {
       console.error('Could not read the colleague chat attachment.', reader.error)
@@ -5358,6 +5848,10 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
             onClick={() => {
               setActiveConversation('manager')
               setDraft('')
+              setReplyingTo(null)
+              setEditingMessageId(null)
+              setOpenMessageMenuId(null)
+              setMessageActionNotice('')
               setError('')
             }}
           >
@@ -5376,6 +5870,10 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
           onClick={() => {
             setActiveConversation('team')
             setDraft('')
+            setReplyingTo(null)
+            setEditingMessageId(null)
+            setOpenMessageMenuId(null)
+            setMessageActionNotice('')
             setError('')
           }}
         >
@@ -5394,6 +5892,10 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
             onClick={() => {
               setActiveConversation('manager')
               setDraft('')
+              setReplyingTo(null)
+              setEditingMessageId(null)
+              setOpenMessageMenuId(null)
+              setMessageActionNotice('')
               setError('')
             }}
           >
@@ -5416,38 +5918,114 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
             </div>
           </div>
         </header>
-        <div className="demo-chat-message-area" aria-live="polite" ref={messageAreaRef}>
+        <div className="demo-chat-message-area" aria-live="polite" ref={messageAreaRef} onClick={(event) => {
+          if (event.target === event.currentTarget) setOpenMessageMenuId(null)
+        }}>
           <div className="demo-chat-day-separator"><span>{isManagerConversation ? managerPrivateTitle : 'گفتگوی همکاران'}</span></div>
           {messages.length === 0 ? (
             <p className="demo-chat-empty">{isManagerConversation
               ? role === 'admin' ? 'هنوز پیامی از اپراتور دریافت نشده است.' : 'هنوز پیامی برای مدیر سایت نفرستاده‌اید.'
               : 'هنوز پیامی در گروه نیست. گفتگو را شروع کنید.'}</p>
-          ) : messages.map((message) => (
-            <article className={`demo-chat-bubble ${message.senderRole === senderRole ? 'mine' : ''}`} key={message.id}>
-              <strong>{message.senderName}</strong>
-              {message.attachment && (
-                <a className="demo-chat-file colleague-chat-file" href={message.attachment.dataUrl} download={message.attachment.name}>
-                  <span><Icon name="receipt" size={19} /></span>
-                  <div><b>{message.attachment.name}</b><small>{formatDemoFileSize(message.attachment.size)} · پیوست</small></div>
-                </a>
-              )}
-              {message.text && <p>{message.text}</p>}
-              <time dateTime={message.createdAt}>{new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.createdAt))}</time>
-            </article>
-          ))}
+          ) : messages.map((message) => {
+            const isOwnMessage = message.senderRole === senderRole
+            const messageBubble = (
+              <article
+                className={`demo-chat-bubble colleague-chat-message ${isOwnMessage ? 'mine' : ''} ${openMessageMenuId === message.id ? 'menu-open' : ''}`}
+                key={message.id}
+                aria-label={`پیام ${message.senderName}`}
+                onClick={() => setOpenMessageMenuId((openId) => openId === message.id ? null : message.id)}
+              >
+                <button
+                  type="button"
+                  className="demo-chat-message-menu-trigger"
+                  aria-label={`گزینه‌های پیام ${message.senderName}`}
+                  aria-haspopup="menu"
+                  aria-expanded={openMessageMenuId === message.id}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setOpenMessageMenuId((openId) => openId === message.id ? null : message.id)
+                  }}
+                ><Icon name="more" size={16} /></button>
+                <strong>{message.senderName}</strong>
+                {message.replyTo && (
+                  <div className="demo-chat-reply-quote">
+                    <strong>پاسخ به {message.replyTo.senderName}</strong>
+                    <span>{message.replyTo.text}</span>
+                  </div>
+                )}
+                {message.attachment && (
+                  <div className="colleague-chat-file-row">
+                    <div className="demo-chat-file colleague-chat-file">
+                      <span><Icon name="receipt" size={19} /></span>
+                      <div><b>{message.attachment.name}</b><small>{formatDemoFileSize(message.attachment.size)} · پیوست</small></div>
+                    </div>
+                    <a
+                      className="colleague-chat-file-download"
+                      href={message.attachment.dataUrl}
+                      download={message.attachment.name}
+                      aria-label={`دانلود ${message.attachment.name}`}
+                      title="دانلود فایل"
+                      onClick={(event) => event.stopPropagation()}
+                    ><Icon name="download" size={17} /></a>
+                  </div>
+                )}
+                {message.text && <p>{message.text}</p>}
+                <time dateTime={message.createdAt}>{new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.createdAt))}</time>
+                {openMessageMenuId === message.id && (
+                  <div className="demo-chat-message-menu" role="menu" aria-label="گزینه‌های پیام" onClick={(event) => event.stopPropagation()}>
+                    <button type="button" role="menuitem" onClick={() => handleReplyToMessage(message)}>پاسخ</button>
+                    {!message.attachment && message.text && (
+                      <button type="button" role="menuitem" onClick={() => { void handleCopyMessage(message) }}>کپی متن</button>
+                    )}
+                    {!message.attachment && isOwnMessage && message.text && (
+                      <button type="button" role="menuitem" onClick={() => handleEditMessage(message)}>ویرایش</button>
+                    )}
+                  </div>
+                )}
+              </article>
+            )
+
+            if (isManagerConversation) return messageBubble
+            return (
+              <div className={`colleague-chat-message-row ${isOwnMessage ? 'mine' : ''}`} key={message.id}>
+                <span className={`colleague-chat-message-avatar ${message.senderRole}`} aria-label={message.senderName} title={message.senderName}>
+                  {message.senderName.trim().charAt(0)}
+                </span>
+                {messageBubble}
+              </div>
+            )
+          })}
+          {messageActionNotice && <p className="demo-chat-action-notice" role="status">{messageActionNotice}</p>}
         </div>
         {error && <p className="colleague-chat-error" role="alert">{error}</p>}
+        {(replyingTo || editingMessageId) && (
+          <div className="demo-chat-composer-context">
+            <div>
+              <strong>{editingMessageId ? 'در حال ویرایش پیام' : `پاسخ به ${replyingTo?.senderName ?? ''}`}</strong>
+              <span>{editingMessageId
+                ? messages.find((message) => message.id === editingMessageId)?.text ?? draft
+                : replyingTo?.text || replyingTo?.attachment?.name || 'پیوست'}</span>
+            </div>
+            <button type="button" aria-label="لغو پاسخ یا ویرایش" onClick={() => {
+              setReplyingTo(null)
+              setEditingMessageId(null)
+              setDraft('')
+              setError('')
+            }}><Icon name="close" size={16} /></button>
+          </div>
+        )}
         <form className="demo-chat-composer" onSubmit={handleSubmit}>
           <input ref={fileInputRef} className="demo-chat-file-input" type="file" aria-label="انتخاب فایل برای ارسال" onChange={handleFileChange} />
           <button type="button" className="demo-chat-attach" aria-label="ارسال فایل" title="ارسال فایل" onClick={() => fileInputRef.current?.click()}><Icon name="paperclip" size={20} /></button>
           <input
+            ref={messageInputRef}
             aria-label="پیام همکاران"
             value={draft}
             onChange={(event) => setDraft(event.currentTarget.value)}
-            placeholder="پیام بنویس..."
+            placeholder={editingMessageId ? 'متن پیام را ویرایش کنید...' : replyingTo ? 'پاسخ خود را بنویس...' : 'پیام بنویس...'}
             maxLength={2000}
           />
-          <button className="demo-chat-send" type="submit" disabled={!draft.trim()} aria-label="ارسال پیام"><Icon name="send" size={18} /></button>
+          <button className="demo-chat-send" type="submit" disabled={!draft.trim()} aria-label={editingMessageId ? 'ذخیرهٔ ویرایش پیام' : 'ارسال پیام'}><Icon name="send" size={18} /></button>
         </form>
       </section>
     </div>
@@ -6051,6 +6629,11 @@ function PanelPage({
   onCloseDemoConversation,
   onCancelDemoOrder,
   walletBalance,
+  operatorIds,
+  adminOperators,
+  setAdminOperators,
+  blockedServicesByOperator,
+  onSaveOperatorBlockedServices,
 }: {
   page: string
   role: Role
@@ -6097,11 +6680,16 @@ function PanelPage({
   onCloseDemoConversation: (orderId: string) => boolean
   onCancelDemoOrder: (orderId: string) => number | null
   walletBalance: number
+  operatorIds: string[]
+  adminOperators: AdminUser[]
+  setAdminOperators: Dispatch<SetStateAction<AdminUser[]>>
+  blockedServicesByOperator: OperatorBlockedServices
+  onSaveOperatorBlockedServices: (blockedServices: OperatorBlockedServices) => boolean
 }) {
   const [adminSettingsSection, setAdminSettingsSection] = useState<AdminSettingsSection>('profile')
   const [adminUsers, setAdminUsers] = useState(() => loadAdminPeople(adminUsersStorageKey, 'admin users'))
-  const [adminOperators, setAdminOperators] = useState(() => loadAdminPeople(adminOperatorsStorageKey, 'admin operators'))
   const [adminManagers, setAdminManagers] = useState(() => loadAdminPeople(adminManagersStorageKey, 'admin managers'))
+  const [operatorServiceAccessDialogOpen, setOperatorServiceAccessDialogOpen] = useState(false)
   const [addAdminPersonDialogOpen, setAddAdminPersonDialogOpen] = useState(false)
   const [editingAdminPerson, setEditingAdminPerson] = useState<AdminUser | null>(null)
   const [pendingDeleteAdminPerson, setPendingDeleteAdminPerson] = useState<AdminUser | null>(null)
@@ -6319,6 +6907,7 @@ function PanelPage({
   const isAdminOperatorsPage = role === 'admin' && page === 'اپراتورها'
   const isAdminManagersPage = role === 'admin' && page === 'مدیران'
   const isAdminPeoplePage = isAdminUsersPage || isAdminOperatorsPage || isAdminManagersPage
+  const operatorsForAssignment = adminOperators.length > 0 ? adminOperators : demoOperators
   const adminPersonLabel = isAdminUsersPage ? 'کاربر' : isAdminOperatorsPage ? 'اپراتور' : 'مدیر'
   const adminPersonPlural = isAdminUsersPage ? 'کاربران' : isAdminOperatorsPage ? 'اپراتورها' : 'مدیران'
   const adminPeopleStorageKey = isAdminUsersPage ? adminUsersStorageKey : isAdminOperatorsPage ? adminOperatorsStorageKey : adminManagersStorageKey
@@ -6369,7 +6958,7 @@ function PanelPage({
     ? demoPrintOrderTrackingStepByStatus[selectedDemoPrintTrackingOrder.status]
     : undefined
   const visibleDemoOrders = demoOrders.filter((order) => role === 'operator'
-    ? order.operatorId === demoOperators[0].id
+    ? operatorIds.includes(order.operatorId)
     : role === 'user'
       ? order.userId === demoUserId
       : true)
@@ -6444,7 +7033,33 @@ function PanelPage({
 
   return (
     <>
-      {page !== 'کیف پول' && <div className="welcome-row section-welcome"><div><div className="eyebrow"><span className="eyebrow-dot" /> پنل {roleLabels[role]}</div><h1>{page}</h1><p>{pageDescriptions[page] ?? 'خلاصهٔ فعالیت‌ها و اطلاعات حساب شما.'}</p></div>{page !== 'دانلودها' && page !== 'تنظیمات' && page !== 'تنظیمات ظاهری' && page !== 'گفتگوها' && page !== 'چت همکاران' && page !== 'گزارشات' && page !== 'فیش حقوقی' && page !== 'درخواست مرخصی' && page !== 'قرارداد' && page !== 'سفارشات' && page !== 'سفارشات چاپ' && <button className="primary-button" type="button" onClick={isAdminPeoplePage ? () => { setAdminPeopleActionError(''); setAddAdminPersonDialogOpen(true) } : undefined}><Icon name="plus" size={17} />افزودن مورد جدید</button>}</div>}
+      {page !== 'کیف پول' && (
+        <div className="welcome-row section-welcome">
+          <div>
+            <div className="eyebrow"><span className="eyebrow-dot" /> پنل {roleLabels[role]}</div>
+            <h1>{page}</h1>
+            <p>{pageDescriptions[page] ?? 'خلاصهٔ فعالیت‌ها و اطلاعات حساب شما.'}</p>
+          </div>
+          <div className="section-welcome-actions">
+            {isAdminOperatorsPage && (
+              <button
+                className="operator-access-trigger"
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => setOperatorServiceAccessDialogOpen(true)}
+              >
+                <Icon name="lock" size={16} />
+                دسترسی اپراتورها به خدمات
+              </button>
+            )}
+            {page !== 'دانلودها' && page !== 'تنظیمات' && page !== 'تنظیمات ظاهری' && page !== 'گفتگوها' && page !== 'چت همکاران' && page !== 'گزارشات' && page !== 'فیش حقوقی' && page !== 'درخواست مرخصی' && page !== 'قرارداد' && page !== 'سفارشات' && page !== 'سفارشات چاپ' && (
+              <button className="primary-button" type="button" onClick={isAdminPeoplePage ? () => { setAdminPeopleActionError(''); setAddAdminPersonDialogOpen(true) } : undefined}>
+                <Icon name="plus" size={17} />افزودن مورد جدید
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {page === 'تنظیمات' && role === 'admin' ? (
         <AdminSettingsPage
           section={adminSettingsSection}
@@ -6995,6 +7610,15 @@ function PanelPage({
           onSave={(person) => editingAdminPerson ? handleUpdateAdminPerson(editingAdminPerson.id, person) : handleCreateAdminPerson(person)}
         />
       )}
+      {role === 'admin' && isAdminOperatorsPage && operatorServiceAccessDialogOpen && (
+        <OperatorServiceAccessDialog
+          operators={operatorsForAssignment}
+          catalog={catalog}
+          blockedServicesByOperator={blockedServicesByOperator}
+          onSave={onSaveOperatorBlockedServices}
+          onClose={() => setOperatorServiceAccessDialogOpen(false)}
+        />
+      )}
       {isAdminPeoplePage && pendingDeleteAdminPerson && (
         <div className="category-dialog-backdrop user-delete-backdrop" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setPendingDeleteAdminPerson(null)
@@ -7040,6 +7664,104 @@ function PanelPage({
         </div>
       )}
     </>
+  )
+}
+
+function OperatorServiceAccessDialog({ operators, catalog, blockedServicesByOperator, onSave, onClose }: {
+  operators: { id: string; fullName: string }[]
+  catalog: ServiceCatalogData
+  blockedServicesByOperator: OperatorBlockedServices
+  onSave: (blockedServices: OperatorBlockedServices) => boolean
+  onClose: () => void
+}) {
+  const [selectedOperatorId, setSelectedOperatorId] = useState(operators[0]?.id ?? '')
+  const [saveError, setSaveError] = useState('')
+  const selectedOperator = operators.find((operator) => operator.id === selectedOperatorId)
+  const blockedServiceIds = new Set(blockedServicesByOperator[selectedOperatorId] ?? [])
+  const categoriesById = new Map(catalog.categories.map((category) => [category.id, category.name]))
+
+  const toggleServiceAccess = (serviceId: string) => {
+    if (!selectedOperator) return
+
+    const nextBlockedServiceIds = new Set(blockedServiceIds)
+    if (nextBlockedServiceIds.has(serviceId)) nextBlockedServiceIds.delete(serviceId)
+    else nextBlockedServiceIds.add(serviceId)
+
+    const nextBlockedServices = {
+      ...blockedServicesByOperator,
+      [selectedOperator.id]: [...nextBlockedServiceIds],
+    }
+    if (onSave(nextBlockedServices)) setSaveError('')
+    else setSaveError('ذخیرهٔ دسترسی انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+  }
+
+  return (
+    <div className="category-dialog-backdrop user-dialog-backdrop operator-service-access-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <section className="create-user-dialog operator-service-access-dialog" role="dialog" aria-modal="true" aria-labelledby="operator-service-access-title">
+        <div className="create-user-dialog-heading">
+          <div>
+            <span className="feature-icon"><Icon name="lock" size={19} /></span>
+            <div>
+              <h2 id="operator-service-access-title">دسترسی اپراتورها به خدمات</h2>
+              <p>سوییچ روشن یعنی اپراتور می‌تواند آن خدمت را دریافت کند.</p>
+            </div>
+          </div>
+          <button type="button" className="close-category-dialog" aria-label="بستن پنجره" onClick={onClose}><Icon name="close" size={18} /></button>
+        </div>
+
+        {operators.length > 1 ? (
+          <label className="operator-service-access-select">
+            <span>انتخاب اپراتور</span>
+            <select aria-label="انتخاب اپراتور" value={selectedOperatorId} onChange={(event) => {
+              setSelectedOperatorId(event.target.value)
+              setSaveError('')
+            }}>
+              {operators.map((operator) => <option key={operator.id} value={operator.id}>{operator.fullName}</option>)}
+            </select>
+          </label>
+        ) : selectedOperator ? (
+          <div className="operator-service-access-selected">
+            <span>اپراتور انتخاب‌شده</span>
+            <strong>{selectedOperator.fullName}</strong>
+            {operators[0]?.id === demoOperators[0].id && <small>اپراتور پیش‌فرض آزمایشی</small>}
+          </div>
+        ) : (
+          <p className="user-form-error" role="alert">برای تنظیم دسترسی، ابتدا یک اپراتور ثبت کنید.</p>
+        )}
+
+        <div className="operator-service-access-list">
+          {catalog.services.length > 0 ? catalog.services.map((service) => {
+            const isAllowed = !blockedServiceIds.has(service.id)
+            return (
+              <div className="operator-service-access-row" key={service.id}>
+                <div>
+                  <strong>{service.name}</strong>
+                  <small>{categoriesById.get(service.categoryId) ?? 'خدمات'}</small>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isAllowed}
+                  aria-label={`${service.name} برای ${selectedOperator?.fullName ?? 'اپراتور'}`}
+                  className={`payment-switch ${isAllowed ? 'on' : ''}`}
+                  disabled={!selectedOperator}
+                  onClick={() => toggleServiceAccess(service.id)}
+                ><i /></button>
+              </div>
+            )
+          }) : (
+            <div className="operator-service-access-empty">هنوز خدمتی در فهرست ثبت نشده است.</div>
+          )}
+        </div>
+
+        <div className="operator-service-access-footer">
+          {saveError ? <p role="alert">{saveError}</p> : <p role="status">تغییرات بلافاصله در همین مرورگر ذخیره می‌شوند.</p>}
+          <button type="button" className="primary-button" onClick={onClose}>بستن</button>
+        </div>
+      </section>
+    </div>
   )
 }
 
@@ -7738,12 +8460,7 @@ function AdminSettingsPage({
         ) : section === 'seo' ? (
           <SeoToolsPage />
         ) : section === 'security' ? (
-          <AdminSettingsNoticePage
-            icon="lock"
-            title="امنیت سایت"
-            description="مدیریت و بررسی تنظیمات امنیتی سایت."
-            notice="ابزارهای امنیتی هنوز به سرویس سمت سرور متصل نیستند؛ این بخش فعلاً فقط نمای آزمایشی تنظیمات امنیت سایت است."
-          />
+          <AdminSecurityDashboard />
         ) : section === 'payment' ? (
           <PaymentGatewaySettingsPage />
         ) : section === 'chat' ? (
@@ -10027,6 +10744,113 @@ function AdminSettingsNoticePage({ icon, title, description, notice }: {
         </div>
       </div>
       <p className="admin-settings-info-message" role="status">{notice}</p>
+    </section>
+  )
+}
+
+function AdminSecurityDashboard() {
+  const recommendedControls: { icon: IconName; title: string; tool: string; description: string }[] = [
+    {
+      icon: 'browser',
+      title: 'فایروال وب و مقابله با DDoS',
+      tool: 'Cloudflare WAF و Managed Rules',
+      description: 'فیلتر ترافیک مخرب در لبهٔ شبکه، پیش از رسیدن درخواست به سرور.',
+    },
+    {
+      icon: 'clock',
+      title: 'محدودسازی درخواست‌ها',
+      tool: 'Rate limiting روی WAF و API',
+      description: 'کاهش حملات پرتکرار و تلاش‌های خودکار روی مسیرهای حساس.',
+    },
+    {
+      icon: 'lock',
+      title: 'محافظت از حساب مدیر',
+      tool: 'MFA و نشست امن در سرویس احراز هویت',
+      description: 'ورود دومرحله‌ای، نشست کوتاه‌عمر و محدودیت دسترسی مدیران.',
+    },
+    {
+      icon: 'check',
+      title: 'هدرهای امنیتی',
+      tool: 'CSP، HSTS و جلوگیری از MIME sniffing',
+      description: 'تنظیم در پاسخ‌های HTTP هاست؛ HSTS فقط پس از فعال‌سازی HTTPS.',
+    },
+  ]
+
+  return (
+    <section className="security-dashboard" aria-labelledby="admin-security-heading">
+      <header className="site-traffic-heading">
+        <div className="catalog-manager-heading">
+          <span className="metric-icon purple"><Icon name="lock" size={19} /></span>
+          <div>
+            <h2 id="admin-security-heading">امنیت سایت و پایش</h2>
+            <p>وضعیت لایه‌های دفاعی و رویدادهای امنیتی</p>
+          </div>
+        </div>
+        <span className="site-traffic-demo-badge"><i /> داشبورد نمایشی</span>
+      </header>
+
+      <div className="security-demo-warning" role="note">
+        <Icon name="lock" size={20} />
+        <div>
+          <strong>هیچ لایهٔ دفاعی یا پایشی از این پنل فعال نمی‌شود</strong>
+          <p>این پروژه رابط React/Vite است و به سرور، WAF یا لاگ‌های امنیتی وصل نیست. اطلاعات این صفحه راهنمای پیشنهادی است؛ ترافیک واقعی فیلتر یا مانیتور نمی‌شود.</p>
+        </div>
+      </div>
+
+      <div className="security-overview-grid">
+        <article className="panel security-overview-card">
+          <div className="security-card-label"><Icon name="browser" size={16} /><span>فایروال و مقابله با حمله</span></div>
+          <strong>متصل نیست</strong>
+          <p>WAF و محافظت DDoS هنوز روی هاست تنظیم نشده‌اند.</p>
+        </article>
+        <article className="panel security-overview-card">
+          <div className="security-card-label"><Icon name="chart" size={16} /><span>پایش و هشدار</span></div>
+          <strong>داده‌ای دریافت نمی‌شود</strong>
+          <p>منبع رخداد یا سامانهٔ هشدار به سایت متصل نیست.</p>
+        </article>
+        <article className="panel security-overview-card">
+          <div className="security-card-label"><Icon name="clock" size={16} /><span>آخرین رویداد</span></div>
+          <strong>نامشخص</strong>
+          <p>بدون لاگ سمت سرور، زمان و جزئیات رویداد قابل نمایش نیست.</p>
+        </article>
+      </div>
+
+      <section className="panel security-controls-panel" aria-labelledby="security-controls-heading">
+        <div className="site-traffic-panel-heading">
+          <div>
+            <h3 id="security-controls-heading">لایه‌های دفاعی پیشنهادی</h3>
+            <p>برای فعال‌سازی، این موارد باید روی سرویس میزبانی و بک‌اند پیاده شوند.</p>
+          </div>
+          <span className="security-state-pill">نیازمند اتصال</span>
+        </div>
+        <div className="security-control-grid">
+          {recommendedControls.map((control) => (
+            <article className="security-control-card" key={control.title}>
+              <div className="security-control-title">
+                <span><Icon name={control.icon} size={16} />{control.title}</span>
+                <span className="security-state-pill">{control.tool}</span>
+              </div>
+              <p>{control.description}</p>
+              <small>وضعیت: متصل نیست</small>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel security-monitor-panel" aria-labelledby="security-monitor-heading">
+        <div className="site-traffic-panel-heading">
+          <div>
+            <h3 id="security-monitor-heading">مانیتورینگ رویدادها</h3>
+            <p>گزارش ورودها، مسدودسازی‌ها و هشدارهای امنیتی</p>
+          </div>
+          <span className="security-state-pill">آفلاین</span>
+        </div>
+        <div className="security-empty-state">
+          <Icon name="chart" size={25} />
+          <strong>هنوز رویدادی برای نمایش وجود ندارد</strong>
+          <p>پس از اتصال WAF و لاگ‌های سرور، رویدادهای واقعی در این بخش نمایش داده می‌شوند.</p>
+        </div>
+      </section>
     </section>
   )
 }
