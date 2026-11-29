@@ -375,7 +375,8 @@ type CatalogService = { id: string; categoryId: string; name: string; descriptio
 type ServiceCatalogData = { categories: CatalogCategory[]; services: CatalogService[] }
 type CartItem = { serviceId: string; categoryName: string; name: string; description: string; price: number; quantity: number }
 type DemoAttachment = { name: string; type: string; size: number; dataUrl?: string }
-type DemoMessage = { id: string; senderRole: 'user' | 'operator'; senderName: string; text: string; createdAt: string; attachment?: DemoAttachment }
+type DemoMessageReply = { messageId: string; senderName: string; text: string }
+type DemoMessage = { id: string; senderRole: 'user' | 'operator'; senderName: string; text: string; createdAt: string; attachment?: DemoAttachment; replyTo?: DemoMessageReply }
 type ColleagueChatMessage = { id: string; senderRole: 'admin' | 'operator'; senderName: string; text: string; createdAt: string; attachment?: DemoAttachment }
 type DemoAdditionalService = { id: string; item: CartItem; status: 'pending' | 'processing' | 'paid' | 'failed'; createdAt: string }
 type DemoOrder = {
@@ -426,6 +427,8 @@ const demoPrintOrderStatuses = [
   'تکمیل شده',
 ] as const
 type DemoPrintOrderStatus = typeof demoPrintOrderStatuses[number]
+const minimumPrintOrderQuantity = 300
+const maximumPrintOrderQuantity = 100_000
 const demoPrintOrderTrackingSteps: { title: string; detail: string; icon: IconName }[] = [
   { title: 'ثبت سفارش', detail: 'سفارش با مشخصات ثبت‌شده دریافت شد.', icon: 'receipt' },
   { title: 'بررسی و تأیید', detail: 'فایل و مشخصات سفارش بررسی می‌شوند.', icon: 'check' },
@@ -1032,6 +1035,18 @@ function isDemoMessage(value: unknown): value is DemoMessage {
     && typeof value.createdAt === 'string'
     && !Number.isNaN(Date.parse(value.createdAt))
     && (!('attachment' in value) || value.attachment === undefined || isDemoAttachment(value.attachment))
+    && (!('replyTo' in value) || value.replyTo === undefined || isDemoMessageReply(value.replyTo))
+}
+
+function isDemoMessageReply(value: unknown): value is DemoMessageReply {
+  return typeof value === 'object'
+    && value !== null
+    && 'messageId' in value
+    && typeof value.messageId === 'string'
+    && 'senderName' in value
+    && typeof value.senderName === 'string'
+    && 'text' in value
+    && typeof value.text === 'string'
 }
 
 function isDemoAttachment(value: unknown): value is DemoAttachment {
@@ -1162,7 +1177,8 @@ function isStoredDemoPrintOrder(value: unknown): value is StoredDemoPrintOrder {
     && (value.printContent === 'text' || value.printContent === 'image' || value.printContent === 'combined')
     && typeof value.quantity === 'number'
     && Number.isSafeInteger(value.quantity)
-    && value.quantity >= 300
+    && value.quantity >= minimumPrintOrderQuantity
+    && value.quantity <= maximumPrintOrderQuantity
     && (value.deliveryMethod === 'post' || value.deliveryMethod === 'courier')
     && typeof value.notes === 'string'
     && value.notes.length <= 1000
@@ -1987,11 +2003,11 @@ const sidebarItems: Record<Role, { label: string; icon: IconName }[]> = {
   ],
   user: [
     { label: 'داشبورد', icon: 'grid' },
+    { label: 'گفتگوها', icon: 'chat' },
     { label: 'کیف پول', icon: 'wallet' },
     { label: 'سفارشات', icon: 'receipt' },
     { label: 'سفارشات چاپ', icon: 'printer' },
     { label: 'دانلودها', icon: 'download' },
-    { label: 'گفتگوها', icon: 'chat' },
     { label: 'حساب من', icon: 'user' },
     { label: 'تنظیمات ظاهری', icon: 'settings' },
   ],
@@ -2172,6 +2188,10 @@ function App() {
   const desktopSupportMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [activeNav, activePage])
+
+  useEffect(() => {
     const className = 'goftino-mobile-fullscreen'
     document.documentElement.classList.toggle(className, mobileSupportFullScreen)
     return () => document.documentElement.classList.remove(className)
@@ -2269,6 +2289,11 @@ function App() {
   }
 
   const saveDemoPrintOrder = async (draft: DemoPrintOrderDraft, files: File[]): Promise<string | null> => {
+    if (!Number.isSafeInteger(draft.quantity) || draft.quantity < minimumPrintOrderQuantity || draft.quantity > maximumPrintOrderQuantity) {
+      console.error(`Could not save a print order outside the supported quantity range of ${minimumPrintOrderQuantity} to ${maximumPrintOrderQuantity} sheets.`)
+      return null
+    }
+
     const order: DemoPrintOrder = {
       ...draft,
       id: `XP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
@@ -2639,7 +2664,7 @@ function App() {
     return saved ? refundAmount : null
   }
 
-  const sendDemoMessage = (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment): boolean => {
+  const sendDemoMessage = (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment, replyTo?: DemoMessageReply): boolean => {
     const normalizedText = text.trim()
     if (!normalizedText && !attachment) return false
 
@@ -2658,7 +2683,23 @@ function App() {
         text: normalizedText,
         createdAt: new Date().toISOString(),
         ...(attachment ? { attachment } : {}),
+        ...(replyTo ? { replyTo } : {}),
       }],
+    }))
+  }
+
+  const editDemoMessage = (orderId: string, messageId: string, text: string, senderRole: 'user' | 'operator'): boolean => {
+    const normalizedText = text.trim()
+    const order = demoOrders.find((item) => item.id === orderId)
+    const message = order?.messages.find((item) => item.id === messageId)
+    if (!normalizedText || !message || message.senderRole !== senderRole) {
+      console.error(`Could not edit message ${messageId} in demo conversation ${orderId}.`)
+      return false
+    }
+
+    return updateDemoOrder(orderId, (currentOrder) => ({
+      ...currentOrder,
+      messages: currentOrder.messages.map((item) => item.id === messageId ? { ...item, text: normalizedText } : item),
     }))
   }
 
@@ -3017,7 +3058,7 @@ function App() {
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} />
             ) : (
-              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} />
+              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} />
             )}
           </section>
         </div>
@@ -3255,7 +3296,8 @@ function PrintCopyPage({
   const [deliveryMethod, setDeliveryMethod] = useState<'post' | 'courier' | null>(null)
   const [termsOpen, setTermsOpen] = useState(false)
   const [fileRequirementsOpen, setFileRequirementsOpen] = useState(false)
-  const [quantity, setQuantity] = useState(300)
+  const [quantity, setQuantity] = useState('300')
+  const [quantityWarning, setQuantityWarning] = useState<'minimum' | 'maximum' | null>(null)
   const [files, setFiles] = useState<File[]>([])
   const [fileError, setFileError] = useState('')
   const [orderNotice, setOrderNotice] = useState('')
@@ -3267,6 +3309,23 @@ function PrintCopyPage({
   const termsCloseRef = useRef<HTMLButtonElement>(null)
   const fileRequirementsTriggerRef = useRef<HTMLButtonElement>(null)
   const fileRequirementsCloseRef = useRef<HTMLButtonElement>(null)
+  const quantityValue = Number(normalizeDigits(quantity))
+  const isQuantityValid = Number.isSafeInteger(quantityValue)
+    && quantityValue >= minimumPrintOrderQuantity
+    && quantityValue <= maximumPrintOrderQuantity
+  const updateQuantity = (value: string) => {
+    const normalizedValue = normalizeDigits(value)
+    const nextQuantity = Number(normalizedValue)
+    setQuantity(normalizedValue)
+    setQuantityWarning(
+      nextQuantity > maximumPrintOrderQuantity
+        ? 'maximum'
+        : !Number.isSafeInteger(nextQuantity) || nextQuantity < minimumPrintOrderQuantity
+          ? 'minimum'
+          : null,
+    )
+    setOrderNotice('')
+  }
 
   useEffect(() => {
     if (!termsOpen) return
@@ -3333,6 +3392,13 @@ function PrintCopyPage({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!isQuantityValid) {
+      setOrderNotice(quantityValue > maximumPrintOrderQuantity
+        ? `حداکثر تعداد سفارش چاپ ${new Intl.NumberFormat('fa-IR').format(maximumPrintOrderQuantity)} برگ است.`
+        : `حداقل تعداد سفارش چاپ ${new Intl.NumberFormat('fa-IR').format(minimumPrintOrderQuantity)} برگ است.`)
+      return
+    }
+
     if (files.length === 0 || !deliveryMethod) {
       setOrderNotice('برای ثبت سفارش، دست‌کم یک فایل و روش ارسال را انتخاب کن.')
       return
@@ -3347,7 +3413,7 @@ function PrintCopyPage({
         paperSize,
         printSides,
         printContent,
-        quantity,
+        quantity: quantityValue,
         deliveryMethod,
         files: files.map(({ name, size }) => ({ name, size })),
         notes: notes.trim(),
@@ -3392,7 +3458,9 @@ function PrintCopyPage({
   const pricePerSheet = calculatedPricePerSheet !== null && Number.isSafeInteger(calculatedPricePerSheet)
     ? calculatedPricePerSheet
     : null
-  const calculatedOrderTotal = pricePerSheet !== null ? pricePerSheet * quantity : null
+  const calculatedOrderTotal = pricePerSheet !== null && Number.isSafeInteger(quantityValue) && quantityValue >= 0
+    ? pricePerSheet * quantityValue
+    : null
   const orderTotal = calculatedOrderTotal !== null && Number.isSafeInteger(calculatedOrderTotal)
     ? calculatedOrderTotal
     : null
@@ -3549,13 +3617,40 @@ function PrintCopyPage({
                 <div><span className="eyebrow">حداقل ۳۰۰ برگ</span><h2 id="print-quantity-heading">تعداد برگ</h2></div>
               </div>
               <div className="print-quantity-control">
-                <button type="button" aria-label="افزایش تعداد برگ" onClick={() => setQuantity((current) => current < Number.MAX_SAFE_INTEGER ? current + 1 : current)}><Icon name="plus" size={17} /></button>
-                <input aria-label="تعداد برگ" type="number" inputMode="numeric" min={300} step={1} value={quantity} onChange={(event) => {
-                  const nextQuantity = Number(normalizeDigits(event.currentTarget.value))
-                  if (Number.isSafeInteger(nextQuantity) && nextQuantity >= 300) setQuantity(nextQuantity)
-                }} />
-                <button type="button" aria-label="کاهش تعداد برگ" disabled={quantity <= 300} onClick={() => setQuantity((current) => Math.max(300, current - 1))}><Icon name="minus" size={17} /></button>
+                <button type="button" aria-label="افزایش تعداد برگ" disabled={!Number.isSafeInteger(quantityValue) || quantityValue >= maximumPrintOrderQuantity} onClick={() => {
+                  const current = Number(normalizeDigits(quantity))
+                  if (Number.isSafeInteger(current) && current < maximumPrintOrderQuantity) updateQuantity(String(current + 1))
+                }}>
+                  <Icon name="plus" size={17} />
+                </button>
+                <input
+                  aria-label="تعداد برگ"
+                  aria-invalid={!isQuantityValid}
+                  aria-describedby={quantityWarning ? 'print-quantity-warning' : undefined}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  value={quantity}
+                  onChange={(event) => updateQuantity(event.currentTarget.value)}
+                  onFocus={() => {
+                    if (isQuantityValid) setQuantityWarning(null)
+                  }}
+                  onBlur={() => {
+                    if (!isQuantityValid) {
+                      const exceededMaximum = quantityValue > maximumPrintOrderQuantity
+                      setQuantity(String(exceededMaximum ? maximumPrintOrderQuantity : minimumPrintOrderQuantity))
+                      setQuantityWarning(exceededMaximum ? 'maximum' : 'minimum')
+                      setOrderNotice('')
+                    }
+                  }}
+                />
+                <button type="button" aria-label="کاهش تعداد برگ" disabled={!Number.isSafeInteger(quantityValue) || quantityValue <= minimumPrintOrderQuantity} onClick={() => {
+                  if (Number.isSafeInteger(quantityValue)) updateQuantity(String(Math.max(minimumPrintOrderQuantity, quantityValue - 1)))
+                }}><Icon name="minus" size={17} /></button>
               </div>
+              {quantityWarning === 'minimum' && <p className="print-quantity-error" id="print-quantity-warning" role="alert">حداقل تعداد سفارش ۳۰۰ برگ است؛ لطفاً ۳۰۰ یا بیشتر وارد کنید.</p>}
+              {quantityWarning === 'maximum' && <p className="print-quantity-error" id="print-quantity-warning" role="alert">حداکثر تعداد سفارش ۱۰۰٬۰۰۰ برگ است؛ لطفاً ۱۰۰٬۰۰۰ یا کمتر وارد کنید.</p>}
             </section>
           </div>
 
@@ -3585,7 +3680,7 @@ function PrintCopyPage({
               <div><dt>قابلیت چاپ</dt><dd>{printSides === 'single' ? 'یک‌رو' : 'دو‌رو'}</dd></div>
               <div><dt>نوع محتوا</dt><dd>{printContent === 'text' ? 'متن' : printContent === 'image' ? 'تصویر' : 'متن و تصویر (ترکیبی)'}</dd></div>
               <div><dt>قیمت هر برگ</dt><dd>{pricePerSheet !== null ? formatPrintPrice(pricePerSheet) : 'نرخ ثبت نشده'}</dd></div>
-              <div><dt>تعداد برگ</dt><dd>{new Intl.NumberFormat('fa-IR').format(quantity)}</dd></div>
+              <div><dt>تعداد برگ</dt><dd>{new Intl.NumberFormat('fa-IR').format(quantityValue)}</dd></div>
               <div><dt>روش ارسال</dt><dd>{deliveryMethod === 'post' ? 'پست (پس‌کرایه)' : deliveryMethod === 'courier' ? 'پیک (مخصوص شهر اصفهان)' : 'انتخاب نشده'}</dd></div>
             </dl>
             <div className="print-summary-total"><span>مبلغ کل</span><strong>{orderTotal !== null ? formatPrintPrice(orderTotal) : pricePerSheet === null ? 'پس از ثبت نرخ' : 'قیمت قابل محاسبه نیست'}</strong></div>
@@ -5023,6 +5118,7 @@ function DemoConversationPage({
   activeOrder,
   onOpenOrder,
   onSendMessage,
+  onEditMessage,
   catalog,
   onOfferAdditionalService,
   onStartAdditionalServicePayment,
@@ -5035,7 +5131,8 @@ function DemoConversationPage({
   orders: DemoOrder[]
   activeOrder: DemoOrder | null
   onOpenOrder: (orderId: string | null) => void
-  onSendMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment) => boolean
+  onSendMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment, replyTo?: DemoMessageReply) => boolean
+  onEditMessage: (orderId: string, messageId: string, text: string, senderRole: 'user' | 'operator') => boolean
   catalog: ServiceCatalogData
   onOfferAdditionalService: (orderId: string, item: CartItem) => boolean
   onStartAdditionalServicePayment: (orderId: string, serviceId: string) => boolean
@@ -5087,6 +5184,7 @@ function DemoConversationPage({
           catalog={catalog}
           onClose={() => onOpenOrder(null)}
           onSendMessage={onSendMessage}
+          onEditMessage={onEditMessage}
           onOfferAdditionalService={onOfferAdditionalService}
           onStartAdditionalServicePayment={onStartAdditionalServicePayment}
           onCompleteAdditionalServicePayment={onCompleteAdditionalServicePayment}
@@ -5362,6 +5460,7 @@ function DemoChatDialog({
   catalog,
   onClose,
   onSendMessage,
+  onEditMessage,
   onOfferAdditionalService,
   onStartAdditionalServicePayment,
   onCompleteAdditionalServicePayment,
@@ -5372,7 +5471,8 @@ function DemoChatDialog({
   role: Role
   catalog: ServiceCatalogData
   onClose: () => void
-  onSendMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment) => boolean
+  onSendMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment, replyTo?: DemoMessageReply) => boolean
+  onEditMessage: (orderId: string, messageId: string, text: string, senderRole: 'user' | 'operator') => boolean
   onOfferAdditionalService: (orderId: string, item: CartItem) => boolean
   onStartAdditionalServicePayment: (orderId: string, serviceId: string) => boolean
   onCompleteAdditionalServicePayment: (orderId: string, serviceId: string, successful: boolean) => boolean
@@ -5390,8 +5490,13 @@ function DemoChatDialog({
   const [mobileOperatorToolsOpen, setMobileOperatorToolsOpen] = useState(false)
   const [cancellationNotice, setCancellationNotice] = useState('')
   const [cancellationError, setCancellationError] = useState('')
+  const [replyingTo, setReplyingTo] = useState<DemoMessage | null>(null)
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const [openMessageMenuId, setOpenMessageMenuId] = useState<string | null>(null)
+  const [messageActionNotice, setMessageActionNotice] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const operatorDocumentInputRef = useRef<HTMLInputElement>(null)
+  const messageInputRef = useRef<HTMLInputElement>(null)
   const isOperatorView = role !== 'user'
   const senderRole = isOperatorView ? 'operator' : 'user'
   const formatPrice = (price: number) => new Intl.NumberFormat('fa-IR').format(price)
@@ -5402,21 +5507,75 @@ function DemoChatDialog({
         if (cancellationWarningOpen) setCancellationWarningOpen(false)
         else if (servicePickerOpen) setServicePickerOpen(false)
         else if (mobileOperatorToolsOpen) setMobileOperatorToolsOpen(false)
+        else if (openMessageMenuId) setOpenMessageMenuId(null)
         else onClose()
       }
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [cancellationWarningOpen, mobileOperatorToolsOpen, onClose, servicePickerOpen])
+  }, [cancellationWarningOpen, mobileOperatorToolsOpen, onClose, openMessageMenuId, servicePickerOpen])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!draft.trim()) return
-    if (onSendMessage(order.id, draft, senderRole)) {
+    if (editingMessageId) {
+      if (onEditMessage(order.id, editingMessageId, draft, senderRole)) {
+        setDraft('')
+        setEditingMessageId(null)
+        setComposerError('')
+        setMessageActionNotice('پیام ویرایش شد.')
+      } else {
+        setComposerError('ویرایش پیام انجام نشد. دوباره تلاش کنید.')
+      }
+      return
+    }
+
+    const replyTo = replyingTo
+      ? {
+          messageId: replyingTo.id,
+          senderName: replyingTo.senderName,
+          text: replyingTo.text || replyingTo.attachment?.name || 'پیوست',
+        }
+      : undefined
+    if (onSendMessage(order.id, draft, senderRole, undefined, replyTo)) {
       setDraft('')
+      setReplyingTo(null)
       setComposerError('')
+      setMessageActionNotice('')
     } else {
       setComposerError('ارسال پیام انجام نشد. دوباره تلاش کنید.')
+    }
+  }
+
+  const handleReplyToMessage = (message: DemoMessage) => {
+    setReplyingTo(message)
+    setEditingMessageId(null)
+    setOpenMessageMenuId(null)
+    setMessageActionNotice('')
+    setComposerError('')
+    messageInputRef.current?.focus()
+  }
+
+  const handleEditMessage = (message: DemoMessage) => {
+    if (message.senderRole !== senderRole || !message.text) return
+    setReplyingTo(null)
+    setEditingMessageId(message.id)
+    setDraft(message.text)
+    setOpenMessageMenuId(null)
+    setMessageActionNotice('')
+    setComposerError('')
+    messageInputRef.current?.focus()
+  }
+
+  const handleCopyMessage = async (message: DemoMessage) => {
+    if (!message.text) return
+    try {
+      await navigator.clipboard.writeText(message.text)
+      setMessageActionNotice('متن پیام کپی شد.')
+      setOpenMessageMenuId(null)
+    } catch (error) {
+      console.error(`Could not copy demo message ${message.id}.`, error)
+      setComposerError('کپی متن پیام انجام نشد؛ دسترسی کلیپ‌بورد را بررسی کنید.')
     }
   }
 
@@ -5603,7 +5762,9 @@ function DemoChatDialog({
             <p className="demo-sidebar-closed">گفتگو بسته شده</p>
           )}
         </aside>
-        <div className="demo-chat-main">
+        <div className="demo-chat-main" onClick={(event) => {
+          if (!(event.target instanceof Element) || !event.target.closest('.demo-chat-bubble')) setOpenMessageMenuId(null)
+        }}>
           <header className="demo-chat-header">
             <div className="demo-chat-header-person">
               <span className="demo-chat-avatar">{displayInitial}</span>
@@ -5658,13 +5819,37 @@ function DemoChatDialog({
               </dl>
             </section>
           )}
-          <div className="demo-chat-message-area" aria-live="polite">
+          <div className="demo-chat-message-area" aria-live="polite" onClick={(event) => {
+            if (event.target === event.currentTarget) setOpenMessageMenuId(null)
+          }}>
             <div className="demo-chat-day-separator"><span>گفتگوی سفارش</span></div>
             {order.messages.length === 0 ? (
               <p className="demo-chat-empty">گفتگوی شما با {order.operatorName} آماده است. برای شروع پیام یا مدرک بفرستید.</p>
             ) : order.messages.map((message) => (
-              <article className={`demo-chat-bubble ${message.senderRole === senderRole ? 'mine' : ''}`} key={message.id}>
+              <article
+                className={`demo-chat-bubble ${message.senderRole === senderRole ? 'mine' : ''} ${openMessageMenuId === message.id ? 'menu-open' : ''}`}
+                key={message.id}
+                aria-label={`پیام ${message.senderName}`}
+                onClick={() => setOpenMessageMenuId((openId) => openId === message.id ? null : message.id)}
+              >
+                <button
+                  type="button"
+                  className="demo-chat-message-menu-trigger"
+                  aria-label={`گزینه‌های پیام ${message.senderName}`}
+                  aria-haspopup="menu"
+                  aria-expanded={openMessageMenuId === message.id}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setOpenMessageMenuId((openId) => openId === message.id ? null : message.id)
+                  }}
+                ><Icon name="more" size={16} /></button>
                 <strong>{message.senderName}</strong>
+                {message.replyTo && (
+                  <div className="demo-chat-reply-quote">
+                    <strong>پاسخ به {message.replyTo.senderName}</strong>
+                    <span>{message.replyTo.text}</span>
+                  </div>
+                )}
                 {message.attachment && (
                   <div className="demo-chat-file">
                     <span><Icon name="receipt" size={19} /></span>
@@ -5673,8 +5858,18 @@ function DemoChatDialog({
                 )}
                 {message.text && <p>{message.text}</p>}
                 <time dateTime={message.createdAt}>{new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.createdAt))}</time>
+                {openMessageMenuId === message.id && (
+                  <div className="demo-chat-message-menu" role="menu" aria-label="گزینه‌های پیام" onClick={(event) => event.stopPropagation()}>
+                    <button type="button" role="menuitem" onClick={() => handleReplyToMessage(message)}>پاسخ</button>
+                    {message.text && <button type="button" role="menuitem" onClick={() => { void handleCopyMessage(message) }}>کپی متن</button>}
+                    {message.senderRole === senderRole && message.text && (
+                      <button type="button" role="menuitem" onClick={() => handleEditMessage(message)}>ویرایش</button>
+                    )}
+                  </div>
+                )}
               </article>
             ))}
+            {messageActionNotice && <p className="demo-chat-action-notice" role="status">{messageActionNotice}</p>}
             {paymentNotice && <p className="demo-chat-action-notice" role="status">{paymentNotice}</p>}
             {composerError && <p className="demo-chat-action-error" role="alert">{composerError}</p>}
             {cancellationNotice && <p className="demo-chat-action-notice" role="status">{cancellationNotice}</p>}
@@ -5716,6 +5911,22 @@ function DemoChatDialog({
               ))}
             </section>
           )}
+          {(replyingTo || editingMessageId) && (
+            <div className="demo-chat-composer-context">
+              <div>
+                <strong>{editingMessageId ? 'در حال ویرایش پیام' : `پاسخ به ${replyingTo?.senderName ?? ''}`}</strong>
+                <span>{editingMessageId
+                  ? order.messages.find((message) => message.id === editingMessageId)?.text ?? draft
+                  : replyingTo?.text || replyingTo?.attachment?.name || 'پیوست'}</span>
+              </div>
+              <button type="button" aria-label="لغو پاسخ یا ویرایش" onClick={() => {
+                setReplyingTo(null)
+                setEditingMessageId(null)
+                setDraft('')
+                setComposerError('')
+              }}><Icon name="close" size={16} /></button>
+            </div>
+          )}
           <form className="demo-chat-composer" onSubmit={handleSubmit}>
             <input ref={fileInputRef} className="demo-chat-file-input" type="file" aria-label="انتخاب مدرک" onChange={handleFileChange} />
             {isOperatorView && <input ref={operatorDocumentInputRef} className="demo-chat-file-input" type="file" aria-label="انتخاب مدرک برای مشتری" onChange={handleOperatorDocumentChange} />}
@@ -5745,8 +5956,8 @@ function DemoChatDialog({
             ) : (
               <button type="button" className="demo-chat-attach" aria-label="پیوست مدرک" title="پیوست مدرک" onClick={() => fileInputRef.current?.click()}><Icon name="paperclip" size={20} /></button>
             )}
-            <input aria-label="پیام شما" value={draft} onChange={(event) => setDraft(event.currentTarget.value)} placeholder="پیام بنویس..." />
-            <button className="demo-chat-send" type="submit" disabled={!draft.trim()} aria-label="ارسال پیام"><Icon name="arrow" size={17} /></button>
+            <input ref={messageInputRef} aria-label="پیام شما" value={draft} onChange={(event) => setDraft(event.currentTarget.value)} placeholder={editingMessageId ? 'متن پیام را ویرایش کنید...' : replyingTo ? 'پاسخ خود را بنویس...' : 'پیام بنویس...'} />
+            <button className="demo-chat-send" type="submit" disabled={!draft.trim()} aria-label={editingMessageId ? 'ذخیرهٔ ویرایش پیام' : 'ارسال پیام'}><Icon name="arrow" size={17} /></button>
           </form>
         </div>
         {servicePickerOpen && (
@@ -5833,6 +6044,7 @@ function PanelPage({
   activeDemoOrderId,
   onOpenDemoOrder,
   onSendDemoMessage,
+  onEditDemoMessage,
   onOfferAdditionalService,
   onStartAdditionalServicePayment,
   onCompleteAdditionalServicePayment,
@@ -5877,7 +6089,8 @@ function PanelPage({
   onUpdateDemoPrintOrderStatus: (orderId: string, status: DemoPrintOrderStatus) => string | null
   activeDemoOrderId: string | null
   onOpenDemoOrder: (orderId: string | null) => void
-  onSendDemoMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment) => boolean
+  onSendDemoMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment, replyTo?: DemoMessageReply) => boolean
+  onEditDemoMessage: (orderId: string, messageId: string, text: string, senderRole: 'user' | 'operator') => boolean
   onOfferAdditionalService: (orderId: string, item: CartItem) => boolean
   onStartAdditionalServicePayment: (orderId: string, serviceId: string) => boolean
   onCompleteAdditionalServicePayment: (orderId: string, serviceId: string, successful: boolean) => boolean
@@ -6282,6 +6495,7 @@ function PanelPage({
           activeOrder={activeDemoOrder}
           onOpenOrder={onOpenDemoOrder}
           onSendMessage={onSendDemoMessage}
+          onEditMessage={onEditDemoMessage}
           catalog={catalog}
           onOfferAdditionalService={onOfferAdditionalService}
           onStartAdditionalServicePayment={onStartAdditionalServicePayment}

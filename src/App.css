@@ -13285,16 +13285,22 @@ html.goftino-mobile-fullscreen body {
 }
 
 .demo-chat-bubble {
+  position: relative;
   align-self: flex-end;
   width: fit-content;
   max-width: min(78%, 560px);
-  padding: 8px 11px 6px;
+  padding: 8px 36px 6px 11px;
   border: 1px solid var(--nm-border);
   border-radius: 12px 12px 3px 12px;
   color: var(--nm-text);
   background: var(--nm-surface);
   box-shadow: 0 2px 5px rgba(25, 30, 45, .05);
   overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.demo-chat-bubble.menu-open {
+  z-index: 2;
 }
 
 .demo-chat-bubble.mine {
@@ -13304,9 +13310,95 @@ html.goftino-mobile-fullscreen body {
   background: var(--nm-accent-soft);
 }
 
+.demo-chat-message-menu-trigger {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 4px;
+  width: 25px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--nm-text-secondary);
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity .16s ease, background .16s ease;
+}
+
+.demo-chat-bubble:hover .demo-chat-message-menu-trigger,
+.demo-chat-bubble:focus-within .demo-chat-message-menu-trigger,
+.demo-chat-bubble.menu-open .demo-chat-message-menu-trigger {
+  opacity: 1;
+}
+
+.demo-chat-message-menu-trigger:hover {
+  color: var(--nm-accent);
+  background: var(--nm-surface-soft);
+}
+
+.demo-chat-message-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 5px);
+  inset-inline-start: 4px;
+  width: 144px;
+  display: grid;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid var(--nm-border);
+  border-radius: 10px;
+  background: var(--nm-surface);
+  box-shadow: 0 8px 24px rgba(25, 30, 45, .2);
+}
+
+.demo-chat-message-menu button {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--nm-text);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  text-align: right;
+  cursor: pointer;
+}
+
+.demo-chat-message-menu button:hover,
+.demo-chat-message-menu button:focus-visible {
+  color: var(--nm-accent);
+  background: var(--nm-accent-soft);
+}
+
 .demo-chat-bubble > strong {
   color: var(--nm-accent);
   font-size: 10px;
+}
+
+.demo-chat-reply-quote {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 6px;
+  padding: 5px 8px;
+  border-inline-start: 2px solid var(--nm-accent);
+  border-radius: 4px;
+  background: var(--nm-surface-soft);
+}
+
+.demo-chat-reply-quote strong {
+  color: var(--nm-accent);
+  font-size: 10px;
+}
+
+.demo-chat-reply-quote span {
+  max-width: 280px;
+  overflow: hidden;
+  color: var(--nm-text-secondary);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .demo-chat-bubble > p {
@@ -13391,6 +13483,53 @@ html.goftino-mobile-fullscreen body {
 
 .demo-chat-mobile-tools {
   display: none;
+}
+
+.demo-chat-composer-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--nm-border);
+  color: var(--nm-text-secondary);
+  background: var(--nm-surface-soft);
+}
+
+.demo-chat-composer-context > div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.demo-chat-composer-context strong {
+  color: var(--nm-accent);
+  font-size: 11px;
+}
+
+.demo-chat-composer-context span {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.demo-chat-composer-context > button {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  color: var(--nm-text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.demo-chat-composer-context > button:hover {
+  color: var(--nm-text);
+  background: var(--nm-surface);
 }
 
 .demo-chat-attach {
@@ -14690,6 +14829,18 @@ html.goftino-mobile-fullscreen body {
   font-size: 10px;
 }
 
+.print-quantity-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #b42318;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.print-quantity-control input[aria-invalid="true"] {
+  border-color: #b42318;
+}
+
 .print-quantity-panel .print-panel-heading {
   align-items: flex-start;
 }
@@ -14730,6 +14881,17 @@ html.goftino-mobile-fullscreen body {
   font-size: 12px;
   font-weight: 700;
   text-align: center;
+}
+
+.print-quantity-control input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.print-quantity-control input[type="number"]::-webkit-inner-spin-button,
+.print-quantity-control input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .print-notes-panel textarea {
