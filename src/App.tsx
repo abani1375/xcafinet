@@ -27,7 +27,7 @@ const siteStyleOptions = [
   { id: 'colored', label: 'رنگی', description: 'سایه‌ها و سطح‌ها با رنگ تأکیدی هماهنگ‌اند.' },
 ] as const
 type SiteStyle = typeof siteStyleOptions[number]['id']
-type AdminSettingsSection = 'profile' | 'catalog' | 'events' | 'print' | 'analytics' | 'seo' | 'security' | 'payment' | 'chat' | 'support' | 'social' | 'contact' | 'appearance'
+type AdminSettingsSection = 'profile' | 'catalog' | 'events' | 'print' | 'analytics' | 'seo' | 'security' | 'payment' | 'chat' | 'support' | 'sms' | 'social' | 'contact' | 'appearance'
 type SeoManagedPage = {
   id: string
   name: string
@@ -63,9 +63,77 @@ type DemoPaymentTransaction = {
 type AppearanceTab = 'site' | 'header'
 type AppearanceStyleGroup = 'simple' | 'neumorphic'
 type ColleagueChatSettings = { enabled: boolean; maxFileSizeMb: 1 | 2; retentionHours: 12 | 24 }
+type SmsProvider = 'kavenegar' | 'melipayamak' | 'farazsms' | 'smsir' | 'ippanel' | 'ghasedak' | 'magfa' | 'asanak' | 'raygansms' | 'payamresan' | 'farapayamak' | 'niksms' | 'smspanel' | 'sepehr' | 'parsgreen' | 'custom'
+type SmsOtpSettings = {
+  enabled: boolean
+  provider: SmsProvider
+  accountId: string
+  senderNumber: string
+  otpTemplate: string
+  codeLength: 4 | 5 | 6
+  expiresMinutes: 1 | 2 | 5 | 10
+  resendWaitSeconds: 30 | 60 | 90
+  maxAttempts: 3 | 5
+}
 type SocialNetwork = { id: string; url: string; icon: string }
 type ContactInfo = { address: string; phone: string; mapUrl: string }
 type PrintMode = 'blackAndWhite' | 'color'
+const smsOtpStorageKey = 'xcafinet-demo-sms-otp-settings'
+const smsProviderOptions: { id: SmsProvider; label: string }[] = [
+  { id: 'kavenegar', label: 'کاوه‌نگار' },
+  { id: 'melipayamak', label: 'ملی‌پیامک' },
+  { id: 'farazsms', label: 'فراز اس‌ام‌اس' },
+  { id: 'smsir', label: 'SMS.ir' },
+  { id: 'ippanel', label: 'IPPanel' },
+  { id: 'ghasedak', label: 'قاصدک' },
+  { id: 'magfa', label: 'مگفا' },
+  { id: 'asanak', label: 'آسانک' },
+  { id: 'raygansms', label: 'رایگان اس‌ام‌اس' },
+  { id: 'payamresan', label: 'پیام‌رسان' },
+  { id: 'farapayamak', label: 'فراپیامک' },
+  { id: 'niksms', label: 'نیک‌اس‌ام‌اس' },
+  { id: 'smspanel', label: 'اس‌ام‌اس پنل' },
+  { id: 'sepehr', label: 'سپهر' },
+  { id: 'parsgreen', label: 'پارس‌گرین' },
+  { id: 'custom', label: 'سایر پنل‌ها / اتصال اختصاصی' },
+]
+const defaultSmsOtpSettings: SmsOtpSettings = {
+  enabled: false,
+  provider: 'kavenegar',
+  accountId: '',
+  senderNumber: '',
+  otpTemplate: 'کد ورود شما به کافی‌نت ایکس: {{code}}',
+  codeLength: 6,
+  expiresMinutes: 2,
+  resendWaitSeconds: 60,
+  maxAttempts: 5,
+}
+
+function isSmsOtpSettings(value: unknown): value is SmsOtpSettings {
+  if (typeof value !== 'object' || value === null) return false
+  return 'enabled' in value && typeof value.enabled === 'boolean'
+    && 'provider' in value && typeof value.provider === 'string' && smsProviderOptions.some((provider) => provider.id === value.provider)
+    && 'accountId' in value && typeof value.accountId === 'string'
+    && 'senderNumber' in value && typeof value.senderNumber === 'string'
+    && 'otpTemplate' in value && typeof value.otpTemplate === 'string'
+    && 'codeLength' in value && (value.codeLength === 4 || value.codeLength === 5 || value.codeLength === 6)
+    && 'expiresMinutes' in value && (value.expiresMinutes === 1 || value.expiresMinutes === 2 || value.expiresMinutes === 5 || value.expiresMinutes === 10)
+    && 'resendWaitSeconds' in value && (value.resendWaitSeconds === 30 || value.resendWaitSeconds === 60 || value.resendWaitSeconds === 90)
+    && 'maxAttempts' in value && (value.maxAttempts === 3 || value.maxAttempts === 5)
+}
+
+function loadSmsOtpSettings(): SmsOtpSettings {
+  try {
+    const stored = localStorage.getItem(smsOtpStorageKey)
+    if (stored === null) return { ...defaultSmsOtpSettings }
+    const parsed: unknown = JSON.parse(stored)
+    if (isSmsOtpSettings(parsed)) return parsed
+    console.error('Stored demo SMS OTP settings have an invalid format; using the defaults.')
+  } catch (error) {
+    console.error('Could not load demo SMS OTP settings.', error)
+  }
+  return { ...defaultSmsOtpSettings }
+}
 const paymentGatewayStorageKey = 'xcafinet-demo-payment-gateway-settings'
 const defaultPaymentGatewaySettings: PaymentGatewaySettings = {
   provider: 'zarinpal',
@@ -7426,6 +7494,7 @@ function AdminSettingsPage({
     { id: 'payment', label: 'درگاه پرداخت', icon: 'wallet' },
     { id: 'chat', label: 'چت همکاران', icon: 'chat' },
     { id: 'support', label: 'پشتیبانی', icon: 'support' },
+    { id: 'sms', label: 'پنل پیامکی', icon: 'phone' },
     { id: 'social', label: 'شبکه‌های اجتماعی', icon: 'globe' },
     { id: 'contact', label: 'اطلاعات تماس', icon: 'phone' },
     { id: 'appearance', label: 'تنظیمات ظاهری', icon: 'settings' },
@@ -7467,6 +7536,8 @@ function AdminSettingsPage({
           <ColleagueChatSettingsPage settings={colleagueChatSettings} onSave={onSaveColleagueChatSettings} />
         ) : section === 'support' ? (
           <SupportSettingsPage code={supportPageCode} onSave={onSaveSupportPageCode} onPreview={onPreviewSupport} onOpenGoftino={onOpenGoftinoSupport} />
+        ) : section === 'sms' ? (
+          <SmsOtpSettingsPage />
         ) : section === 'social' ? (
           <SocialNetworksSettingsPage key={socialNetworksRevision} networks={socialNetworks} onSave={onSaveSocialNetworks} />
         ) : section === 'contact' ? (
@@ -7824,6 +7895,202 @@ function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
           <div><strong>دستیار هوش مصنوعی</strong><p>این گزینه فعلاً آمادهٔ اتصال به سرویس هوش مصنوعی نیست.</p></div>
         </div>
       )}
+    </section>
+  )
+}
+
+function SmsOtpSettingsPage() {
+  const [draft, setDraft] = useState<SmsOtpSettings>(loadSmsOtpSettings)
+  const [feedback, setFeedback] = useState<{ message: string; isError: boolean } | null>(null)
+  const previewCode = new Intl.NumberFormat('fa-IR', { useGrouping: false }).format(Number('123456'.slice(0, draft.codeLength)))
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!draft.otpTemplate.includes('{{code}}')) {
+      setFeedback({ message: 'متن پیامک باید جای‌نگهدار {{code}} را داشته باشد.', isError: true })
+      return
+    }
+
+    try {
+      localStorage.setItem(smsOtpStorageKey, JSON.stringify(draft))
+      setFeedback({ message: 'تنظیمات نمایشی پیامک و OTP در این مرورگر ذخیره شد.', isError: false })
+    } catch (error) {
+      console.error('Could not save demo SMS OTP settings.', error)
+      setFeedback({ message: 'ذخیره تنظیمات انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.', isError: true })
+    }
+  }
+
+  return (
+    <section className="panel appearance-panel print-settings-panel sms-settings-panel">
+      <div className="panel-heading sms-settings-heading">
+        <div className="catalog-manager-heading">
+          <span className="metric-icon purple"><Icon name="phone" size={19} /></span>
+          <div><h2>تنظیمات پنل پیامکی</h2><p>ارائه‌دهندهٔ پیامک و سیاست کد یک‌بارمصرف ورود را مدیریت کنید.</p></div>
+        </div>
+        <span className={`sms-connection-status ${draft.enabled ? 'enabled' : ''}`}>
+          <i />
+          {draft.enabled ? 'فعال در حالت نمایشی' : 'غیرفعال'}
+        </span>
+      </div>
+
+      <div className="sms-security-note" role="note">
+        <Icon name="lock" size={18} />
+        <p><strong>اطلاعات محرمانه امن می‌ماند</strong><span>اتصال ارسال پیامک هنوز به بک‌اند وصل نیست. کلید API را در این صفحه وارد نکنید؛ پس از آماده‌شدن سرور، آن را در متغیر محیطی امن ثبت کنید.</span></p>
+      </div>
+
+      <form className="sms-settings-form" onSubmit={handleSubmit}>
+        <label className="colleague-chat-setting-toggle sms-enabled-toggle">
+          <input
+            type="checkbox"
+            checked={draft.enabled}
+            onChange={(event) => {
+              const enabled = event.currentTarget.checked
+              setDraft((current) => ({ ...current, enabled }))
+              setFeedback(null)
+            }}
+          />
+          <span className="colleague-chat-setting-switch" aria-hidden="true"><i /></span>
+          <span className="colleague-chat-setting-copy">
+            <strong>فعال‌سازی ورود با رمز یک‌بارمصرف پیامکی</strong>
+            <small>این گزینه فقط تنظیمات ورود را ذخیره می‌کند و تا اتصال بک‌اند پیامک واقعی نمی‌فرستد.</small>
+          </span>
+        </label>
+
+        <div className="sms-settings-grid">
+          <label className="settings-field">
+            پنل پیامکی
+            <select
+              value={draft.provider}
+              onChange={(event) => {
+                const provider = smsProviderOptions.find((item) => item.id === event.currentTarget.value)
+                if (!provider) return
+                setDraft((current) => ({ ...current, provider: provider.id }))
+                setFeedback(null)
+              }}
+            >
+              {smsProviderOptions.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
+            </select>
+            <small>برای پنل‌های دیگر، «سایر پنل‌ها / اتصال اختصاصی» را انتخاب کنید.</small>
+          </label>
+          <label className="settings-field">
+            شناسه یا نام کاربری پنل (اختیاری)
+            <input
+              type="text"
+              autoComplete="off"
+              value={draft.accountId}
+              maxLength={100}
+              onChange={(event) => { setDraft((current) => ({ ...current, accountId: event.target.value })); setFeedback(null) }}
+              placeholder="شناسهٔ حساب یا نام کاربری"
+            />
+          </label>
+          <label className="settings-field">
+            شمارهٔ فرستنده (اختیاری)
+            <input
+              type="text"
+              inputMode="tel"
+              dir="ltr"
+              autoComplete="off"
+              value={draft.senderNumber}
+              maxLength={30}
+              onChange={(event) => { setDraft((current) => ({ ...current, senderNumber: event.target.value })); setFeedback(null) }}
+              placeholder="مثلاً ۱۰۰۰xxxx"
+            />
+          </label>
+        </div>
+
+        <div className="sms-otp-section-heading">
+          <span className="metric-icon blue"><Icon name="lock" size={17} /></span>
+          <div><h3>ورود با رمز یک‌بارمصرف (OTP)</h3><p>طول کد، اعتبار و محدودیت درخواست را تنظیم کنید.</p></div>
+        </div>
+        <div className="sms-settings-grid sms-otp-options">
+          <label className="settings-field">
+            طول کد ورود
+            <select
+              value={draft.codeLength}
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value)
+                if (value === 4 || value === 5 || value === 6) setDraft((current) => ({ ...current, codeLength: value }))
+                setFeedback(null)
+              }}
+            >
+              <option value={4}>۴ رقم</option>
+              <option value={5}>۵ رقم</option>
+              <option value={6}>۶ رقم</option>
+            </select>
+          </label>
+          <label className="settings-field">
+            اعتبار کد
+            <select
+              value={draft.expiresMinutes}
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value)
+                if (value === 1 || value === 2 || value === 5 || value === 10) setDraft((current) => ({ ...current, expiresMinutes: value }))
+                setFeedback(null)
+              }}
+            >
+              <option value={1}>۱ دقیقه</option>
+              <option value={2}>۲ دقیقه</option>
+              <option value={5}>۵ دقیقه</option>
+              <option value={10}>۱۰ دقیقه</option>
+            </select>
+          </label>
+          <label className="settings-field">
+            فاصلهٔ ارسال مجدد
+            <select
+              value={draft.resendWaitSeconds}
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value)
+                if (value === 30 || value === 60 || value === 90) setDraft((current) => ({ ...current, resendWaitSeconds: value }))
+                setFeedback(null)
+              }}
+            >
+              <option value={30}>۳۰ ثانیه</option>
+              <option value={60}>۶۰ ثانیه</option>
+              <option value={90}>۹۰ ثانیه</option>
+            </select>
+          </label>
+          <label className="settings-field">
+            حداکثر تلاش برای ورود
+            <select
+              value={draft.maxAttempts}
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value)
+                if (value === 3 || value === 5) setDraft((current) => ({ ...current, maxAttempts: value }))
+                setFeedback(null)
+              }}
+            >
+              <option value={3}>۳ بار</option>
+              <option value={5}>۵ بار</option>
+            </select>
+          </label>
+        </div>
+
+        <label className="settings-field sms-template-field">
+          متن پیامک ورود
+          <textarea
+            value={draft.otpTemplate}
+            maxLength={160}
+            rows={3}
+            onChange={(event) => { setDraft((current) => ({ ...current, otpTemplate: event.target.value })); setFeedback(null) }}
+            placeholder="کد ورود شما: {{code}}"
+            required
+          />
+          <small>برای جایگزینی خودکار کد، عبارت {'{{code}}'} را در متن نگه دارید.</small>
+        </label>
+
+        <div className="sms-template-preview">
+          <span className="sms-preview-label">پیش‌نمایش پیام</span>
+          <p>{draft.otpTemplate.replace(/\{\{code\}\}/g, previewCode)}</p>
+          <small>نمونهٔ کد {previewCode}</small>
+        </div>
+
+        <div className="sms-settings-actions">
+          <button className="primary-button settings-save" type="submit"><Icon name="check" size={16} />ذخیره تنظیمات</button>
+          {feedback && <p className={`catalog-feedback ${feedback.isError ? 'error' : 'success'}`} role={feedback.isError ? 'alert' : 'status'}>{feedback.message}</p>}
+        </div>
+      </form>
+
+      <p className="colleague-chat-settings-note">تنظیمات غیرمحرمانه فقط در همین مرورگر ذخیره می‌شوند. ارسال واقعی OTP به اتصال سرور، نگهداری امن کلید API و محدودسازی درخواست‌ها نیاز دارد.</p>
     </section>
   )
 }
