@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ForwardRefExoticComponent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ForwardRefExoticComponent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefAttributes } from 'react'
 import { createPortal } from 'react-dom'
-import DatePickerModule, { type CalendarProps, type DatePickerProps } from 'react-multi-date-picker'
+import DatePickerModule, { type CalendarProps, type DatePickerProps, type DatePickerRef } from 'react-multi-date-picker'
 import persian from 'react-date-object/calendars/persian'
 import persianFa from 'react-date-object/locales/persian_fa'
 import './App.css'
@@ -8,7 +8,7 @@ import OtpVerification from './OtpVerification'
 
 // Vite wraps this CommonJS package's exports, so render its nested React component.
 type PersianDatePickerProps = Omit<CalendarProps, 'onChange'> & DatePickerProps
-const DatePicker = (DatePickerModule as unknown as { default: ForwardRefExoticComponent<PersianDatePickerProps> }).default
+const DatePicker = (DatePickerModule as unknown as { default: ForwardRefExoticComponent<PersianDatePickerProps & RefAttributes<DatePickerRef>> }).default
 
 type Role = 'user' | 'operator' | 'admin'
 type ServiceView = 'categories' | 'all'
@@ -41,10 +41,20 @@ const printPaperTypes = [
 ] as const
 type PrintPaperId = typeof printPaperTypes[number]['id']
 type PrintTermsSection = { title: string; items: string[]; note?: string }
+const printFileDesignRequirements: PrintTermsSection = {
+  title: 'مشخصات فنی فایل‌های طراحی',
+  items: [
+    'فرمت‌های مجاز: PNG، JPG و PDF.',
+    'کیفیت فایل: حداقل ۳۰۰ DPI.',
+    'حالت رنگی: CMYK.',
+    'رعایت حاشیهٔ برش (Bleed): حداقل ۳ میلی‌متر.',
+  ],
+  note: 'ارسال فایل با کیفیت پایین، حالت رنگی RGB یا عدم رعایت حاشیهٔ برش ممکن است باعث افت کیفیت چاپ شود و کافی‌نت ایکس مسئولیتی در قبال مشکلات ناشی از فایل‌های ناقص یا غیراستاندارد ندارد.',
+}
 const printTermsSections: PrintTermsSection[] = [
   {
     title: 'تعریف کاربر',
-    items: ['کاربر یا مشتری به شخص حقیقی یا حقوقی گفته می‌شود که با اطلاعات خود در سایت کافی‌نت کشوری ثبت‌نام کرده و اقدام به ثبت سفارش یکی از خدمات یا محصولات سایت می‌نماید.'],
+    items: ['کاربر یا مشتری به شخص حقیقی یا حقوقی گفته می‌شود که با اطلاعات خود در سایت کافی‌نت ایکس ثبت‌نام کرده و اقدام به ثبت سفارش یکی از خدمات یا محصولات سایت می‌نماید.'],
   },
   {
     title: 'قوانین پرداخت',
@@ -55,16 +65,7 @@ const printTermsSections: PrintTermsSection[] = [
       'پرداخت‌ها از طریق درگاه‌های امن و معتبر انجام می‌شود.',
     ],
   },
-  {
-    title: 'مشخصات فنی فایل‌های طراحی',
-    items: [
-      'فرمت‌های مجاز: PNG، JPG و PDF.',
-      'کیفیت فایل: حداقل ۳۰۰ DPI.',
-      'حالت رنگی: CMYK.',
-      'رعایت حاشیهٔ برش (Bleed): حداقل ۳ میلی‌متر.',
-    ],
-    note: 'ارسال فایل با کیفیت پایین، حالت رنگی RGB یا عدم رعایت حاشیهٔ برش ممکن است باعث افت کیفیت چاپ شود و کافی‌نت کشوری مسئولیتی در قبال مشکلات ناشی از فایل‌های ناقص یا غیراستاندارد ندارد.',
-  },
+  printFileDesignRequirements,
   {
     title: 'تفاوت رنگ در چاپ',
     items: [
@@ -78,8 +79,8 @@ const printTermsSections: PrintTermsSection[] = [
     title: 'قوانین لغو سفارش',
     items: [
       'بعد از ثبت سفارش و اعلام زمان چاپ و تأیید کاربر، به مدت ۱ ساعت دکمهٔ لغو سفارش فعال می‌شود و بعد از سپری‌شدن زمان تعیین‌شده امکان لغو سفارش وجود نخواهد داشت.',
-      'پس از آغاز فرآیند چاپ یا تولید، امکان لغو سفارش وجود نخواهد داشت؛ مگر در مواردی که از سمت سایت کافی‌نت کشوری امکان لغو سفارش وجود داشته باشد.',
-      'در شرایط خاص مانند بروز خطای سیستمی، مشکلات فنی یا اتمام موجودی، کافی‌نت کشوری این حق را دارد که سفارش را لغو کرده و مبلغ پرداخت‌شده را به مشتری بازگرداند.',
+      'پس از آغاز فرآیند چاپ یا تولید، امکان لغو سفارش وجود نخواهد داشت؛ مگر در مواردی که از سمت سایت کافی‌نت ایکس امکان لغو سفارش وجود داشته باشد.',
+      'در شرایط خاص مانند بروز خطای سیستمی، مشکلات فنی یا اتمام موجودی، کافی‌نت ایکس این حق را دارد که سفارش را لغو کرده و مبلغ پرداخت‌شده را به مشتری بازگرداند.',
     ],
   },
   {
@@ -94,8 +95,8 @@ const printTermsSections: PrintTermsSection[] = [
     title: 'کیفیت محصولات و گارانتی',
     items: [
       'تمامی محصولات پیش از ارسال کنترل می‌شوند.',
-      'کافی‌نت کشوری مسئولیت چاپ بدون خطاهای فنی مانند لکه، تاخوردگی و سایر نقص‌های واضح را بر عهده می‌گیرد.',
-      'در صورت وجود ایراد از سمت کافی‌نت کشوری، سفارش چاپ مجدد شده یا مبلغ به مشتری بازگردانده می‌شود.',
+      'کافی‌نت ایکس مسئولیت چاپ بدون خطاهای فنی مانند لکه، تاخوردگی و سایر نقص‌های واضح را بر عهده می‌گیرد.',
+      'در صورت وجود ایراد از سمت کافی‌نت ایکس، سفارش چاپ مجدد شده یا مبلغ به مشتری بازگردانده می‌شود.',
     ],
   },
   {
@@ -140,6 +141,7 @@ type DemoOrder = {
   messages: DemoMessage[]
   additionalServices?: DemoAdditionalService[]
 }
+type DemoPrintOrderFile = { name: string; size: number }
 type DemoPrintOrder = {
   id: string
   userId: string
@@ -150,12 +152,16 @@ type DemoPrintOrder = {
   printContent: 'text' | 'image' | 'combined'
   quantity: number
   deliveryMethod: 'post' | 'courier'
-  fileName: string
-  fileSize: number
+  files: DemoPrintOrderFile[]
   notes: string
   totalPrice: number | null
   status: string
   createdAt: string
+}
+type StoredDemoPrintOrder = Omit<DemoPrintOrder, 'files'> & {
+  files?: DemoPrintOrderFile[]
+  fileName?: string
+  fileSize?: number
 }
 type DemoPrintOrderDraft = Omit<DemoPrintOrder, 'id' | 'status' | 'createdAt'>
 const demoPrintOrderStatuses = [
@@ -428,6 +434,26 @@ function formatPersianDate(value: string): string {
     year: 'numeric',
   }).format(dateFromIso(value))
 }
+
+const persianDateTimeFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'Asia/Tehran',
+})
+
+function formatPersianDateTime(value: string): string {
+  return persianDateTimeFormatter.format(new Date(value))
+}
+
+const persianMonthNames = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند']
+const currentPersianPeriodParts = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {
+  year: 'numeric',
+  month: 'numeric',
+  timeZone: 'Asia/Tehran',
+}).formatToParts(new Date())
+const currentPersianYear = currentPersianPeriodParts.find((part) => part.type === 'year')?.value ?? ''
+const currentPersianMonth = currentPersianPeriodParts.find((part) => part.type === 'month')?.value ?? ''
+if (!currentPersianYear || !currentPersianMonth) throw new Error('Could not determine the current Persian calendar period.')
 
 function formatPersianDateInput(value: string): string {
   return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
@@ -834,7 +860,19 @@ function loadDemoOrders(): DemoOrder[] {
   return []
 }
 
-function isDemoPrintOrder(value: unknown): value is DemoPrintOrder {
+function isDemoPrintOrderFile(value: unknown): value is DemoPrintOrderFile {
+  return typeof value === 'object'
+    && value !== null
+    && 'name' in value
+    && 'size' in value
+    && typeof value.name === 'string'
+    && value.name.length > 0
+    && typeof value.size === 'number'
+    && Number.isSafeInteger(value.size)
+    && value.size >= 0
+}
+
+function isStoredDemoPrintOrder(value: unknown): value is StoredDemoPrintOrder {
   return typeof value === 'object'
     && value !== null
     && 'id' in value
@@ -846,12 +884,22 @@ function isDemoPrintOrder(value: unknown): value is DemoPrintOrder {
     && 'printContent' in value
     && 'quantity' in value
     && 'deliveryMethod' in value
-    && 'fileName' in value
-    && 'fileSize' in value
     && 'notes' in value
     && 'totalPrice' in value
     && 'status' in value
     && 'createdAt' in value
+    && (
+      ('files' in value && Array.isArray(value.files) && value.files.length > 0 && value.files.every(isDemoPrintOrderFile))
+      || (
+        'fileName' in value
+        && 'fileSize' in value
+        && typeof value.fileName === 'string'
+        && value.fileName.length > 0
+        && typeof value.fileSize === 'number'
+        && Number.isSafeInteger(value.fileSize)
+        && value.fileSize >= 0
+      )
+    )
     && typeof value.id === 'string'
     && typeof value.userId === 'string'
     && typeof value.userName === 'string'
@@ -863,12 +911,6 @@ function isDemoPrintOrder(value: unknown): value is DemoPrintOrder {
     && Number.isSafeInteger(value.quantity)
     && value.quantity >= 300
     && (value.deliveryMethod === 'post' || value.deliveryMethod === 'courier')
-    && typeof value.fileName === 'string'
-    && value.fileName.length > 0
-    && typeof value.fileSize === 'number'
-    && Number.isSafeInteger(value.fileSize)
-    && value.fileSize >= 0
-    && value.fileSize <= 10 * 1024 * 1024
     && typeof value.notes === 'string'
     && value.notes.length <= 1000
     && (value.totalPrice === null || (typeof value.totalPrice === 'number' && Number.isSafeInteger(value.totalPrice) && value.totalPrice >= 0))
@@ -883,7 +925,21 @@ function loadDemoPrintOrders(): DemoPrintOrder[] {
     if (stored === null) return []
 
     const parsed: unknown = JSON.parse(stored)
-    if (Array.isArray(parsed) && parsed.every(isDemoPrintOrder)) return parsed
+    if (Array.isArray(parsed) && parsed.every(isStoredDemoPrintOrder)) {
+      return parsed.map((order) => {
+        const { files, fileName, fileSize, ...orderDetails } = order
+        const normalizedFiles = files ?? (
+          fileName !== undefined && fileSize !== undefined
+            ? [{ name: fileName, size: fileSize }]
+            : null
+        )
+        if (!normalizedFiles) {
+          throw new Error('A stored print order is missing its legacy file metadata.')
+        }
+
+        return { ...orderDetails, files: normalizedFiles }
+      })
+    }
 
     console.error('Stored demo print orders have an invalid format; starting with an empty list.')
   } catch (error) {
@@ -911,15 +967,15 @@ function openDemoPrintFilesDatabase(): Promise<IDBDatabase> {
   })
 }
 
-async function storeDemoPrintOrderFile(orderId: string, file: File): Promise<void> {
+async function storeDemoPrintOrderFiles(orderId: string, files: File[]): Promise<void> {
   const database = await openDemoPrintFilesDatabase()
   try {
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(demoPrintFilesStoreName, 'readwrite')
-      transaction.objectStore(demoPrintFilesStoreName).put({ id: orderId, file })
+      transaction.objectStore(demoPrintFilesStoreName).put({ id: orderId, files })
       transaction.oncomplete = () => resolve()
-      transaction.onerror = () => reject(transaction.error ?? new Error('Could not save the print file.'))
-      transaction.onabort = () => reject(transaction.error ?? new Error('Saving the print file was aborted.'))
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not save the print files.'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('Saving the print files was aborted.'))
     })
   } finally {
     database.close()
@@ -933,31 +989,35 @@ async function deleteDemoPrintOrderFile(orderId: string): Promise<void> {
       const transaction = database.transaction(demoPrintFilesStoreName, 'readwrite')
       transaction.objectStore(demoPrintFilesStoreName).delete(orderId)
       transaction.oncomplete = () => resolve()
-      transaction.onerror = () => reject(transaction.error ?? new Error('Could not remove the print file.'))
-      transaction.onabort = () => reject(transaction.error ?? new Error('Removing the print file was aborted.'))
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not remove the print files.'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('Removing the print files was aborted.'))
     })
   } finally {
     database.close()
   }
 }
 
-async function getDemoPrintOrderFile(orderId: string): Promise<Blob | null> {
+async function getDemoPrintOrderFile(orderId: string): Promise<Blob[] | null> {
   const database = await openDemoPrintFilesDatabase()
   try {
     return await new Promise((resolve, reject) => {
       const transaction = database.transaction(demoPrintFilesStoreName, 'readonly')
       const request = transaction.objectStore(demoPrintFilesStoreName).get(orderId)
-      let file: Blob | null = null
+      let files: Blob[] | null = null
       request.onsuccess = () => {
         const record: unknown = request.result
-        if (typeof record === 'object' && record !== null && 'file' in record && record.file instanceof Blob) {
-          file = record.file
+        if (typeof record === 'object' && record !== null) {
+          if ('files' in record && Array.isArray(record.files) && record.files.every((file) => file instanceof Blob)) {
+            files = record.files
+          } else if ('file' in record && record.file instanceof Blob) {
+            files = [record.file]
+          }
         }
       }
-      request.onerror = () => reject(request.error ?? new Error('Could not read the print file.'))
-      transaction.oncomplete = () => resolve(file)
-      transaction.onerror = () => reject(transaction.error ?? new Error('Could not read the print file.'))
-      transaction.onabort = () => reject(transaction.error ?? new Error('Reading the print file was aborted.'))
+      request.onerror = () => reject(request.error ?? new Error('Could not read the print files.'))
+      transaction.oncomplete = () => resolve(files)
+      transaction.onerror = () => reject(transaction.error ?? new Error('Could not read the print files.'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('Reading the print files was aborted.'))
     })
   } finally {
     database.close()
@@ -1626,6 +1686,7 @@ const sidebarItems: Record<Role, { label: string; icon: IconName }[]> = {
     { label: 'اپراتورها', icon: 'support' },
     { label: 'گفتگوها', icon: 'chat' },
     { label: 'چت همکاران', icon: 'chat' },
+    { label: 'گزارشات', icon: 'chart' },
     { label: 'تنظیمات', icon: 'settings' },
   ],
   operator: [
@@ -1633,6 +1694,9 @@ const sidebarItems: Record<Role, { label: string; icon: IconName }[]> = {
     { label: 'گفتگوها', icon: 'chat' },
     { label: 'چت همکاران', icon: 'chat' },
     { label: 'سفارشات انجام‌شده', icon: 'check' },
+    { label: 'فیش حقوقی', icon: 'wallet' },
+    { label: 'درخواست مرخصی', icon: 'calendar' },
+    { label: 'قرارداد', icon: 'receipt' },
     { label: 'تنظیمات ظاهری', icon: 'settings' },
   ],
   user: [
@@ -1648,9 +1712,9 @@ const sidebarItems: Record<Role, { label: string; icon: IconName }[]> = {
 }
 
 const orders = [
-  { id: 'XC-2048', service: 'مشاوره و پشتیبانی', date: 'امروز، ۱۰:۴۲', amount: '۲,۸۰۰,۰۰۰', status: 'در حال انجام', tone: 'purple', initials: 'م' },
-  { id: 'XC-2041', service: 'طراحی هویت بصری', date: '۲۵ آبان، ۱۶:۲۰', amount: '۱۴,۵۰۰,۰۰۰', status: 'تکمیل شده', tone: 'green', initials: 'ط' },
-  { id: 'XC-2035', service: 'توسعه وب‌سایت', date: '۲۳ آبان، ۰۹:۱۵', amount: '۳۸,۰۰۰,۰۰۰', status: 'تکمیل شده', tone: 'blue', initials: 'و' },
+  { id: 'XC-2048', service: 'مشاوره و پشتیبانی', createdAt: new Date().toISOString(), amount: '۲,۸۰۰,۰۰۰', status: 'در حال انجام', tone: 'purple', initials: 'م' },
+  { id: 'XC-2041', service: 'طراحی هویت بصری', createdAt: '2026-11-16T12:50:00+03:30', amount: '۱۴,۵۰۰,۰۰۰', status: 'تکمیل شده', tone: 'green', initials: 'ط' },
+  { id: 'XC-2035', service: 'توسعه وب‌سایت', createdAt: '2026-11-14T05:45:00+03:30', amount: '۳۸,۰۰۰,۰۰۰', status: 'تکمیل شده', tone: 'blue', initials: 'و' },
 ]
 
 const siteFooterYearFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
@@ -1872,7 +1936,7 @@ function App() {
     return null
   }
 
-  const saveDemoPrintOrder = async (draft: DemoPrintOrderDraft, file: File): Promise<string | null> => {
+  const saveDemoPrintOrder = async (draft: DemoPrintOrderDraft, files: File[]): Promise<string | null> => {
     const order: DemoPrintOrder = {
       ...draft,
       id: `XP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
@@ -1883,11 +1947,11 @@ function App() {
 
     let fileStored = false
     try {
-      await storeDemoPrintOrderFile(order.id, file)
+      await storeDemoPrintOrderFiles(order.id, files)
       fileStored = true
       localStorage.setItem(demoPrintOrdersStorageKey, JSON.stringify(nextOrders))
     } catch (error) {
-      console.error('Could not save the demo print order.', error)
+      console.error('Could not save the demo print order and its files.', error)
       if (fileStored) {
         try {
           await deleteDemoPrintOrderFile(order.id)
@@ -2457,21 +2521,6 @@ function App() {
             <span className="brand-name">کافی‌نت ایکس<span>.</span></span>
           </a>
           <button className="mobile-menu-button" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label="باز کردن منو"><Icon name="grid" /></button>
-          <nav className={`main-nav ${mobileMenuOpen ? 'is-open' : ''}`} aria-label="ناوبری اصلی">
-            {desktopNavItems.map((item) => (
-              <button
-                key={item.label}
-                className={`nav-link${item.label === 'خانه' ? ' nav-link-desktop-home' : ''} ${activeNav === item.label ? 'active' : ''}`}
-                onClick={() => { setActiveNav(item.label); setMobileMenuOpen(false) }}
-                aria-label={item.label === 'سبد خرید' && cartCount > 0 ? `سبد خرید، ${cartCount} مورد` : item.label}
-              >
-                <Icon name={item.icon} size={17} />
-                <span>{item.label}</span>
-                {item.label === 'سبد خرید' && cartCount > 0 && <span className="cart-count">{new Intl.NumberFormat('fa-IR').format(cartCount)}</span>}
-              </button>
-            ))}
-            <HeaderLiveClock />
-          </nav>
           <div className="topbar-actions">
               {socialNetworks.length > 0 && (
                 <nav className="header-social-links" aria-label="شبکه‌های اجتماعی">
@@ -2522,6 +2571,21 @@ function App() {
               </button>
           </div>
         </div>
+        <nav className={`main-nav ${mobileMenuOpen ? 'is-open' : ''}`} aria-label="ناوبری اصلی">
+          {desktopNavItems.map((item) => (
+            <button
+              key={item.label}
+              className={`nav-link${item.label === 'خانه' ? ' nav-link-desktop-home' : ''} ${activeNav === item.label ? 'active' : ''}`}
+              onClick={() => { setActiveNav(item.label); setMobileMenuOpen(false) }}
+              aria-label={item.label === 'سبد خرید' && cartCount > 0 ? `سبد خرید، ${cartCount} مورد` : item.label}
+            >
+              <Icon name={item.icon} size={17} />
+              <span>{item.label}</span>
+              {item.label === 'سبد خرید' && cartCount > 0 && <span className="cart-count">{new Intl.NumberFormat('fa-IR').format(cartCount)}</span>}
+            </button>
+          ))}
+          <HeaderLiveClock />
+        </nav>
       </header>
       <header className="compact-header">
         <a className="brand compact-brand" href="#" onClick={(event) => { event.preventDefault(); setActiveNav('خانه') }} aria-label="کافی‌نت ایکس، خانه">
@@ -2564,8 +2628,14 @@ function App() {
           <div className="breadcrumb"><span>کافی‌نت ایکس</span><b>/</b><strong>سبد خرید</strong></div>
           <CartPage items={cart} onChangeQuantity={changeCartQuantity} onRemove={removeFromCart} onBrowse={() => { setCartNotice(''); setActiveNav('خدمات') }} onDemoPayment={completeDemoPayment} />
         </main>
+      ) : activeNav === 'خانه' ? (
+        <HomeLandingPage catalog={catalog} onNavigate={setActiveNav} />
       ) : <main className="page-wrap">
-        <div className="breadcrumb"><span>کافی‌نت ایکس</span><b>/</b><span>{activeNav}</span><b>/</b><strong>{contentTitle}</strong></div>
+        <div className="breadcrumb">
+          <span>کافی‌نت ایکس</span><b>/</b>
+          {activeNav !== contentTitle && <><span>{activeNav}</span><b>/</b></>}
+          <strong>{contentTitle}</strong>
+        </div>
         <div className={`workspace ${isSidebarlessPage ? 'workspace-no-sidebar' : sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'}`}>
           {!isSidebarlessPage && <aside className={`sidebar ${sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'}`} id="account-sidebar">
             <div className="account-card">
@@ -2771,7 +2841,7 @@ function Dashboard({
             <tbody>{filteredOrders.length ? filteredOrders.map((order) => (
               <tr key={order.id}>
                 <td><div className="service-cell"><span className={`service-icon ${order.tone}`}>{isOperator ? order.initials : <Icon name="grid" size={17} />}</span><strong>{isOperator ? 'مریم کریمی' : order.service}<small>{isOperator ? order.service : 'خدمات کافی‌نت ایکس'}</small></strong></div></td>
-                <td className="order-id">{order.id}</td><td>{order.date}</td><td className="amount-cell">{order.amount} <small>ریال</small></td>
+                <td className="order-id">{order.id}</td><td>{formatPersianDateTime(order.createdAt)}</td><td className="amount-cell">{order.amount} <small>ریال</small></td>
                 <td><span className={`status-pill ${order.tone === 'purple' ? 'in-progress' : 'complete'}`}><i />{isOperator && order.tone === 'purple' ? 'پاسخ جدید' : order.status}</span></td>
                 <td>{isAdmin ? (
                   <div className="dashboard-order-actions">
@@ -2810,7 +2880,7 @@ function Dashboard({
           </div>
           <dl className="dashboard-order-details-list">
             <div><dt>کد سفارش</dt><dd>{selectedDashboardOrder.id}</dd></div>
-            <div><dt>تاریخ ثبت</dt><dd>{selectedDashboardOrder.date}</dd></div>
+            <div><dt>تاریخ ثبت</dt><dd>{formatPersianDateTime(selectedDashboardOrder.createdAt)}</dd></div>
             <div><dt>مبلغ</dt><dd>{selectedDashboardOrder.amount} ریال</dd></div>
             <div><dt>وضعیت</dt><dd><span className={`status-pill ${selectedDashboardOrder.tone === 'purple' ? 'in-progress' : 'complete'}`}><i />{selectedDashboardOrder.status}</span></dd></div>
           </dl>
@@ -2841,7 +2911,7 @@ function PrintCopyPage({
   settings: PrintSettings
   userId: string
   userName: string
-  onSubmitOrder: (order: DemoPrintOrderDraft, file: File) => Promise<string | null>
+  onSubmitOrder: (order: DemoPrintOrderDraft, files: File[]) => Promise<string | null>
   onViewOrders: () => void
 }) {
   const [printType, setPrintType] = useState<'bw' | 'color'>('bw')
@@ -2850,8 +2920,9 @@ function PrintCopyPage({
   const [printContent, setPrintContent] = useState<'text' | 'image' | 'combined'>('text')
   const [deliveryMethod, setDeliveryMethod] = useState<'post' | 'courier' | null>(null)
   const [termsOpen, setTermsOpen] = useState(false)
+  const [fileRequirementsOpen, setFileRequirementsOpen] = useState(false)
   const [quantity, setQuantity] = useState(300)
-  const [file, setFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<File[]>([])
   const [fileError, setFileError] = useState('')
   const [orderNotice, setOrderNotice] = useState('')
   const [submittedOrderId, setSubmittedOrderId] = useState<string | null>(null)
@@ -2860,6 +2931,8 @@ function PrintCopyPage({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const termsLinkRef = useRef<HTMLButtonElement>(null)
   const termsCloseRef = useRef<HTMLButtonElement>(null)
+  const fileRequirementsTriggerRef = useRef<HTMLButtonElement>(null)
+  const fileRequirementsCloseRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!termsOpen) return
@@ -2880,40 +2953,54 @@ function PrintCopyPage({
     }
   }, [termsOpen])
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = event.currentTarget.files?.[0]
-    if (!selectedFile) return
+  useEffect(() => {
+    if (!fileRequirementsOpen) return
 
-    const extension = selectedFile.name.split('.').pop()?.toLocaleLowerCase('en-US')
-    if (!extension || !['pdf', 'jpg', 'jpeg', 'png'].includes(extension)) {
-      setFile(null)
+    const trigger = fileRequirementsTriggerRef.current
+    const previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFileRequirementsOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    fileRequirementsCloseRef.current?.focus()
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow
+      window.removeEventListener('keydown', closeOnEscape)
+      trigger?.focus()
+    }
+  }, [fileRequirementsOpen])
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const selectedFiles = Array.from(event.currentTarget.files ?? [])
+    if (selectedFiles.length === 0) return
+
+    const invalidFiles = selectedFiles.filter((selectedFile) => {
+      const extension = selectedFile.name.split('.').pop()?.toLocaleLowerCase('en-US')
+      return !extension || !['pdf', 'jpg', 'jpeg', 'png'].includes(extension)
+    })
+    if (invalidFiles.length > 0) {
       setFileError('فقط فایل‌های PDF، JPG و PNG پذیرفته می‌شوند.')
       event.currentTarget.value = ''
       return
     }
 
-    if (selectedFile.size > 10 * 1024 * 1024) {
-      setFile(null)
-      setFileError('حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.')
-      event.currentTarget.value = ''
-      return
-    }
-
-    setFile(selectedFile)
+    setFiles((current) => [...current, ...selectedFiles])
     setFileError('')
     setOrderNotice('')
+    event.currentTarget.value = ''
   }
 
-  const removeFile = () => {
-    setFile(null)
+  const removeFile = (fileIndex: number) => {
+    setFiles((current) => current.filter((_, index) => index !== fileIndex))
     setFileError('')
-    if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!file || !deliveryMethod) {
-      setOrderNotice('برای ثبت سفارش، فایل و روش ارسال را انتخاب کن.')
+    if (files.length === 0 || !deliveryMethod) {
+      setOrderNotice('برای ثبت سفارش، دست‌کم یک فایل و روش ارسال را انتخاب کن.')
       return
     }
 
@@ -2928,11 +3015,10 @@ function PrintCopyPage({
         printContent,
         quantity,
         deliveryMethod,
-        fileName: file.name,
-        fileSize: file.size,
+        files: files.map(({ name, size }) => ({ name, size })),
         notes: notes.trim(),
         totalPrice: orderTotal,
-      }, file)
+      }, files)
       if (!orderId) {
         setOrderNotice('ثبت سفارش آزمایشی انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کن.')
         return
@@ -2986,13 +3072,19 @@ function PrintCopyPage({
     <div className="print-copy-page">
       <section className="print-hero" aria-labelledby="print-hero-title">
         <div className="print-hero-visual" aria-hidden="true">
-          <span className="print-hero-paper print-hero-paper-back" />
-          <span className="print-hero-paper print-hero-paper-front"><i /><i /><i /></span>
-          <span className="print-hero-printer"><Icon name="printer" size={48} /></span>
+          <div className="print-hero-video-box">
+            <picture className="print-hero-animation">
+              <source
+                srcSet="/employee-using-printer-transparent.webp"
+                type="image/webp"
+                media="(prefers-reduced-motion: no-preference)"
+              />
+              <img src="/employee-using-printer-transparent-poster.png" alt="" />
+            </picture>
+          </div>
         </div>
         <div className="print-hero-copy">
-          <span className="print-hero-tag"><Icon name="printer" size={14} /> چاپ و تکثیر</span>
-          <h1 id="print-hero-title">چاپ و تکثیر</h1>
+          <h1 id="print-hero-title"><Icon name="printer" size={36} /> چاپ و تکثیر</h1>
           <p>نوع چاپ و اندازهٔ کاغذ را انتخاب کن، فایل را بفرست و مشخصات سفارشت را ثبت کن.</p>
         </div>
         <div className="print-hero-benefits" aria-label="ویژگی‌های خدمات چاپ">
@@ -3087,21 +3179,31 @@ function PrintCopyPage({
             <section className="panel print-panel print-file-panel" aria-labelledby="print-file-heading">
               <div className="print-panel-heading">
                 <div><span className="eyebrow">فایل موردنظر</span><h2 id="print-file-heading">فایل سفارش</h2></div>
-                <span>PDF، JPG یا PNG؛ حداکثر ۱۰ مگابایت</span>
+                <button
+                  ref={fileRequirementsTriggerRef}
+                  type="button"
+                  className="print-file-conditions-button"
+                  aria-haspopup="dialog"
+                  aria-expanded={fileRequirementsOpen}
+                  onClick={() => setFileRequirementsOpen(true)}
+                >شرایط فایل ارسالی</button>
               </div>
-              {file ? (
-                <div className="print-selected-file">
-                  <span className="print-file-icon"><Icon name="receipt" size={19} /></span>
-                  <span className="print-file-name"><strong>{file.name}</strong><small>{formatDemoFileSize(file.size)}</small></span>
-                  <button type="button" className="print-file-remove" aria-label="حذف فایل انتخاب‌شده" onClick={removeFile}><Icon name="close" size={17} /></button>
+              {files.length > 0 && (
+                <div className="print-selected-files" aria-label="فایل‌های انتخاب‌شده">
+                  {files.map((selectedFile, index) => (
+                    <div className="print-selected-file" key={`${selectedFile.name}-${selectedFile.lastModified}-${index}`}>
+                      <span className="print-file-icon"><Icon name="receipt" size={19} /></span>
+                      <span className="print-file-name"><strong>{selectedFile.name}</strong></span>
+                      <button type="button" className="print-file-remove" aria-label={`حذف فایل ${selectedFile.name}`} onClick={() => removeFile(index)}><Icon name="close" size={17} /></button>
+                    </div>
+                  ))}
                 </div>
-              ) : (
-                <label className="print-file-drop">
-                  <input ref={fileInputRef} className="print-file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-label="انتخاب فایل سفارش" required onChange={handleFileChange} />
-                  <span className="print-file-icon"><Icon name="download" size={19} /></span>
-                  <span><strong>آپلود فایل سفارش</strong><small>برای انتخاب فایل از دستگاهت لمس کن</small></span>
-                </label>
               )}
+              <label className="print-file-drop">
+                <input ref={fileInputRef} className="print-file-input" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-label="انتخاب فایل‌های سفارش" onChange={handleFileChange} />
+                <span className="print-file-icon"><Icon name="download" size={19} /></span>
+                <span><strong>{files.length > 0 ? 'افزودن فایل‌های بیشتر' : 'آپلود فایل سفارش'}</strong><small>یک یا چند فایل PDF، JPG یا PNG انتخاب کن</small></span>
+              </label>
               {fileError && <p className="print-file-error" role="alert">{fileError}</p>}
             </section>
 
@@ -3214,7 +3316,7 @@ function PrintCopyPage({
             <div className="print-terms-dialog-body">
               <article className="print-terms-introduction">
                 <h3>مقدمه</h3>
-                <p>با سلام و احترام به شما کاربر گرامی، استفاده از وب‌سایت کافی‌نت کشوری و ثبت هرگونه سفارش در این سایت، به منزلهٔ مطالعهٔ کامل، آگاهی کامل و پذیرش تمامی قوانین و مقررات زیر از سوی شماست. لطفاً پیش از ثبت سفارش، این موارد را با دقت مطالعه فرمایید.</p>
+                <p>با سلام و احترام به شما کاربر گرامی، استفاده از وب‌سایت کافی‌نت ایکس و ثبت هرگونه سفارش در این سایت، به منزلهٔ مطالعهٔ کامل، آگاهی کامل و پذیرش تمامی قوانین و مقررات زیر از سوی شماست. لطفاً پیش از ثبت سفارش، این موارد را با دقت مطالعه فرمایید.</p>
               </article>
               {printTermsSections.map((section) => (
                 <article className="print-terms-section" key={section.title}>
@@ -3227,6 +3329,32 @@ function PrintCopyPage({
             <footer className="print-terms-dialog-footer">
               <span>با ثبت سفارش، پذیرش این قوانین و شرایط الزامی است.</span>
               <button className="primary-button" type="button" onClick={() => setTermsOpen(false)}>متوجه شدم</button>
+            </footer>
+          </section>
+        </div>
+      )}
+      {fileRequirementsOpen && (
+        <div className="print-terms-modal-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setFileRequirementsOpen(false)
+        }}>
+          <section className="print-terms-dialog" role="dialog" aria-modal="true" aria-labelledby="file-requirements-title" aria-describedby="file-requirements-description">
+            <header className="print-terms-dialog-header">
+              <div>
+                <h2 id="file-requirements-title">شرایط فایل ارسالی</h2>
+                <p id="file-requirements-description">برای دریافت بهترین کیفیت چاپ، مشخصات فنی زیر را در نظر بگیر.</p>
+              </div>
+              <button ref={fileRequirementsCloseRef} className="print-terms-close" type="button" aria-label="بستن شرایط فایل ارسالی" onClick={() => setFileRequirementsOpen(false)}>×</button>
+            </header>
+            <div className="print-terms-dialog-body">
+              <article className="print-terms-section">
+                <h3>{printFileDesignRequirements.title}</h3>
+                <ul>{printFileDesignRequirements.items.map((item) => <li key={item}>{item}</li>)}</ul>
+                {printFileDesignRequirements.note && <p className="print-terms-note">{printFileDesignRequirements.note}</p>}
+              </article>
+            </div>
+            <footer className="print-terms-dialog-footer">
+              <span>یک یا چند فایل را انتخاب و برای سفارش ارسال کن.</span>
+              <button className="primary-button" type="button" onClick={() => setFileRequirementsOpen(false)}>متوجه شدم</button>
             </footer>
           </section>
         </div>
@@ -4117,7 +4245,7 @@ function SectionPage({
                     <span className={`wallet-transaction-icon ${order.tone}`}><Icon name="receipt" size={17} /></span>
                     <div><strong>{order.service}</strong><small>شماره سفارش {order.id}</small></div>
                   </div>
-                  <time className="wallet-transaction-date">{order.date}</time>
+                  <time className="wallet-transaction-date">{formatPersianDateTime(order.createdAt)}</time>
                   <span className={`wallet-transaction-status ${order.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{order.status}</span>
                   <div className="wallet-transaction-amount" dir="ltr"><strong>− {order.amount}</strong><small>ریال</small></div>
                 </article>
@@ -4252,10 +4380,10 @@ function ContactUsPage({ contactInfo, onOpenContact }: { contactInfo: ContactInf
 
 function AboutUsPage() {
   const values: { title: string; description: string; icon: IconName }[] = [
-    { title: 'یکپارچه', description: 'خدمات در یک پنل', icon: 'grid' },
-    { title: 'قابل‌پیگیری', description: 'وضعیت سفارش‌ها', icon: 'clock' },
-    { title: 'همراه شما', description: 'پشتیبانی در مسیر', icon: 'support' },
-    { title: 'با دقت', description: 'توجه به اطلاعات شما', icon: 'lock' },
+    { title: 'یکپارچه', description: 'همه مراحل در خود سایت', icon: 'grid' },
+    { title: 'گفت‌وگوی اختصاصی', description: 'ارتباط مستقیم با اپراتور', icon: 'support' },
+    { title: 'قابل‌پیگیری', description: 'از ثبت تا نتیجهٔ نهایی', icon: 'clock' },
+    { title: 'بدون پیام‌رسان واسطه', description: 'بی‌نیاز از تماس و پیام‌رسان دیگر', icon: 'lock' },
   ]
 
   return (
@@ -4264,11 +4392,11 @@ function AboutUsPage() {
         <div className="about-intro-copy">
           <span className="about-intro-eyebrow"><Icon name="sparkle" size={15} /> آشنایی با کافی‌نت ایکس</span>
           <h2 id="about-intro-title">کارهای دیجیتال، <span>ساده‌تر و در دسترس‌تر</span></h2>
-          <p>کافی‌نت ایکس فضایی یکپارچه برای پیدا کردن خدمات، ثبت سفارش و پیگیری آن‌هاست. هدف ما این است که انجام کارهای دیجیتال و اداری، مسیری روشن و بی‌دردسر داشته باشد.</p>
+          <p>در کافی‌نت ایکس، مسیر هر خدمت از ثبت درخواست تا انجام و پیگیری نهایی، در بستر خود سایت طی می‌شود. اپراتورها از طریق گفت‌وگوی اختصاصی داخل حساب کاربری با شما در ارتباط‌اند؛ بنابراین برای هماهنگی نیازی به تماس تلفنی یا پیام‌رسان‌های بیرونی ندارید.</p>
           <div className="about-intro-points">
-            <span><Icon name="check" size={15} /> انتخاب خدمت</span>
-            <span><Icon name="check" size={15} /> پیگیری سفارش</span>
-            <span><Icon name="check" size={15} /> راهنمایی و پشتیبانی</span>
+            <span><Icon name="check" size={15} /> ارتباط با اپراتور در گفت‌وگوی اختصاصی</span>
+            <span><Icon name="check" size={15} /> انجام مراحل داخل سایت</span>
+            <span><Icon name="check" size={15} /> پیگیری از ثبت تا نتیجه</span>
           </div>
         </div>
         <div className="about-brand-art" aria-hidden="true">
@@ -4295,10 +4423,179 @@ function AboutUsPage() {
         <div>
           <span className="eyebrow">چشم‌انداز ما</span>
           <h2 id="about-mission-title">ماموریت ما</h2>
-          <p>ارائهٔ خدماتی ساده، قابل‌پیگیری و دوستانه برای آسان‌تر شدن کارهای دیجیتال شما.</p>
+          <p>فراهم‌کردن تجربه‌ای یکپارچه و شفاف؛ از ثبت درخواست تا انجام خدمت، با همراهی اپراتور در گفت‌وگوی اختصاصی داخل سایت.</p>
         </div>
       </section>
     </div>
+  )
+}
+
+const homeHeroSlides: { icon: IconName; title: string; description: string }[] = [
+  { icon: 'grid', title: 'انتخاب خدمت', description: 'خدمت مناسب خود را پیدا کنید.' },
+  { icon: 'wallet', title: 'پرداخت هزینه', description: 'پرداخت را با آرامش انجام دهید.' },
+  { icon: 'support', title: 'اتصال به اپراتور', description: 'برای انجام خدمت همراه شماست.' },
+  { icon: 'check', title: 'پیگیری تا نتیجه', description: 'وضعیت سفارش را دنبال کنید.' },
+]
+
+function HomeLandingPage({
+  catalog,
+  onNavigate,
+}: {
+  catalog: ServiceCatalogData
+  onNavigate: (section: string) => void
+}) {
+  const [activeHeroSlide, setActiveHeroSlide] = useState(0)
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const intervalId = window.setInterval(() => {
+      setActiveHeroSlide((current) => (current + 1) % homeHeroSlides.length)
+    }, 4200)
+    return () => window.clearInterval(intervalId)
+  }, [])
+
+  const benefits: { title: string; description: string; icon: IconName }[] = [
+    { title: 'همه‌چیز یک‌جا', description: 'خدمات موردنیاز را در یک مسیر ساده پیدا و ثبت کنید.', icon: 'grid' },
+    { title: 'پیگیری روشن', description: 'جزئیات و وضعیت سفارش را از پنل خود دنبال کنید.', icon: 'receipt' },
+    { title: 'گفت‌وگوی اختصاصی', description: 'در همین سایت با اپراتور در ارتباط باشید؛ نیازی به تماس یا پیام‌رسان دیگر نیست.', icon: 'support' },
+    { title: 'شروع آسان', description: 'خدمت را انتخاب کنید و قدم‌به‌قدم پیش بروید.', icon: 'check' },
+  ]
+  const steps = [
+    { title: 'خدمت را انتخاب کنید', description: 'دسته‌بندی‌ها را ببینید و گزینهٔ مناسب را پیدا کنید.', icon: 'search' as const },
+    { title: 'سفارش را ثبت کنید', description: 'اطلاعات لازم را وارد کنید تا درخواست شما ثبت شود.', icon: 'receipt' as const },
+    { title: 'وضعیت را پیگیری کنید', description: 'گفت‌وگو با اپراتور و روند سفارش را در حساب کاربری دنبال کنید.', icon: 'clock' as const },
+  ]
+  const faqs = [
+    { question: 'چطور سفارش ثبت کنم؟', answer: 'از بخش خدمات، دسته‌بندی و خدمت موردنیاز را انتخاب کنید و مراحل ثبت سفارش را پیش ببرید.' },
+    { question: 'از کجا وضعیت سفارشم را ببینم؟', answer: 'پس از ورود به حساب کاربری، بخش سفارشات وضعیت و جزئیات سفارش‌های شما را نشان می‌دهد.' },
+    { question: 'برای انجام سفارش باید تماس بگیرم یا از پیام‌رسان استفاده کنم؟', answer: 'خیر؛ از ثبت درخواست تا انجام و پیگیری خدمت، همه‌چیز داخل همین سایت انجام می‌شود. اپراتور از طریق گفت‌وگوی اختصاصی حساب کاربری با شما در ارتباط خواهد بود.' },
+  ]
+  const categoryIcons: IconName[] = ['browser', 'sparkle', 'support', 'printer']
+  const activeSlide = homeHeroSlides[activeHeroSlide]
+
+  return (
+    <main className="home-landing page-wrap">
+      <section className="home-hero" aria-labelledby="home-hero-title">
+        <div className="home-hero-copy">
+          <span className="home-eyebrow"><Icon name="sparkle" size={15} /> کافی‌نت ایکس، همراه کارهای دیجیتال شما</span>
+          <h1 id="home-hero-title">ثبت‌نام‌های خود را <span>با خیال راحت</span> به کافی‌نت ایکس بسپارید</h1>
+          <p>از ثبت درخواست تا انجام و پیگیری نهایی، همه‌چیز داخل همین سایت پیش می‌رود. اپراتور از طریق گفت‌وگوی اختصاصی همراه شماست؛ نیازی به تماس تلفنی یا پیام‌رسان‌های دیگر ندارید.</p>
+          <div className="home-hero-actions">
+            <button type="button" className="home-primary-action" onClick={() => onNavigate('خدمات')}>
+              مشاهدهٔ خدمات <Icon name="arrow" size={17} />
+            </button>
+          </div>
+          <div className="home-hero-points">
+            <span><Icon name="check" size={15} /> انتخاب خدمت</span>
+            <span><Icon name="check" size={15} /> پرداخت هزینه</span>
+            <span><Icon name="check" size={15} /> اتصال به اپراتور برای انجام خدمت</span>
+          </div>
+        </div>
+        <div className="home-hero-art" role="img" aria-label={`${activeSlide.title}: ${activeSlide.description}`}>
+          <span className="home-art-orbit home-art-orbit-one" />
+          <span className="home-art-orbit home-art-orbit-two" />
+          <div className="home-art-icon-card" key={activeHeroSlide}>
+            <span className="home-art-icon-glow" />
+            <Icon name={activeSlide.icon} size={48} />
+          </div>
+          <div className={`home-art-card home-art-card-corner-${activeHeroSlide}`}>
+            <span><Icon name={activeSlide.icon} size={17} /></span>
+            <div key={activeHeroSlide}><strong>{activeSlide.title}</strong><small>{activeSlide.description}</small></div>
+            <i><Icon name="check" size={13} /></i>
+          </div>
+          <span className="home-art-sparkle"><Icon name="sparkle" size={22} /></span>
+        </div>
+      </section>
+
+      <section className="home-section" aria-labelledby="home-benefits-title">
+        <div className="home-section-heading">
+          <span className="home-section-kicker">تجربه‌ای ساده و مطمئن</span>
+          <h2 id="home-benefits-title">چرا کافی‌نت ایکس؟</h2>
+          <p>از انتخاب خدمت تا پیگیری سفارش، مسیر را برای شما روشن و راحت کرده‌ایم.</p>
+        </div>
+        <div className="home-benefit-grid">
+          {benefits.map((benefit, index) => (
+            <article className="home-benefit-card" key={benefit.title}>
+              <span className={`home-benefit-icon home-benefit-icon-${index}`}><Icon name={benefit.icon} size={21} /></span>
+              <h3>{benefit.title}</h3>
+              <p>{benefit.description}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="home-section home-services-section" aria-labelledby="home-services-title">
+        <div className="home-section-heading">
+          <div>
+            <span className="home-section-kicker">خدمات پرکاربرد</span>
+            <h2 id="home-services-title">خدماتی که دیگران بیشتر انجام داده‌اند</h2>
+          </div>
+        </div>
+        {catalog.categories.length > 0 ? (
+          <div className="home-service-grid">
+            {catalog.categories.slice(0, 4).map((category, index) => (
+              <button type="button" className="home-service-card" key={category.id} onClick={() => onNavigate('خدمات')}>
+                <span className={`home-service-icon home-service-icon-${index % 4}`}><Icon name={categoryIcons[index % categoryIcons.length]} size={21} /></span>
+                <strong>{category.name}</strong>
+                <span>{category.description}</span>
+                <i><Icon name="arrow" size={15} /></i>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="home-empty-services">دسته‌بندی خدمات به‌زودی در این بخش نمایش داده می‌شود.</p>
+        )}
+        <div className="home-services-more">
+          <button type="button" className="home-text-link" onClick={() => onNavigate('خدمات')}>همهٔ خدمات <Icon name="arrow" size={16} /></button>
+        </div>
+      </section>
+
+      <section className="home-how-section" id="home-how-it-works" aria-labelledby="home-how-title">
+        <div className="home-how-copy">
+          <span className="home-section-kicker">سه قدم ساده</span>
+          <h2 id="home-how-title">از درخواست تا پیگیری، کنار شما هستیم</h2>
+          <p>بدون سردرگمی، خدمت را انتخاب کنید و مسیر سفارش را در حساب کاربری‌تان دنبال کنید.</p>
+          <button type="button" className="home-text-link" onClick={() => onNavigate('خدمات')}>شروع سفارش <Icon name="arrow" size={16} /></button>
+        </div>
+        <div className="home-steps">
+          {steps.map((step, index) => (
+            <article className="home-step" key={step.title}>
+              <span className="home-step-number">{new Intl.NumberFormat('fa-IR').format(index + 1)}</span>
+              <span className="home-step-icon"><Icon name={step.icon} size={19} /></span>
+              <div><h3>{step.title}</h3><p>{step.description}</p></div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="home-about-strip" aria-label="دربارهٔ کافی‌نت ایکس">
+        <div className="home-about-mark"><img src="/kafinet-x-logo.png" alt="" /></div>
+        <div>
+          <span className="home-section-kicker">کافی‌نت ایکس</span>
+          <h2>وقت شما ارزشمند است</h2>
+          <p>کارهای ثبت‌نامی و سفارش‌های چاپ را از ابتدا تا نتیجه، در خود سایت و با همراهی اپراتور در گفت‌وگوی اختصاصی، ساده و شفاف پیش ببرید.</p>
+        </div>
+        <button type="button" className="home-text-link" onClick={() => onNavigate('درباره ما')}>بیشتر دربارهٔ ما <Icon name="arrow" size={16} /></button>
+      </section>
+
+      <section className="home-faq-section" aria-labelledby="home-faq-title">
+        <div className="home-section-heading">
+          <span className="home-section-kicker">پاسخ پرسش‌های شما</span>
+          <h2 id="home-faq-title">سؤالات متداول</h2>
+          <p>اگر پاسخ پرسشتان را پیدا نکردید، تیم پشتیبانی همراه شماست.</p>
+        </div>
+        <div className="home-faq-list">
+          {faqs.map((faq, index) => (
+            <details className="home-faq-item" key={faq.question} open={index === 0}>
+              <summary>{faq.question}<span aria-hidden="true"><Icon name="plus" size={17} /></span></summary>
+              <p>{faq.answer}</p>
+            </details>
+          ))}
+        </div>
+        <button type="button" className="home-faq-contact" onClick={() => onNavigate('تماس با ما')}>
+          هنوز سؤالی دارید؟ با ما در تماس باشید <Icon name="arrow" size={16} />
+        </button>
+      </section>
+    </main>
   )
 }
 
@@ -5229,7 +5526,7 @@ function PanelPage({
   deleteEvent: (eventId: string) => void
   demoOrders: DemoOrder[]
   demoPrintOrders: DemoPrintOrder[]
-  onGetDemoPrintOrderFile: (orderId: string) => Promise<Blob | null>
+  onGetDemoPrintOrderFile: (orderId: string) => Promise<Blob[] | null>
   onUpdateDemoPrintOrderStatus: (orderId: string, status: DemoPrintOrderStatus) => string | null
   activeDemoOrderId: string | null
   onOpenDemoOrder: (orderId: string | null) => void
@@ -5253,9 +5550,13 @@ function PanelPage({
   const [openDemoPrintOrderMenuId, setOpenDemoPrintOrderMenuId] = useState<string | null>(null)
   const demoPrintOrderMenuButtonRef = useRef<HTMLButtonElement | null>(null)
   const [demoPrintOrderMenuPosition, setDemoPrintOrderMenuPosition] = useState<{ top: number; left: number; maxHeight: number } | null>(null)
+  const [openAdminServiceOrderMenuId, setOpenAdminServiceOrderMenuId] = useState<string | null>(null)
+  const adminServiceOrderMenuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const [adminServiceOrderMenuPosition, setAdminServiceOrderMenuPosition] = useState<{ top: number; left: number; maxHeight: number } | null>(null)
+  const [selectedAdminServiceOrder, setSelectedAdminServiceOrder] = useState<DemoOrder | null>(null)
   const [selectedDemoPrintOrder, setSelectedDemoPrintOrder] = useState<DemoPrintOrder | null>(null)
   const [selectedDemoPrintTrackingOrder, setSelectedDemoPrintTrackingOrder] = useState<DemoPrintOrder | null>(null)
-  const [demoPrintOrderDownloadUrl, setDemoPrintOrderDownloadUrl] = useState<string | null>(null)
+  const [demoPrintOrderDownloadUrl, setDemoPrintOrderDownloadUrl] = useState<{ name: string; url: string }[] | null>(null)
   const [isLoadingDemoPrintOrderFile, setIsLoadingDemoPrintOrderFile] = useState(false)
   const [demoPrintOrderDownloadError, setDemoPrintOrderDownloadError] = useState('')
   const [selectedDemoPrintOrderStatusOrder, setSelectedDemoPrintOrderStatusOrder] = useState<DemoPrintOrder | null>(null)
@@ -5300,6 +5601,64 @@ function PanelPage({
       window.removeEventListener('keydown', closeOnEscape)
     }
   }, [openDemoPrintOrderMenuId])
+
+  useEffect(() => {
+    if (!openAdminServiceOrderMenuId) return
+
+    const closeMenuOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest('.admin-service-order-actions, .admin-service-order-menu')) return
+      setOpenAdminServiceOrderMenuId(null)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenAdminServiceOrderMenuId(null)
+    }
+    document.addEventListener('pointerdown', closeMenuOnOutsideClick)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeMenuOnOutsideClick)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [openAdminServiceOrderMenuId])
+
+  useLayoutEffect(() => {
+    if (!openAdminServiceOrderMenuId) return
+
+    const updateMenuPosition = () => {
+      const button = adminServiceOrderMenuButtonRef.current
+      if (!button) return
+      const actions = button.parentElement
+      if (!actions) throw new Error('Could not find the admin service order actions container.')
+      const buttonRect = button.getBoundingClientRect()
+      const actionsRect = actions.getBoundingClientRect()
+      const menuHeight = 48
+      const top = window.innerHeight - buttonRect.bottom < menuHeight + 8
+        ? Math.max(8, buttonRect.top - menuHeight - 6)
+        : buttonRect.bottom + 6
+      setAdminServiceOrderMenuPosition({
+        top,
+        left: Math.max(8, Math.min(actionsRect.left, window.innerWidth - 162)),
+        maxHeight: Math.max(80, window.innerHeight - top - 8),
+      })
+    }
+
+    updateMenuPosition()
+    window.addEventListener('resize', updateMenuPosition)
+    window.addEventListener('scroll', updateMenuPosition, true)
+    return () => {
+      window.removeEventListener('resize', updateMenuPosition)
+      window.removeEventListener('scroll', updateMenuPosition, true)
+    }
+  }, [openAdminServiceOrderMenuId])
+
+  useEffect(() => {
+    if (!selectedAdminServiceOrder) return
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedAdminServiceOrder(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedAdminServiceOrder])
 
   useLayoutEffect(() => {
     if (!openDemoPrintOrderMenuId) return
@@ -5362,21 +5721,29 @@ function PanelPage({
     if (role !== 'admin' || !selectedDemoPrintOrder) return
 
     let active = true
-    let downloadUrl: string | null = null
+    let downloadUrls: string[] = []
     onGetDemoPrintOrderFile(selectedDemoPrintOrder.id)
-      .then((file) => {
+      .then((files) => {
         if (!active) return
-        if (!file) {
-          setDemoPrintOrderDownloadError('فایل این سفارش در مرورگر موجود نیست. سفارش‌های قدیمی‌تر از ذخیره‌سازی فایل، فایل دانلودی ندارند.')
+        if (!files || files.length === 0) {
+          setDemoPrintOrderDownloadError('فایل‌های این سفارش در مرورگر موجود نیستند. سفارش‌های قدیمی‌تر از ذخیره‌سازی فایل، فایل دانلودی ندارند.')
+          return
+        }
+        if (files.length !== selectedDemoPrintOrder.files.length) {
+          setDemoPrintOrderDownloadError('تعداد فایل‌های ذخیره‌شده با اطلاعات سفارش مطابقت ندارد.')
           return
         }
 
-        downloadUrl = URL.createObjectURL(file)
-        setDemoPrintOrderDownloadUrl(downloadUrl)
+        const downloadItems = files.map((file, index) => {
+          const url = URL.createObjectURL(file)
+          downloadUrls.push(url)
+          return { name: selectedDemoPrintOrder.files[index].name, url }
+        })
+        setDemoPrintOrderDownloadUrl(downloadItems)
       })
       .catch((error: unknown) => {
-        console.error('Could not load the demo print order file for download.', error)
-        if (active) setDemoPrintOrderDownloadError('آماده‌سازی فایل برای دانلود انجام نشد. دوباره تلاش کن.')
+        console.error('Could not load the demo print order files for download.', error)
+        if (active) setDemoPrintOrderDownloadError('آماده‌سازی فایل‌های سفارش برای دانلود انجام نشد. دوباره تلاش کن.')
       })
       .finally(() => {
         if (active) setIsLoadingDemoPrintOrderFile(false)
@@ -5384,7 +5751,7 @@ function PanelPage({
 
     return () => {
       active = false
-      if (downloadUrl) URL.revokeObjectURL(downloadUrl)
+      downloadUrls.forEach((url) => URL.revokeObjectURL(url))
     }
   }, [role, selectedDemoPrintOrder, onGetDemoPrintOrderFile])
 
@@ -5404,6 +5771,10 @@ function PanelPage({
     'اپراتورها': 'مدیریت تیم پشتیبانی و اپراتورهای آنلاین.',
     'گفتگوها': 'پیام‌های تازه را بررسی و به گفتگوها پاسخ دهید.',
     'چت همکاران': 'گفتگوی گروهی همکاران و پیام خصوصی اپراتورها با مدیر سایت.',
+    'فیش حقوقی': 'فیش‌های حقوقی و دریافتی‌های خود را مشاهده کنید.',
+    'درخواست مرخصی': 'درخواست مرخصی ثبت کنید و وضعیت آن را پیگیری کنید.',
+    'قرارداد': 'اطلاعات و وضعیت قرارداد خود را مشاهده کنید.',
+    'گزارشات': 'گزارش عملکرد و آمار سایت را بررسی کنید.',
     'پشتیبانی آنلاین': 'از اینجا می‌توانید با تیم پشتیبانی گفت‌وگو کنید.',
     'دستیار هوش مصنوعی': 'راهنمای هوشمند کافی‌نت ایکس.',
     'تنظیمات': 'تنظیمات حساب و ترجیحات پنل را تغییر دهید.',
@@ -5430,7 +5801,7 @@ function PanelPage({
       .map((order, index) => [order.id, index + 1] as const),
   )
   const matchingDemoPrintOrders = visibleDemoPrintOrders.filter((order) => (
-    `${order.id} ${order.userName} ${new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(order.createdAt))} ${order.status}`
+    `${order.id} ${order.userName} ${formatPersianDateTime(order.createdAt)} ${order.status}`
       .toLocaleLowerCase()
       .includes(searchQuery)
   ))
@@ -5513,7 +5884,7 @@ function PanelPage({
 
   return (
     <>
-      {page !== 'کیف پول' && <div className="welcome-row section-welcome"><div><div className="eyebrow"><span className="eyebrow-dot" /> پنل {roleLabels[role]}</div><h1>{page}</h1><p>{pageDescriptions[page] ?? 'خلاصهٔ فعالیت‌ها و اطلاعات حساب شما.'}</p></div>{page !== 'دانلودها' && page !== 'تنظیمات' && page !== 'تنظیمات ظاهری' && page !== 'گفتگوها' && page !== 'چت همکاران' && page !== 'سفارشات' && page !== 'سفارشات چاپ' && <button className="primary-button" type="button" onClick={isAdminPeoplePage ? () => { setAdminPeopleActionError(''); setAddAdminPersonDialogOpen(true) } : undefined}><Icon name="plus" size={17} />افزودن مورد جدید</button>}</div>}
+      {page !== 'کیف پول' && <div className="welcome-row section-welcome"><div><div className="eyebrow"><span className="eyebrow-dot" /> پنل {roleLabels[role]}</div><h1>{page}</h1><p>{pageDescriptions[page] ?? 'خلاصهٔ فعالیت‌ها و اطلاعات حساب شما.'}</p></div>{page !== 'دانلودها' && page !== 'تنظیمات' && page !== 'تنظیمات ظاهری' && page !== 'گفتگوها' && page !== 'چت همکاران' && page !== 'گزارشات' && page !== 'فیش حقوقی' && page !== 'درخواست مرخصی' && page !== 'قرارداد' && page !== 'سفارشات' && page !== 'سفارشات چاپ' && <button className="primary-button" type="button" onClick={isAdminPeoplePage ? () => { setAdminPeopleActionError(''); setAddAdminPersonDialogOpen(true) } : undefined}><Icon name="plus" size={17} />افزودن مورد جدید</button>}</div>}
       {page === 'تنظیمات' && role === 'admin' ? (
         <AdminSettingsPage
           section={adminSettingsSection}
@@ -5580,6 +5951,24 @@ function PanelPage({
           description="مدیر سایت دسترسی چت همکاران را غیرفعال کرده است."
           notice="برای فعال‌سازی دوباره، مدیر سایت باید این قابلیت را از تنظیمات مدیریت روشن کند."
         />
+      ) : page === 'فیش حقوقی' && role === 'operator' ? (
+        <OperatorPayslipPage />
+      ) : page === 'درخواست مرخصی' && role === 'operator' ? (
+        <OperatorLeaveRequestsPage />
+      ) : page === 'قرارداد' && role === 'operator' ? (
+        <AdminSettingsNoticePage
+          icon="receipt"
+          title="قرارداد"
+          description="اطلاعات و وضعیت قرارداد خود را مشاهده کنید."
+          notice="اطلاعات قرارداد شما در این بخش نمایش داده می‌شود."
+        />
+      ) : page === 'گزارشات' && role === 'admin' ? (
+        <AdminSettingsNoticePage
+          icon="chart"
+          title="گزارشات"
+          description="گزارش عملکرد و آمار سایت."
+          notice="گزارش‌های واقعی پس از اتصال ابزار ثبت آمار و گزارش‌گیری در این بخش نمایش داده می‌شوند."
+        />
       ) : page === 'پشتیبانی آنلاین' ? (
         <SandboxedSupportChat source={supportPageCode} />
       ) : page === 'دستیار هوش مصنوعی' ? (
@@ -5624,7 +6013,7 @@ function PanelPage({
                     <tr key={order.id}>
                       <td>{role === 'user' ? new Intl.NumberFormat('fa-IR').format(orderNumber) : order.userName}</td>
                       <td className="order-id">{order.id}</td>
-                      <td>{new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(order.createdAt))}</td>
+                      <td>{formatPersianDateTime(order.createdAt)}</td>
                       <td><span className={`status-pill ${order.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{order.status}</span></td>
                       <td>
                         <div className="dashboard-order-actions demo-print-order-actions">
@@ -5693,37 +6082,101 @@ function PanelPage({
           )}
         </section>
       ) : role === 'admin' && page === 'سفارشات' ? (
-        <section className="panel orders-panel panel-list">
-          <div className="panel-heading">
-            <div>
-              <h2>سفارشات خدمات کاربران</h2>
-              <p>{new Intl.NumberFormat('fa-IR').format(matchingAdminServiceOrders.length)} سفارش برای نمایش</p>
+        <>
+          <section className="panel orders-panel panel-list">
+            <div className="panel-heading">
+              <div>
+                <h2>سفارشات خدمات کاربران</h2>
+                <p>{new Intl.NumberFormat('fa-IR').format(matchingAdminServiceOrders.length)} سفارش برای نمایش</p>
+              </div>
             </div>
-          </div>
-          {matchingAdminServiceOrders.length === 0 ? (
-            <div className="downloads-empty">
-              <span className="downloads-empty-icon"><Icon name="receipt" size={24} /></span>
-              <h3>{demoOrders.length === 0 ? 'هنوز سفارش خدماتی ثبت نشده' : 'سفارشی با این جست‌وجو پیدا نشد'}</h3>
-              <p>{demoOrders.length === 0 ? 'سفارش‌های خدماتی ثبت‌شده توسط کاربران در این بخش نمایش داده می‌شوند.' : 'عبارت جست‌وجو را تغییر بده و دوباره تلاش کن.'}</p>
-            </div>
-          ) : (
-            <div className="table-scroll">
-              <table>
-                <thead><tr><th>کاربر</th><th>خدمات سفارش</th><th>کد سفارش</th><th>تاریخ ثبت</th><th>مبلغ کل</th><th>وضعیت</th></tr></thead>
-                <tbody>{matchingAdminServiceOrders.map((order) => (
-                  <tr key={order.id}>
-                    <td>{order.userName}</td>
-                    <td>{order.items.map((item) => `${item.name} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</td>
-                    <td className="order-id">{order.id}</td>
-                    <td>{new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(order.createdAt))}</td>
-                    <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(order.totalPrice)} ریال</td>
-                    <td><span className={`status-pill ${order.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{order.status}</span></td>
-                  </tr>
-                ))}</tbody>
-              </table>
+            {matchingAdminServiceOrders.length === 0 ? (
+              <div className="downloads-empty">
+                <span className="downloads-empty-icon"><Icon name="receipt" size={24} /></span>
+                <h3>{demoOrders.length === 0 ? 'هنوز سفارش خدماتی ثبت نشده' : 'سفارشی با این جست‌وجو پیدا نشد'}</h3>
+                <p>{demoOrders.length === 0 ? 'سفارش‌های خدماتی ثبت‌شده توسط کاربران در این بخش نمایش داده می‌شوند.' : 'عبارت جست‌وجو را تغییر بده و دوباره تلاش کن.'}</p>
+              </div>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead><tr><th>کاربر</th><th>خدمات سفارش</th><th>کد سفارش</th><th>تاریخ ثبت</th><th>مبلغ کل</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                  <tbody>{matchingAdminServiceOrders.map((order) => (
+                    <tr key={order.id}>
+                      <td>{order.userName}</td>
+                      <td>{order.items.map((item) => `${item.name} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</td>
+                      <td className="order-id">{order.id}</td>
+                      <td>{formatPersianDateTime(order.createdAt)}</td>
+                      <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(order.totalPrice)} ریال</td>
+                      <td><span className={`status-pill ${order.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{order.status}</span></td>
+                      <td>
+                        <div className="dashboard-order-actions admin-service-order-actions">
+                          <button
+                            ref={adminServiceOrderMenuButtonRef}
+                            type="button"
+                            className="row-more"
+                            aria-label={`عملیات سفارش ${order.id}`}
+                            aria-haspopup="menu"
+                            aria-expanded={openAdminServiceOrderMenuId === order.id}
+                            onClick={(event) => {
+                              if (openAdminServiceOrderMenuId === order.id) {
+                                adminServiceOrderMenuButtonRef.current = null
+                                setOpenAdminServiceOrderMenuId(null)
+                                return
+                              }
+                              adminServiceOrderMenuButtonRef.current = event.currentTarget
+                              setOpenAdminServiceOrderMenuId(order.id)
+                            }}
+                          ><Icon name="more" size={18} /></button>
+                          {openAdminServiceOrderMenuId === order.id && adminServiceOrderMenuPosition && createPortal(
+                            <div
+                              className="dashboard-order-menu demo-print-order-menu admin-service-order-menu"
+                              role="menu"
+                              style={{
+                                top: adminServiceOrderMenuPosition.top,
+                                left: adminServiceOrderMenuPosition.left,
+                                maxHeight: adminServiceOrderMenuPosition.maxHeight,
+                              }}
+                            >
+                              <button type="button" role="menuitem" onClick={() => {
+                                setOpenAdminServiceOrderMenuId(null)
+                                setSelectedAdminServiceOrder(order)
+                              }}><Icon name="receipt" size={15} /> جزئیات</button>
+                            </div>,
+                            getDemoPrintOrderMenuPortalTarget(),
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          {selectedAdminServiceOrder && (
+            <div className="public-service-details-backdrop" onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setSelectedAdminServiceOrder(null)
+            }}>
+              <section className="public-service-details-dialog dashboard-order-details-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-service-order-details-title">
+                <div className="public-service-details-heading">
+                  <div>
+                    <span className="service-category-label">سفارش {selectedAdminServiceOrder.id}</span>
+                    <h2 id="admin-service-order-details-title">جزئیات سفارش</h2>
+                  </div>
+                  <button type="button" className="close-category-dialog" aria-label="بستن جزئیات سفارش" onClick={() => setSelectedAdminServiceOrder(null)}>×</button>
+                </div>
+                <dl className="dashboard-order-details-list">
+                  <div><dt>کد سفارش</dt><dd>{selectedAdminServiceOrder.id}</dd></div>
+                  <div><dt>نام کاربر</dt><dd>{selectedAdminServiceOrder.userName}</dd></div>
+                  <div><dt>اپراتور مسئول</dt><dd>{selectedAdminServiceOrder.operatorName || 'تعیین نشده'}</dd></div>
+                  <div><dt>خدمات</dt><dd>{selectedAdminServiceOrder.items.map((item) => `${item.name} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</dd></div>
+                  <div><dt>تاریخ و ساعت ثبت</dt><dd>{formatPersianDateTime(selectedAdminServiceOrder.createdAt)}</dd></div>
+                  <div><dt>مبلغ کل</dt><dd>{new Intl.NumberFormat('fa-IR').format(selectedAdminServiceOrder.totalPrice)} ریال</dd></div>
+                  <div><dt>وضعیت</dt><dd><span className={`status-pill ${selectedAdminServiceOrder.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{selectedAdminServiceOrder.status}</span></dd></div>
+                </dl>
+              </section>
             </div>
           )}
-        </section>
+        </>
       ) : isAdminPeoplePage ? (
         <section className="panel orders-panel panel-list admin-people-panel">
           <div className="panel-heading">
@@ -5821,7 +6274,7 @@ function PanelPage({
               <tbody>{matching.map((item) => (
                 <tr key={item.id}>
                   <td><div className="service-cell"><span className={`service-icon ${item.tone}`}>{item.initials}</span><strong>{item.service}<small>کافی‌نت ایکس</small></strong></div></td>
-                  <td className="order-id">{item.id}</td><td>{item.date}</td><td className="amount-cell">{item.amount}</td>
+                  <td className="order-id">{item.id}</td><td>{formatPersianDateTime(item.createdAt)}</td><td className="amount-cell">{item.amount}</td>
                   <td><span className={`status-pill ${item.tone === 'purple' ? 'in-progress' : 'complete'}`}><i />{item.status}</span></td>
                   <td><button className="row-more" aria-label="گزینه‌ها"><Icon name="more" size={18} /></button></td>
                 </tr>
@@ -5853,9 +6306,12 @@ function PanelPage({
             <dl className="dashboard-order-details-list">
               <div><dt>نام کاربر</dt><dd>{selectedDemoPrintOrder.userName}</dd></div>
               <div><dt>کد سفارش</dt><dd>{selectedDemoPrintOrder.id}</dd></div>
-              <div><dt>تاریخ و ساعت ثبت</dt><dd>{new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(selectedDemoPrintOrder.createdAt))}</dd></div>
+              <div><dt>تاریخ و ساعت ثبت</dt><dd>{formatPersianDateTime(selectedDemoPrintOrder.createdAt)}</dd></div>
               <div><dt>وضعیت</dt><dd><span className={`status-pill ${selectedDemoPrintOrder.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{selectedDemoPrintOrder.status}</span></dd></div>
-              <div><dt>نام فایل</dt><dd>{selectedDemoPrintOrder.fileName}</dd></div>
+              <div className="demo-print-order-files-row">
+                <dt>فایل‌های سفارش</dt>
+                <dd><ul>{selectedDemoPrintOrder.files.map((file, index) => <li key={`${file.name}-${index}`}>{file.name}</li>)}</ul></dd>
+              </div>
               <div><dt>نوع چاپ</dt><dd>{selectedDemoPrintOrder.printType === 'color' ? 'رنگی' : 'سیاه‌وسفید'}</dd></div>
               <div><dt>اندازه کاغذ</dt><dd>{selectedDemoPrintOrder.paperSize}</dd></div>
               <div><dt>قابلیت چاپ</dt><dd>{selectedDemoPrintOrder.printSides === 'single' ? 'یک‌رو' : 'دورو'}</dd></div>
@@ -5866,20 +6322,19 @@ function PanelPage({
               {selectedDemoPrintOrder.notes && <div><dt>توضیحات</dt><dd>{selectedDemoPrintOrder.notes}</dd></div>}
             </dl>
             {role === 'admin' && (
-              <div className="public-service-details-footer">
+              <div className="public-service-details-footer demo-print-order-downloads">
                 {demoPrintOrderDownloadError && <p className="user-form-error" role="alert">{demoPrintOrderDownloadError}</p>}
-                <a
-                  className="primary-button"
-                  href={role === 'admin' ? demoPrintOrderDownloadUrl ?? undefined : undefined}
-                  download={selectedDemoPrintOrder.fileName}
-                  aria-disabled={!demoPrintOrderDownloadUrl || role !== 'admin'}
-                  onClick={(event) => {
-                    if (!demoPrintOrderDownloadUrl || role !== 'admin') event.preventDefault()
-                  }}
-                >
-                  <Icon name="download" size={16} />
-                  {role === 'admin' && isLoadingDemoPrintOrderFile ? 'در حال آماده‌سازی فایل...' : 'دانلود فایل سفارش'}
-                </a>
+                {demoPrintOrderDownloadUrl?.length ? demoPrintOrderDownloadUrl.map((file, index) => (
+                  <a className="primary-button" key={`${file.name}-${index}`} href={file.url} download={file.name}>
+                    <Icon name="download" size={16} />
+                    {demoPrintOrderDownloadUrl.length > 1 ? `دانلود فایل ${new Intl.NumberFormat('fa-IR').format(index + 1)}` : 'دانلود فایل سفارش'}
+                  </a>
+                )) : (
+                  <button className="primary-button" type="button" disabled>
+                    <Icon name="download" size={16} />
+                    {isLoadingDemoPrintOrderFile ? 'در حال آماده‌سازی فایل‌ها...' : 'فایل قابل دانلود نیست'}
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -5938,7 +6393,7 @@ function PanelPage({
               <button type="button" className="close-category-dialog" aria-label="بستن پیگیری سفارش" onClick={() => setSelectedDemoPrintTrackingOrder(null)}>×</button>
             </div>
             <dl className="dashboard-order-details-list demo-print-tracking-summary">
-              <div><dt>تاریخ ثبت</dt><dd>{new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(selectedDemoPrintTrackingOrder.createdAt))}</dd></div>
+              <div><dt>تاریخ ثبت</dt><dd>{formatPersianDateTime(selectedDemoPrintTrackingOrder.createdAt)}</dd></div>
               <div><dt>وضعیت فعلی</dt><dd><span className={`status-pill ${selectedDemoPrintTrackingOrder.status === 'تکمیل شده' ? 'complete' : 'in-progress'}`}><i />{selectedDemoPrintTrackingOrder.status}</span></dd></div>
             </dl>
             {selectedDemoPrintTrackingStep === undefined ? (
@@ -6371,7 +6826,12 @@ function EventManager({
                   value={startDate ? formatPersianDateInput(startDate) : ''}
                   placeholder="انتخاب تاریخ شمسی"
                   onClick={openCalendar}
-                  onFocus={openCalendar}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      openCalendar()
+                    }
+                  }}
                   readOnly
                 />
               )}
@@ -6397,7 +6857,12 @@ function EventManager({
                   value={endDate ? formatPersianDateInput(endDate) : ''}
                   placeholder="انتخاب تاریخ شمسی"
                   onClick={openCalendar}
-                  onFocus={openCalendar}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      openCalendar()
+                    }
+                  }}
                   readOnly
                 />
               )}
@@ -7069,6 +7534,417 @@ function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
         </div>
       )}
     </section>
+  )
+}
+
+function OperatorPayslipPage() {
+  const [year, setYear] = useState(currentPersianYear)
+  const [month, setMonth] = useState(currentPersianMonth)
+  const [previewPeriod, setPreviewPeriod] = useState<{ year: number; month: number } | null>(null)
+  const [feedback, setFeedback] = useState('')
+
+  const showPayslipPreview = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const normalizedYear = normalizeDigits(year).trim()
+    if (!/^\d{4}$/.test(normalizedYear)) {
+      setFeedback('سال را به‌صورت چهاررقمی وارد کنید.')
+      setPreviewPeriod(null)
+      return
+    }
+
+    const yearNumber = Number(normalizedYear)
+    if (yearNumber < 1300 || yearNumber > Number(currentPersianYear)) {
+      setFeedback(`سال باید بین ۱۳۰۰ و ${new Intl.NumberFormat('fa-IR').format(Number(currentPersianYear))} باشد.`)
+      setPreviewPeriod(null)
+      return
+    }
+
+    const monthNumber = Number(month)
+    if (!Number.isInteger(monthNumber) || monthNumber < 1 || monthNumber > persianMonthNames.length) {
+      setFeedback('ماه انتخاب‌شده معتبر نیست.')
+      setPreviewPeriod(null)
+      return
+    }
+
+    setPreviewPeriod({ year: yearNumber, month: monthNumber })
+    setFeedback('')
+  }
+
+  const periodLabel = previewPeriod
+    ? `${persianMonthNames[previewPeriod.month - 1]} ${new Intl.NumberFormat('fa-IR').format(previewPeriod.year)}`
+    : ''
+
+  const downloadPayslipPdf = () => {
+    if (!previewPeriod) {
+      setFeedback('ابتدا ماه و سال را انتخاب و پیش‌نمایش فیش را مشاهده کنید.')
+      return
+    }
+
+    const printWindow = window.open('', '_blank')
+    if (!printWindow) {
+      setFeedback('پنجرهٔ دریافت PDF باز نشد؛ اجازهٔ بازشدن پنجره‌های جدید را فعال کنید.')
+      return
+    }
+
+    const htmlEscapeMap: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }
+    const escapedPeriodLabel = periodLabel.replace(/[&<>"']/g, (character) => htmlEscapeMap[character] ?? character)
+    printWindow.document.open()
+    printWindow.document.write(`<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>پیش‌نمایش فیش حقوقی</title>
+  <style>
+    @page { size: A4; margin: 18mm; }
+    body { margin: 0; color: #34364b; font-family: Tahoma, Arial, sans-serif; direction: rtl; }
+    main { padding: 28px; border: 1px solid #d1d3df; border-radius: 12px; }
+    h1 { margin: 0 0 24px; font-size: 22px; }
+    p { margin: 0; font-size: 15px; line-height: 2; }
+    .period { margin-bottom: 18px; font-weight: 700; }
+    .note { padding-top: 16px; border-top: 1px solid #d1d3df; color: #707589; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>پیش‌نمایش فیش حقوقی</h1>
+    <p class="period">دورهٔ فیش: ${escapedPeriodLabel}</p>
+    <p class="note">ساختار و جزئیات فیش حقوقی در مرحلهٔ بعد طراحی می‌شود.</p>
+  </main>
+</body>
+</html>`)
+    printWindow.document.close()
+    printWindow.addEventListener('afterprint', () => printWindow.close(), { once: true })
+    printWindow.focus()
+    printWindow.print()
+    setFeedback('برای دریافت PDF، در پنجرهٔ چاپ گزینهٔ «ذخیره به‌صورت PDF» را انتخاب کنید.')
+  }
+
+  const downloadPayslipImage = () => {
+    if (!previewPeriod) {
+      setFeedback('ابتدا ماه و سال را انتخاب و پیش‌نمایش فیش را مشاهده کنید.')
+      return
+    }
+
+    const canvas = document.createElement('canvas')
+    canvas.width = 1200
+    canvas.height = 700
+    const context = canvas.getContext('2d')
+    if (!context) {
+      setFeedback('ساخت تصویر پیش‌نمایش در این مرورگر ممکن نیست.')
+      return
+    }
+
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.strokeStyle = '#d1d3df'
+    context.lineWidth = 2
+    context.strokeRect(36, 36, canvas.width - 72, canvas.height - 72)
+    context.direction = 'rtl'
+    context.textAlign = 'right'
+    context.fillStyle = '#34364b'
+    context.font = 'bold 38px Tahoma, Arial, sans-serif'
+    context.fillText('پیش‌نمایش فیش حقوقی', canvas.width - 84, 125)
+    context.font = 'bold 28px Tahoma, Arial, sans-serif'
+    context.fillText(`دورهٔ فیش: ${periodLabel}`, canvas.width - 84, 205)
+    context.strokeStyle = '#e2e3eb'
+    context.beginPath()
+    context.moveTo(84, 250)
+    context.lineTo(canvas.width - 84, 250)
+    context.stroke()
+    context.fillStyle = '#707589'
+    context.font = '24px Tahoma, Arial, sans-serif'
+    context.fillText('ساختار و جزئیات فیش حقوقی در مرحلهٔ بعد طراحی می‌شود.', canvas.width - 84, 315)
+
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        setFeedback('ساخت تصویر پیش‌نمایش ناموفق بود.')
+        return
+      }
+
+      const imageUrl = URL.createObjectURL(blob)
+      const downloadLink = document.createElement('a')
+      downloadLink.href = imageUrl
+      downloadLink.download = `payslip-${previewPeriod.year}-${previewPeriod.month.toString().padStart(2, '0')}.png`
+      downloadLink.click()
+      window.setTimeout(() => URL.revokeObjectURL(imageUrl), 1000)
+      setFeedback('تصویر پیش‌نمایش فیش دریافت شد.')
+    }, 'image/png')
+  }
+
+  return (
+    <div className="operator-payslip-page">
+      <section className="panel appearance-panel operator-payslip-panel">
+        <div className="panel-heading">
+          <div className="catalog-manager-heading">
+            <span className="metric-icon purple"><Icon name="wallet" size={19} /></span>
+            <div><h2>فیش حقوقی</h2><p>سال و ماه فیش موردنظر را انتخاب کنید.</p></div>
+          </div>
+        </div>
+        <form className="payslip-period-form" onSubmit={showPayslipPreview}>
+          <div className="payslip-period-fields">
+            <label className="settings-field">
+              سال
+              <input
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={4}
+                value={year}
+                onChange={(event) => {
+                  setYear(event.target.value)
+                  setPreviewPeriod(null)
+                  setFeedback('')
+                }}
+              />
+            </label>
+            <label className="settings-field">
+              ماه
+              <select
+                value={month}
+                onChange={(event) => {
+                  setMonth(event.target.value)
+                  setPreviewPeriod(null)
+                  setFeedback('')
+                }}
+              >
+                {persianMonthNames.map((monthName, index) => (
+                  <option value={index + 1} key={monthName}>{monthName}</option>
+                ))}
+              </select>
+            </label>
+            <button className="primary-button catalog-submit" type="submit"><Icon name="search" size={16} /> مشاهده فیش حقوقی</button>
+          </div>
+        </form>
+      </section>
+      {previewPeriod && (
+        <>
+          <section className="panel payslip-preview" aria-live="polite">
+            <div className="payslip-preview-heading">
+              <div>
+                <span>کافی‌نت ایکس</span>
+                <h2>پیش‌نمایش فیش حقوقی</h2>
+              </div>
+              <span className="payslip-preview-period">{periodLabel}</span>
+            </div>
+            <p>این پیش‌نمایش اولیه است؛ ساختار و جزئیات فیش حقوقی در مرحلهٔ بعد طراحی می‌شود.</p>
+          </section>
+          <div className="payslip-download-actions">
+            <button className="primary-button" type="button" onClick={downloadPayslipPdf}><Icon name="download" size={16} /> دریافت به‌صورت PDF</button>
+            <button className="secondary-button" type="button" onClick={downloadPayslipImage}><Icon name="download" size={16} /> دریافت به‌صورت تصویر</button>
+          </div>
+          {feedback && <p className="payslip-feedback" role="status">{feedback}</p>}
+        </>
+      )}
+      {!previewPeriod && feedback && <p className="catalog-feedback error" role="alert">{feedback}</p>}
+    </div>
+  )
+}
+
+type OperatorLeaveRequest = {
+  id: string
+  startDate: string
+  endDate: string
+  description: string
+}
+
+function OperatorLeaveRequestsPage() {
+  const [requests, setRequests] = useState<OperatorLeaveRequest[]>([])
+  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [description, setDescription] = useState('')
+  const [formError, setFormError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+  const startDatePickerRef = useRef<DatePickerRef>(null)
+  const endDatePickerRef = useRef<DatePickerRef>(null)
+
+  const openDialog = () => {
+    setStartDate('')
+    setEndDate('')
+    setDescription('')
+    setFormError('')
+    setSuccessMessage('')
+    setIsDialogOpen(true)
+  }
+
+  const closeDialog = () => {
+    setIsDialogOpen(false)
+    setFormError('')
+  }
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!startDate || !endDate) {
+      setFormError('تاریخ شروع و پایان را انتخاب کنید.')
+      return
+    }
+    if (startDate > endDate) {
+      setFormError('تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.')
+      return
+    }
+
+    setRequests((current) => [{
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      startDate,
+      endDate,
+      description: description.trim(),
+    }, ...current])
+    setIsDialogOpen(false)
+    setSuccessMessage('درخواست مرخصی ثبت شد و در انتظار بررسی است.')
+  }
+
+  return (
+    <div className="operator-leave-page">
+      <section className="panel appearance-panel operator-leave-panel">
+        <div className="operator-leave-heading">
+          <div className="catalog-manager-heading">
+            <span className="metric-icon purple"><Icon name="calendar" size={19} /></span>
+            <div><h2>درخواست مرخصی</h2><p>درخواست مرخصی خود را ثبت و وضعیت آن را پیگیری کنید.</p></div>
+          </div>
+          <button className="primary-button" type="button" onClick={openDialog}>
+            <Icon name="plus" size={17} /> درخواست جدید
+          </button>
+        </div>
+        {successMessage && <p className="payslip-feedback" role="status">{successMessage}</p>}
+      </section>
+
+      <section className="panel appearance-panel operator-leave-list-panel">
+        <div className="panel-heading">
+          <div><h2>درخواست‌های من</h2><p>درخواست‌های ثبت‌شدهٔ شما در این بخش نمایش داده می‌شود.</p></div>
+        </div>
+        {requests.length === 0 ? (
+          <p className="admin-settings-info-message" role="status">هنوز درخواستی ثبت نکرده‌اید.</p>
+        ) : (
+          <div className="operator-leave-request-list">
+            {requests.map((request) => (
+              <article className="operator-leave-request-card" key={request.id}>
+                <div className="operator-leave-request-heading">
+                  <strong>{formatPersianDate(request.startDate)} تا {formatPersianDate(request.endDate)}</strong>
+                  <span className="operator-leave-request-status">در انتظار بررسی</span>
+                </div>
+                <p>{request.description || 'بدون توضیحات'}</p>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {isDialogOpen && (
+        <div
+          className="category-dialog-backdrop user-dialog-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeDialog()
+          }}
+        >
+          <section
+            className="create-user-dialog leave-request-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leave-request-dialog-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="create-user-dialog-heading">
+              <div>
+                <span className="feature-icon violet"><Icon name="calendar" size={21} /></span>
+                <div>
+                  <h2 id="leave-request-dialog-title">ثبت درخواست مرخصی</h2>
+                  <p>تاریخ‌ها را از تقویم شمسی انتخاب کنید.</p>
+                </div>
+              </div>
+              <button type="button" className="close-category-dialog" aria-label="بستن پنجره" onClick={closeDialog}>×</button>
+            </div>
+            <form className="create-user-form leave-request-form" onSubmit={handleSubmit}>
+              <div className="event-date-fields leave-request-date-fields">
+                <label className="settings-field">
+                  <span>تاریخ شروع (شمسی)</span>
+                  <DatePicker
+                    ref={startDatePickerRef}
+                    containerClassName="event-date-picker"
+                    calendar={persian}
+                    locale={persianFa}
+                    format="YYYY/MM/DD"
+                    calendarPosition="top-right"
+                    onOpenPickNewDate={false}
+                    value={startDate ? dateFromIso(startDate) : ''}
+                    maxDate={endDate ? dateFromIso(endDate) : undefined}
+                    onChange={(date) => {
+                      setStartDate(date ? dateToIso(date.toDate()) : '')
+                      setFormError('')
+                      startDatePickerRef.current?.closeCalendar()
+                    }}
+                    render={(_, openCalendar) => (
+                      <input
+                        type="text"
+                        className="event-date-input"
+                        aria-label="تاریخ شروع (شمسی)"
+                        value={startDate ? formatPersianDateInput(startDate) : ''}
+                        placeholder="انتخاب تاریخ شمسی"
+                        onClick={openCalendar}
+                        onFocus={openCalendar}
+                        readOnly
+                      />
+                    )}
+                  />
+                </label>
+                <label className="settings-field">
+                  <span>تاریخ پایان (شمسی)</span>
+                  <DatePicker
+                    ref={endDatePickerRef}
+                    containerClassName="event-date-picker"
+                    calendar={persian}
+                    locale={persianFa}
+                    format="YYYY/MM/DD"
+                    calendarPosition="top-right"
+                    onOpenPickNewDate={false}
+                    value={endDate ? dateFromIso(endDate) : ''}
+                    minDate={startDate ? dateFromIso(startDate) : undefined}
+                    onChange={(date) => {
+                      setEndDate(date ? dateToIso(date.toDate()) : '')
+                      setFormError('')
+                      endDatePickerRef.current?.closeCalendar()
+                    }}
+                    render={(_, openCalendar) => (
+                      <input
+                        type="text"
+                        className="event-date-input"
+                        aria-label="تاریخ پایان (شمسی)"
+                        value={endDate ? formatPersianDateInput(endDate) : ''}
+                        placeholder="انتخاب تاریخ شمسی"
+                        onClick={openCalendar}
+                        onFocus={openCalendar}
+                        readOnly
+                      />
+                    )}
+                  />
+                </label>
+              </div>
+              <label className="settings-field">
+                <span>توضیحات <small>(اختیاری)</small></span>
+                <textarea
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  maxLength={500}
+                  rows={3}
+                  placeholder="در صورت نیاز توضیحات خود را بنویسید"
+                />
+              </label>
+              {formError && <p className="user-form-error" role="alert">{formError}</p>}
+              <div className="user-form-actions">
+                <button className="primary-button" type="submit"><Icon name="check" size={16} /> ثبت درخواست</button>
+                <button className="user-form-cancel" type="button" onClick={closeDialog}>انصراف</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
   )
 }
 
