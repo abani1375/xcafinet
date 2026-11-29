@@ -28,12 +28,194 @@ const siteStyleOptions = [
 ] as const
 type SiteStyle = typeof siteStyleOptions[number]['id']
 type AdminSettingsSection = 'profile' | 'catalog' | 'events' | 'print' | 'analytics' | 'seo' | 'security' | 'payment' | 'chat' | 'support' | 'social' | 'contact' | 'appearance'
+type SeoManagedPage = {
+  id: string
+  name: string
+  path: string
+  title: string
+  description: string
+  focusKeyword: string
+  canonical: string
+  indexable: boolean
+  socialTitle: string
+  socialDescription: string
+}
+type SeoKeyword = { term: string; position: string; volume: string; intent: string; trend: 'up' | 'down' | 'stable' }
+type PaymentProvider = 'zarinpal' | 'idpay' | 'nextpay'
+type PaymentGatewaySettings = {
+  provider: PaymentProvider
+  sandbox: boolean
+  gatewayTitle: string
+  currency: 'IRR' | 'IRT'
+  minimumAmount: number
+  maximumAmount: number
+  enabled: boolean
+}
+type DemoPaymentTransaction = {
+  id: string
+  orderId: string
+  amount: number
+  status: 'موفق' | 'ناموفق' | 'در انتظار'
+  provider: PaymentProvider
+  createdAt: string
+  trackingCode: string
+}
 type AppearanceTab = 'site' | 'header'
 type AppearanceStyleGroup = 'simple' | 'neumorphic'
 type ColleagueChatSettings = { enabled: boolean; maxFileSizeMb: 1 | 2; retentionHours: 12 | 24 }
 type SocialNetwork = { id: string; url: string; icon: string }
 type ContactInfo = { address: string; phone: string; mapUrl: string }
 type PrintMode = 'blackAndWhite' | 'color'
+const paymentGatewayStorageKey = 'xcafinet-demo-payment-gateway-settings'
+const defaultPaymentGatewaySettings: PaymentGatewaySettings = {
+  provider: 'zarinpal',
+  sandbox: true,
+  gatewayTitle: 'پرداخت آنلاین کافی‌نت ایکس',
+  currency: 'IRR',
+  minimumAmount: 10000,
+  maximumAmount: 500000000,
+  enabled: false,
+}
+const initialDemoPaymentTransactions: DemoPaymentTransaction[] = [
+  { id: 'TX-1405-0318', orderId: 'XC-2048', amount: 2800000, status: 'موفق', provider: 'zarinpal', createdAt: '2026-11-29T04:20:00.000Z', trackingCode: 'DEMO-735184' },
+  { id: 'TX-1405-0317', orderId: 'XC-2041', amount: 14500000, status: 'موفق', provider: 'zarinpal', createdAt: '2026-11-28T15:40:00.000Z', trackingCode: 'DEMO-284906' },
+  { id: 'TX-1405-0316', orderId: 'XC-2039', amount: 950000, status: 'ناموفق', provider: 'idpay', createdAt: '2026-11-28T10:15:00.000Z', trackingCode: 'DEMO-610327' },
+  { id: 'TX-1405-0315', orderId: 'XC-2035', amount: 38000000, status: 'در انتظار', provider: 'zarinpal', createdAt: '2026-11-27T09:05:00.000Z', trackingCode: 'DEMO-503811' },
+]
+
+function isPaymentProvider(value: unknown): value is PaymentProvider {
+  return value === 'zarinpal' || value === 'idpay' || value === 'nextpay'
+}
+
+function isPaymentGatewaySettings(value: unknown): value is PaymentGatewaySettings {
+  if (typeof value !== 'object' || value === null) return false
+  return 'provider' in value && isPaymentProvider(value.provider)
+    && 'sandbox' in value && typeof value.sandbox === 'boolean'
+    && 'gatewayTitle' in value && typeof value.gatewayTitle === 'string'
+    && 'currency' in value && (value.currency === 'IRR' || value.currency === 'IRT')
+    && 'minimumAmount' in value && typeof value.minimumAmount === 'number' && Number.isSafeInteger(value.minimumAmount) && value.minimumAmount > 0
+    && 'maximumAmount' in value && typeof value.maximumAmount === 'number' && Number.isSafeInteger(value.maximumAmount) && value.maximumAmount >= value.minimumAmount
+    && 'enabled' in value && typeof value.enabled === 'boolean'
+}
+
+function loadPaymentGatewaySettings(): PaymentGatewaySettings {
+  try {
+    const stored = localStorage.getItem(paymentGatewayStorageKey)
+    if (stored === null) return { ...defaultPaymentGatewaySettings }
+    const parsed: unknown = JSON.parse(stored)
+    if (isPaymentGatewaySettings(parsed)) return parsed
+    console.error('Stored demo payment gateway settings have an invalid format; using the defaults.')
+  } catch (error) {
+    console.error('Could not load demo payment gateway settings.', error)
+  }
+  return { ...defaultPaymentGatewaySettings }
+}
+const seoDemoPagesStorageKey = 'xcafinet-seo-demo-pages'
+const defaultSeoManagedPages: SeoManagedPage[] = [
+  {
+    id: 'home',
+    name: 'صفحهٔ خانه',
+    path: '/',
+    title: 'کافی‌نت ایکس | خدمات آنلاین، چاپ و تکثیر در اصفهان',
+    description: 'در کافی‌نت ایکس، خدمات اینترنتی، ثبت‌نام‌های آنلاین، چاپ و تکثیر را سریع و آسان در اصفهان دریافت کنید. سفارش خود را همین حالا ثبت کنید.',
+    focusKeyword: 'کافی‌نت آنلاین اصفهان',
+    canonical: 'https://xcafinet.ir/',
+    indexable: true,
+    socialTitle: 'کافی‌نت ایکس؛ خدمات دیجیتال و اداری',
+    socialDescription: 'خدمات کافی‌نت، چاپ و تکثیر را آنلاین و آسان سفارش دهید.',
+  },
+  {
+    id: 'services',
+    name: 'خدمات',
+    path: '/services',
+    title: 'خدمات آنلاین کافی‌نت در اصفهان | کافی‌نت ایکس',
+    description: 'خدمات اینترنتی و اداری موردنیاز خود را از کافی‌نت ایکس در اصفهان دریافت کنید؛ از ثبت‌نام‌های آنلاین تا پیگیری و انجام امور دیجیتال.',
+    focusKeyword: 'خدمات کافی‌نت اصفهان',
+    canonical: 'https://xcafinet.ir/services',
+    indexable: true,
+    socialTitle: 'خدمات کافی‌نت ایکس',
+    socialDescription: 'خدمات آنلاین و اداری را با کافی‌نت ایکس ساده‌تر انجام دهید.',
+  },
+  {
+    id: 'print',
+    name: 'چاپ و تکثیر',
+    path: '/print-copy',
+    title: 'چاپ و تکثیر آنلاین در اصفهان | کافی‌نت ایکس',
+    description: 'فایل‌های خود را برای چاپ سیاه‌وسفید یا رنگی و خدمات تکثیر در اصفهان ثبت کنید. سفارش چاپ را آنلاین ارسال و پیگیری کنید.',
+    focusKeyword: 'چاپ و تکثیر اصفهان',
+    canonical: 'https://xcafinet.ir/print-copy',
+    indexable: true,
+    socialTitle: 'سفارش چاپ و تکثیر آنلاین',
+    socialDescription: 'فایل چاپی را آنلاین ثبت کنید و وضعیت سفارش را پیگیری کنید.',
+  },
+  {
+    id: 'events',
+    name: 'رویدادها',
+    path: '/events',
+    title: 'رویدادها و اطلاعیه‌های کافی‌نت ایکس',
+    description: 'از تازه‌ترین رویدادها، اطلاعیه‌ها و خدمات ویژهٔ کافی‌نت ایکس باخبر شوید و جزئیات برنامه‌های جدید را در این صفحه دنبال کنید.',
+    focusKeyword: 'رویداد کافی‌نت ایکس',
+    canonical: 'https://xcafinet.ir/events',
+    indexable: true,
+    socialTitle: 'رویدادهای کافی‌نت ایکس',
+    socialDescription: 'خبرها و برنامه‌های تازهٔ کافی‌نت ایکس را دنبال کنید.',
+  },
+  {
+    id: 'contact',
+    name: 'تماس با ما',
+    path: '/contact',
+    title: 'تماس با کافی‌نت ایکس در اصفهان',
+    description: 'برای دریافت راهنمایی دربارهٔ خدمات کافی‌نت ایکس با ما تماس بگیرید یا به نشانی دفتر در اصفهان مراجعه کنید. راه‌های ارتباطی را ببینید.',
+    focusKeyword: 'تماس کافی‌نت اصفهان',
+    canonical: 'https://xcafinet.ir/contact',
+    indexable: true,
+    socialTitle: 'ارتباط با کافی‌نت ایکس',
+    socialDescription: 'نشانی و راه‌های تماس با کافی‌نت ایکس در اصفهان.',
+  },
+]
+const defaultSeoRobotsText = 'User-agent: *\nAllow: /\n\nSitemap: https://xcafinet.ir/sitemap.xml'
+const defaultSeoKeywords: SeoKeyword[] = [
+  { term: 'کافی‌نت آنلاین اصفهان', position: '۳', volume: '۱٬۹۰۰', intent: 'محلی', trend: 'up' },
+  { term: 'چاپ و تکثیر اصفهان', position: '۶', volume: '۱٬۲۰۰', intent: 'خدماتی', trend: 'up' },
+  { term: 'خدمات کافی‌نت', position: '۸', volume: '۲٬۴۰۰', intent: 'تجاری', trend: 'stable' },
+  { term: 'ثبت‌نام اینترنتی اصفهان', position: '۱۲', volume: '۷۲۰', intent: 'تراکنشی', trend: 'down' },
+  { term: 'چاپ آنلاین فایل', position: '۱۵', volume: '۹۸۰', intent: 'تراکنشی', trend: 'up' },
+]
+
+function isSeoManagedPage(value: unknown): value is SeoManagedPage {
+  if (typeof value !== 'object' || value === null) return false
+  return 'id' in value && typeof value.id === 'string'
+    && 'name' in value && typeof value.name === 'string'
+    && 'path' in value && typeof value.path === 'string'
+    && 'title' in value && typeof value.title === 'string'
+    && 'description' in value && typeof value.description === 'string'
+    && 'focusKeyword' in value && typeof value.focusKeyword === 'string'
+    && 'canonical' in value && typeof value.canonical === 'string'
+    && 'indexable' in value && typeof value.indexable === 'boolean'
+    && 'socialTitle' in value && typeof value.socialTitle === 'string'
+    && 'socialDescription' in value && typeof value.socialDescription === 'string'
+}
+
+function loadSeoDemoPages(): SeoManagedPage[] {
+  try {
+    const stored = localStorage.getItem(seoDemoPagesStorageKey)
+    if (stored === null) return defaultSeoManagedPages.map((page) => ({ ...page }))
+
+    const parsed: unknown = JSON.parse(stored)
+    if (Array.isArray(parsed)
+      && parsed.length === defaultSeoManagedPages.length
+      && parsed.every(isSeoManagedPage)
+      && parsed.every((page, index) => page.id === defaultSeoManagedPages[index].id)) {
+      return parsed
+    }
+
+    console.error('Stored demo SEO page settings have an invalid format; using the defaults.')
+  } catch (error) {
+    console.error('Could not load saved demo SEO page settings.', error)
+  }
+
+  return defaultSeoManagedPages.map((page) => ({ ...page }))
+}
 const printPaperTypes = [
   { id: 'a3', label: 'A3', dimensions: '۲۹٫۷ × ۴۲ سانتی‌متر' },
   { id: 'a4', label: 'A4', dimensions: '۲۱ × ۲۹٫۷ سانتی‌متر' },
@@ -114,7 +296,10 @@ type PrintPaperSetting = {
   twoSidedTextPrice: number
   oneSidedImagePrice: number
   twoSidedImagePrice: number
+  oneSidedTextAndImagePrice: number
+  twoSidedTextAndImagePrice: number
 }
+type PreviousPrintPaperSetting = Omit<PrintPaperSetting, 'oneSidedTextAndImagePrice' | 'twoSidedTextAndImagePrice'>
 type LegacyPrintPaperSetting = { oneSidedPrice: number; twoSidedPrice: number; imagePrintPrice: number }
 type PrintSettings = Record<PrintMode, Record<PrintPaperId, PrintPaperSetting>>
 type CatalogCategory = { id: string; name: string; description: string; icon?: string }
@@ -1086,7 +1271,14 @@ function loadColleagueChatSettings(): ColleagueChatSettings {
 }
 
 function createEmptyPrintPaperSetting(): PrintPaperSetting {
-  return { oneSidedTextPrice: 0, twoSidedTextPrice: 0, oneSidedImagePrice: 0, twoSidedImagePrice: 0 }
+  return {
+    oneSidedTextPrice: 0,
+    twoSidedTextPrice: 0,
+    oneSidedImagePrice: 0,
+    twoSidedImagePrice: 0,
+    oneSidedTextAndImagePrice: 0,
+    twoSidedTextAndImagePrice: 0,
+  }
 }
 
 function createDefaultPrintSettings(): PrintSettings {
@@ -1112,6 +1304,8 @@ function isPrintPaperSetting(value: unknown): value is PrintPaperSetting {
     && 'twoSidedTextPrice' in value
     && 'oneSidedImagePrice' in value
     && 'twoSidedImagePrice' in value
+    && 'oneSidedTextAndImagePrice' in value
+    && 'twoSidedTextAndImagePrice' in value
     && typeof value.oneSidedTextPrice === 'number'
     && Number.isSafeInteger(value.oneSidedTextPrice)
     && value.oneSidedTextPrice >= 0
@@ -1124,6 +1318,23 @@ function isPrintPaperSetting(value: unknown): value is PrintPaperSetting {
     && typeof value.twoSidedImagePrice === 'number'
     && Number.isSafeInteger(value.twoSidedImagePrice)
     && value.twoSidedImagePrice >= 0
+    && typeof value.oneSidedTextAndImagePrice === 'number'
+    && Number.isSafeInteger(value.oneSidedTextAndImagePrice)
+    && value.oneSidedTextAndImagePrice >= 0
+    && typeof value.twoSidedTextAndImagePrice === 'number'
+    && Number.isSafeInteger(value.twoSidedTextAndImagePrice)
+    && value.twoSidedTextAndImagePrice >= 0
+}
+
+function isPreviousPrintPaperSetting(value: unknown): value is PreviousPrintPaperSetting {
+  return typeof value === 'object'
+    && value !== null
+    && 'oneSidedTextPrice' in value
+    && 'twoSidedTextPrice' in value
+    && 'oneSidedImagePrice' in value
+    && 'twoSidedImagePrice' in value
+    && [value.oneSidedTextPrice, value.twoSidedTextPrice, value.oneSidedImagePrice, value.twoSidedImagePrice]
+      .every((price) => typeof price === 'number' && Number.isSafeInteger(price) && price >= 0)
 }
 
 function isLegacyPrintPaperSetting(value: unknown): value is LegacyPrintPaperSetting {
@@ -1158,12 +1369,19 @@ function migrateLegacyPrintSettings(value: unknown): PrintSettings | null {
     const migrated = createDefaultPrintSettings().blackAndWhite
     for (const { id } of printPaperTypes) {
       const legacyPaper = Object.getOwnPropertyDescriptor(modeSettings, id)?.value
-      if (!isLegacyPrintPaperSetting(legacyPaper)) return null
-      migrated[id] = {
-        oneSidedTextPrice: legacyPaper.oneSidedPrice,
-        twoSidedTextPrice: legacyPaper.twoSidedPrice,
-        oneSidedImagePrice: legacyPaper.imagePrintPrice,
-        twoSidedImagePrice: 0,
+      if (isPreviousPrintPaperSetting(legacyPaper)) {
+        migrated[id] = { ...legacyPaper, oneSidedTextAndImagePrice: 0, twoSidedTextAndImagePrice: 0 }
+      } else if (isLegacyPrintPaperSetting(legacyPaper)) {
+        migrated[id] = {
+          oneSidedTextPrice: legacyPaper.oneSidedPrice,
+          twoSidedTextPrice: legacyPaper.twoSidedPrice,
+          oneSidedImagePrice: legacyPaper.imagePrintPrice,
+          twoSidedImagePrice: 0,
+          oneSidedTextAndImagePrice: 0,
+          twoSidedTextAndImagePrice: 0,
+        }
+      } else {
+        return null
       }
     }
     return migrated
@@ -1728,9 +1946,9 @@ function SiteFooter({ contactInfo, socialNetworks, onNavigate }: {
   socialNetworks: SocialNetwork[]
   onNavigate: (section: string) => void
 }) {
+  const [enamadImageFailed, setEnamadImageFailed] = useState(false)
   const sections = [
-    { title: 'دسترسی سریع', links: ['خانه', 'خدمات', 'رویدادها'] },
-    { title: 'خدمات و راهنما', links: ['خدمات چاپ و تکثیر', 'درباره ما', 'تماس با ما'] },
+    { title: 'دسترسی سریع', links: ['خدمات چاپ و تکثیر', 'خدمات', 'رویدادها'] },
   ]
 
   return (
@@ -1738,8 +1956,7 @@ function SiteFooter({ contactInfo, socialNetworks, onNavigate }: {
       <div className="site-footer-content">
         <section className="site-footer-brand">
           <div className="site-footer-brand-heading">
-            <img src="/kafinet-x-logo.png" alt="" />
-            <strong>کافی‌نت ایکس</strong>
+            <img className="brand-wordmark" src="/kafinet-x-wordmark.webp" alt="لوگوی کافی‌نت ایکس" />
           </div>
           <p>خدمات دیجیتال و اداری، ساده‌تر و قابل‌پیگیری.</p>
           {socialNetworks.length > 0 && (
@@ -1769,6 +1986,48 @@ function SiteFooter({ contactInfo, socialNetworks, onNavigate }: {
           <a href={`tel:${normalizeDigits(contactInfo.phone).replace(/[^\d+]/g, '')}`}><Icon name="phone" size={14} /><span dir="ltr">{contactInfo.phone}</span></a>
           {contactInfo.mapUrl.trim() && <a className="site-footer-map" href={contactInfo.mapUrl} target="_blank" rel="noopener noreferrer">مشاهدهٔ موقعیت روی نقشه</a>}
         </section>
+        <aside className="site-footer-trust-badges" aria-label="نمادهای اعتماد و پرداخت">
+          <a
+            className="site-footer-trust-badge site-footer-trust-badge-zarinpal"
+            href="https://www.zarinpal.com/trustPage/xcafinet.ir"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="مشاهدهٔ اعتبار درگاه پرداخت زرین‌پال برای xcafinet.ir"
+          >
+            <img
+              src="https://cdn.zarinpal.com/badges/trustLogo/1.png"
+              alt="درگاه پرداخت معتبر زرین‌پال"
+            />
+          </a>
+          <a
+            className="site-footer-trust-badge site-footer-trust-badge-enamad"
+            href="https://trustseal.enamad.ir/?id=700552&amp;Code=VXXUlghgf7rMnNugjZ5VGwMA3Ib31q7F"
+            target="_blank"
+            rel="noopener noreferrer"
+            referrerPolicy="origin"
+            aria-label="مشاهده و اعتبارسنجی نماد اعتماد الکترونیکی"
+          >
+            {enamadImageFailed ? (
+              <>
+                <span className="site-footer-trust-badge-icon"><Icon name="check" size={19} /></span>
+                <strong>اینماد</strong>
+                <small>تصویر نماد بارگذاری نشد</small>
+              </>
+            ) : (
+              <img
+                src="https://trustseal.enamad.ir/logo.aspx?id=700552&amp;Code=VXXUlghgf7rMnNugjZ5VGwMA3Ib31q7F"
+                alt="نماد اعتماد الکترونیکی"
+                referrerPolicy="origin"
+                ref={(image) => {
+                  image?.setAttribute('code', 'VXXUlghgf7rMnNugjZ5VGwMA3Ib31q7F')
+                }}
+                onError={() => setEnamadImageFailed(true)}
+              />
+            )}
+          </a>
+          <div className="site-footer-trust-badge" hidden />
+          <div className="site-footer-trust-badge" hidden />
+        </aside>
       </div>
       <div className="site-footer-copyright">© {siteFooterYear} - تمامی حقوق برای سایت کافی‌نت ایکس محفوظ می‌باشد.</div>
       <div className="login-showcase-wave site-footer-wave" aria-hidden="true">
@@ -1781,7 +2040,7 @@ function SiteFooter({ contactInfo, socialNetworks, onNavigate }: {
             <use className="footer-wave-two" href="#site-footer-wave-back-shape" x="48" y="3" />
           </g>
         </svg>
-        <span className="site-footer-wave-wordmark">xcafinet</span>
+        <img className="site-footer-wave-wordmark" src="/xcafinet-footer.webp" alt="" />
         <svg className="waves site-footer-wave-front" viewBox="0 24 150 28" preserveAspectRatio="none">
           <defs>
             <path id="site-footer-wave-front-shape" d="M-160 44c30 0 58-18 88-18s58 18 88 18 58-18 88-18 58 18 88 18v44h-352z" />
@@ -1801,7 +2060,12 @@ function App() {
   const [profileImages, setProfileImages] = useState<Partial<Record<Role, string>>>(loadProfileImages)
   const [loginState, setLoginState] = useState<LoginState>(loadLoginState)
   const [loginNotice, setLoginNotice] = useState('')
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
+  const [collapsedSidebars, setCollapsedSidebars] = useState<Record<Role, boolean>>({
+    user: false,
+    operator: false,
+    admin: false,
+  })
+  const sidebarCollapsed = collapsedSidebars[role]
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [siteStyle, setSiteStyle] = useState<SiteStyle>(loadSiteStyle)
   const [colleagueChatSettings, setColleagueChatSettings] = useState<ColleagueChatSettings>(loadColleagueChatSettings)
@@ -2517,8 +2781,7 @@ function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setActiveNav('خانه') }} aria-label="کافی‌نت ایکس، خانه">
-            <img className="brand-mark" src="/kafinet-x-logo.png" alt="" />
-            <span className="brand-name">کافی‌نت ایکس<span>.</span></span>
+            <img className="brand-wordmark" src="/kafinet-x-wordmark.webp" alt="" />
           </a>
           <button className="mobile-menu-button" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label="باز کردن منو"><Icon name="grid" /></button>
           <div className="topbar-actions">
@@ -2589,8 +2852,7 @@ function App() {
       </header>
       <header className="compact-header">
         <a className="brand compact-brand" href="#" onClick={(event) => { event.preventDefault(); setActiveNav('خانه') }} aria-label="کافی‌نت ایکس، خانه">
-          <img className="brand-mark" src="/kafinet-x-logo.png" alt="" />
-          <span className="brand-name">کافی‌نت ایکس<span>.</span></span>
+          <img className="brand-wordmark" src="/kafinet-x-wordmark.webp" alt="" />
         </a>
         <div className="compact-header-actions">
           <button type="button" className="compact-login-button" onClick={openLoginPage}><Icon name="user" size={16} /><span>ورود</span></button>
@@ -2663,7 +2925,7 @@ function App() {
               aria-expanded={!sidebarCollapsed}
               aria-controls="account-sidebar"
               title={sidebarCollapsed ? 'باز کردن سایدبار' : 'بستن سایدبار'}
-              onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+              onClick={() => setCollapsedSidebars((collapsed) => ({ ...collapsed, [role]: !collapsed[role] }))}
             ><Icon name="chevron" size={18} /></button>
             <div className="sidebar-label">منوی {roleLabels[role]}</div>
             <nav className="side-nav" id="account-sidebar-nav" aria-label={`منوی ${roleLabels[role]}`}>
@@ -3047,11 +3309,14 @@ function PrintCopyPage({
   const selectedRates = settings[printType === 'bw' ? 'blackAndWhite' : 'color'][paperIdBySize[paperSize]]
   const textRate = printSides === 'single' ? selectedRates.oneSidedTextPrice : selectedRates.twoSidedTextPrice
   const imageRate = printSides === 'single' ? selectedRates.oneSidedImagePrice : selectedRates.twoSidedImagePrice
+  const textAndImageRate = printSides === 'single'
+    ? selectedRates.oneSidedTextAndImagePrice
+    : selectedRates.twoSidedTextAndImagePrice
   const selectedPriceComponents = printContent === 'text'
     ? [textRate]
     : printContent === 'image'
       ? [imageRate]
-      : [textRate, imageRate]
+      : [textAndImageRate]
   const hasSelectedRates = selectedPriceComponents.every((rate) => rate > 0)
   const calculatedPricePerSheet = hasSelectedRates
     ? selectedPriceComponents.reduce((total, rate) => total + rate, 0)
@@ -3089,7 +3354,7 @@ function PrintCopyPage({
         </div>
         <div className="print-hero-copy">
           <h1 id="print-hero-title"><Icon name="printer" size={36} /> چاپ و تکثیر</h1>
-          <p>نوع چاپ و اندازهٔ کاغذ را انتخاب کن، فایل را بفرست و مشخصات سفارشت را ثبت کن.</p>
+          <p><strong>فایل داری؟ چاپش با ما! ✨</strong><br />هر چی برای چاپ نیاز داری، همین‌جا سفارش بده؛ راحت، سریع و بدون دردسر.</p>
         </div>
         <div className="print-hero-benefits" aria-label="ویژگی‌های خدمات چاپ">
           <div><span><Icon name="check" size={16} /></span><p><strong>انتخاب آسان</strong><small>تنظیمات روشن و ساده</small></p></div>
@@ -3108,13 +3373,13 @@ function PrintCopyPage({
             <div className="print-choice-grid print-type-grid" role="radiogroup" aria-labelledby="print-type-heading">
               <label className={`print-choice-card ${printType === 'bw' ? 'selected' : ''}`}>
                 <input type="radio" name="print-type" value="bw" checked={printType === 'bw'} onChange={() => setPrintType('bw')} />
-                <span className="print-choice-icon"><Icon name="receipt" size={20} /></span>
+                <span className="print-choice-icon monochrome"><img src="/print-copy-printer.png" alt="" /></span>
                 <span className="print-choice-copy"><strong>چاپ سیاه و سفید</strong><small>سریع، باکیفیت و اقتصادی</small></span>
                 {printType === 'bw' && <Icon className="print-choice-check" name="check" size={17} />}
               </label>
               <label className={`print-choice-card ${printType === 'color' ? 'selected' : ''}`}>
                 <input type="radio" name="print-type" value="color" checked={printType === 'color'} onChange={() => setPrintType('color')} />
-                <span className="print-choice-icon color"><Icon name="receipt" size={20} /></span>
+                <span className="print-choice-icon color"><img src="/print-copy-printer.png" alt="" /></span>
                 <span className="print-choice-copy"><strong>چاپ رنگی</strong><small>مناسب فایل‌های رنگی و تصویری</small></span>
                 {printType === 'color' && <Icon className="print-choice-check" name="check" size={17} />}
               </label>
@@ -4396,17 +4661,27 @@ function AboutUsPage() {
         <div className="about-intro-copy">
           <span className="about-intro-eyebrow"><Icon name="sparkle" size={15} /> آشنایی با کافی‌نت ایکس</span>
           <h2 id="about-intro-title">خدمات کافی‌نت، <span>ساده‌تر و در دسترس‌تر</span></h2>
-          <p>در کافی‌نت ایکس، مسیر هر خدمت از ثبت درخواست تا انجام و پیگیری نهایی، در بستر خود سایت طی می‌شود. اپراتورها از طریق گفت‌وگوی اختصاصی داخل حساب کاربری با شما در ارتباط‌اند؛ بنابراین برای هماهنگی نیازی به تماس تلفنی یا پیام‌رسان‌های بیرونی ندارید.</p>
+          <p>کافی‌نت ایکس با هدف ساده‌تر کردن دسترسی به خدمات اینترنتی، اداری و چاپ و تکثیر شکل گرفته است. خدمات متنوع را در یک بستر آنلاین گرد آورده‌ایم تا در زمان و هزینهٔ شما صرفه‌جویی کنیم و تجربه‌ای آسان، سریع و مطمئن فراهم شود.</p>
+          <p>از ثبت‌نام‌های اینترنتی و خدمات سامانهٔ سخا تا امور مالیاتی، خدمات خودرو و دیگر کارهای آنلاین و اداری را می‌توانید همین‌جا سفارش دهید و پیگیری کنید.</p>
+          <p>برای چاپ رنگی و سیاه‌وسفید هم سفارش را غیرحضوری ثبت کنید؛ سفارش‌های پستی به سراسر ایران ارسال می‌شوند.</p>
+          <p className="about-intro-flow-title">ثبت سفارش در چند مرحلهٔ ساده:</p>
+          <ol className="about-order-steps">
+            <li>خدمت یا خدمات موردنیازتان را انتخاب و سفارش را ثبت کنید.</li>
+            <li>سفارش را به سبد خرید اضافه کرده و هزینه را پرداخت کنید.</li>
+            <li>پس از پرداخت، وارد گفت‌وگوی اختصاصی با اپراتور کافی‌نت ایکس شوید.</li>
+            <li>اپراتور اطلاعات و مدارک لازم را در همان گفت‌وگو دریافت می‌کند و انجام و پیگیری سفارش را آغاز می‌کند.</li>
+          </ol>
+          <p className="about-intro-tagline">کافی‌نت ایکس؛ خدمات متنوع، سفارش آسان و پشتیبانی اختصاصی، همراه شما در سراسر ایران.</p>
           <div className="about-intro-points">
             <span><Icon name="check" size={15} /> ارتباط با اپراتور در گفت‌وگوی اختصاصی</span>
             <span><Icon name="check" size={15} /> انجام مراحل داخل سایت</span>
-            <span><Icon name="check" size={15} /> پیگیری از ثبت تا نتیجه</span>
+            <span><Icon name="check" size={15} /> ارسال پستی به سراسر ایران</span>
           </div>
         </div>
         <div className="about-brand-art" aria-hidden="true">
           <span className="about-brand-orb" />
-          <img src="/kafinet-x-logo.png" alt="" />
-          <div><strong>کافی‌نت ایکس</strong><small>همراه کارهای روزمرهٔ دیجیتال شما</small></div>
+          <img className="brand-wordmark" src="/kafinet-x-wordmark.webp" alt="" />
+          <div><small>همراه کارهای روزمرهٔ دیجیتال شما</small></div>
         </div>
       </section>
 
@@ -5967,12 +6242,7 @@ function PanelPage({
           notice="اطلاعات قرارداد شما در این بخش نمایش داده می‌شود."
         />
       ) : page === 'گزارشات' && role === 'admin' ? (
-        <AdminSettingsNoticePage
-          icon="chart"
-          title="گزارشات"
-          description="گزارش عملکرد و آمار سایت."
-          notice="گزارش‌های واقعی پس از اتصال ابزار ثبت آمار و گزارش‌گیری در این بخش نمایش داده می‌شوند."
-        />
+        <AdminReportsPage />
       ) : page === 'پشتیبانی آنلاین' ? (
         <SandboxedSupportChat source={supportPageCode} />
       ) : page === 'دستیار هوش مصنوعی' ? (
@@ -7181,19 +7451,9 @@ function AdminSettingsPage({
         ) : section === 'print' ? (
           <PrintSettingsPage settings={printSettings} onSave={onSavePrintSettings} />
         ) : section === 'analytics' ? (
-          <AdminSettingsNoticePage
-            icon="chart"
-            title="آمار بازدید سایت"
-            description="گزارش بازدیدها و میزان استفاده از سایت."
-            notice="هنوز ابزار ثبت آمار بازدید به سایت متصل نشده است؛ بنابراین در حال حاضر آمار واقعی برای نمایش وجود ندارد."
-          />
+          <SiteTrafficAnalyticsPage />
         ) : section === 'seo' ? (
-          <AdminSettingsNoticePage
-            icon="globe"
-            title="سئو سایت"
-            description="بررسی عنوان، توضیحات و وضعیت دیده‌شدن سایت در موتورهای جست‌وجو."
-            notice="تنظیمات سئو هنوز به سامانهٔ منتشرشدهٔ سایت متصل نیست؛ تغییرات این بخش تا زمان اتصال، روی سایت اعمال نمی‌شوند."
-          />
+          <SeoToolsPage />
         ) : section === 'security' ? (
           <AdminSettingsNoticePage
             icon="lock"
@@ -7202,12 +7462,7 @@ function AdminSettingsPage({
             notice="ابزارهای امنیتی هنوز به سرویس سمت سرور متصل نیستند؛ این بخش فعلاً فقط نمای آزمایشی تنظیمات امنیت سایت است."
           />
         ) : section === 'payment' ? (
-          <AdminSettingsNoticePage
-            icon="wallet"
-            title="درگاه پرداخت"
-            description="تنظیمات و اتصال خدمات سایت به درگاه پرداخت."
-            notice="تنظیمات اتصال درگاه در مرحلهٔ بعد اضافه می‌شود."
-          />
+          <PaymentGatewaySettingsPage />
         ) : section === 'chat' ? (
           <ColleagueChatSettingsPage settings={colleagueChatSettings} onSave={onSaveColleagueChatSettings} />
         ) : section === 'support' ? (
@@ -7235,6 +7490,8 @@ function PrintSettingsPage({ settings, onSave }: {
     twoSidedTextPrice: '',
     oneSidedImagePrice: '',
     twoSidedImagePrice: '',
+    oneSidedTextAndImagePrice: '',
+    twoSidedTextAndImagePrice: '',
   })
   const [feedback, setFeedback] = useState<{ message: string; isError: boolean } | null>(null)
 
@@ -7246,7 +7503,14 @@ function PrintSettingsPage({ settings, onSave }: {
   const handleModeChange = (nextMode: PrintMode) => {
     setMode(nextMode)
     setSelectedPaperId(null)
-    setDraft({ oneSidedTextPrice: '', twoSidedTextPrice: '', oneSidedImagePrice: '', twoSidedImagePrice: '' })
+    setDraft({
+      oneSidedTextPrice: '',
+      twoSidedTextPrice: '',
+      oneSidedImagePrice: '',
+      twoSidedImagePrice: '',
+      oneSidedTextAndImagePrice: '',
+      twoSidedTextAndImagePrice: '',
+    })
     setFeedback(null)
   }
 
@@ -7258,6 +7522,8 @@ function PrintSettingsPage({ settings, onSave }: {
       twoSidedTextPrice: paper.twoSidedTextPrice > 0 ? String(paper.twoSidedTextPrice) : '',
       oneSidedImagePrice: paper.oneSidedImagePrice > 0 ? String(paper.oneSidedImagePrice) : '',
       twoSidedImagePrice: paper.twoSidedImagePrice > 0 ? String(paper.twoSidedImagePrice) : '',
+      oneSidedTextAndImagePrice: paper.oneSidedTextAndImagePrice > 0 ? String(paper.oneSidedTextAndImagePrice) : '',
+      twoSidedTextAndImagePrice: paper.twoSidedTextAndImagePrice > 0 ? String(paper.twoSidedTextAndImagePrice) : '',
     })
     setFeedback(null)
   }
@@ -7270,11 +7536,15 @@ function PrintSettingsPage({ settings, onSave }: {
     const twoSidedTextPrice = Number(draft.twoSidedTextPrice)
     const oneSidedImagePrice = Number(draft.oneSidedImagePrice)
     const twoSidedImagePrice = Number(draft.twoSidedImagePrice)
+    const oneSidedTextAndImagePrice = Number(draft.oneSidedTextAndImagePrice)
+    const twoSidedTextAndImagePrice = Number(draft.twoSidedTextAndImagePrice)
     if (!Number.isSafeInteger(oneSidedTextPrice) || oneSidedTextPrice < 1
       || !Number.isSafeInteger(twoSidedTextPrice) || twoSidedTextPrice < 1
       || !Number.isSafeInteger(oneSidedImagePrice) || oneSidedImagePrice < 1
-      || !Number.isSafeInteger(twoSidedImagePrice) || twoSidedImagePrice < 1) {
-      setFeedback({ message: 'هر چهار قیمت باید عدد صحیح بزرگ‌تر از صفر باشد.', isError: true })
+      || !Number.isSafeInteger(twoSidedImagePrice) || twoSidedImagePrice < 1
+      || !Number.isSafeInteger(oneSidedTextAndImagePrice) || oneSidedTextAndImagePrice < 1
+      || !Number.isSafeInteger(twoSidedTextAndImagePrice) || twoSidedTextAndImagePrice < 1) {
+      setFeedback({ message: 'هر شش قیمت باید عدد صحیح بزرگ‌تر از صفر باشد.', isError: true })
       return
     }
 
@@ -7282,7 +7552,14 @@ function PrintSettingsPage({ settings, onSave }: {
       ...settings,
       [mode]: {
         ...settings[mode],
-        [selectedPaperId]: { oneSidedTextPrice, twoSidedTextPrice, oneSidedImagePrice, twoSidedImagePrice },
+        [selectedPaperId]: {
+          oneSidedTextPrice,
+          twoSidedTextPrice,
+          oneSidedImagePrice,
+          twoSidedImagePrice,
+          oneSidedTextAndImagePrice,
+          twoSidedTextAndImagePrice,
+        },
       },
     }
     if (!onSave(nextSettings)) {
@@ -7333,7 +7610,7 @@ function PrintSettingsPage({ settings, onSave }: {
                 <span className="print-paper-size-mark">{paper.label}</span>
                 <strong>{paper.label}</strong>
                 <small>{paper.dimensions}</small>
-                <span className="print-paper-price-status">{prices.oneSidedTextPrice > 0 && prices.twoSidedTextPrice > 0 && prices.oneSidedImagePrice > 0 && prices.twoSidedImagePrice > 0 ? 'قیمت ثبت شده' : 'قیمت ثبت نشده'}</span>
+                <span className="print-paper-price-status">{prices.oneSidedTextPrice > 0 && prices.twoSidedTextPrice > 0 && prices.oneSidedImagePrice > 0 && prices.twoSidedImagePrice > 0 && prices.oneSidedTextAndImagePrice > 0 && prices.twoSidedTextAndImagePrice > 0 ? 'قیمت ثبت شده' : 'قیمت ثبت نشده'}</span>
               </button>
             )
           })}
@@ -7368,6 +7645,16 @@ function PrintSettingsPage({ settings, onSave }: {
               قیمت چاپ تصویر دورو (ریال)
               <input type="number" min="1" step="1" inputMode="numeric" value={draft.twoSidedImagePrice} onChange={(event) => setDraft((current) => ({ ...current, twoSidedImagePrice: event.target.value }))} required />
               <small>فعلی: {formatPrice(selectedPaper.twoSidedImagePrice)}</small>
+            </label>
+            <label className="settings-field">
+              قیمت چاپ متن و تصویر ترکیبی یک‌رو (ریال)
+              <input type="number" min="1" step="1" inputMode="numeric" value={draft.oneSidedTextAndImagePrice} onChange={(event) => setDraft((current) => ({ ...current, oneSidedTextAndImagePrice: event.target.value }))} required />
+              <small>فعلی: {formatPrice(selectedPaper.oneSidedTextAndImagePrice)}</small>
+            </label>
+            <label className="settings-field">
+              قیمت چاپ متن و تصویر ترکیبی دورو (ریال)
+              <input type="number" min="1" step="1" inputMode="numeric" value={draft.twoSidedTextAndImagePrice} onChange={(event) => setDraft((current) => ({ ...current, twoSidedTextAndImagePrice: event.target.value }))} required />
+              <small>فعلی: {formatPrice(selectedPaper.twoSidedTextAndImagePrice)}</small>
             </label>
           </div>
           <button className="primary-button print-settings-save" type="submit">ذخیره تنظیمات برگه</button>
@@ -7949,6 +8236,1298 @@ function OperatorLeaveRequestsPage() {
         </div>
       )}
     </div>
+  )
+}
+
+function AdminReportsPage() {
+  const [period, setPeriod] = useState<'week' | 'month' | 'quarter'>('week')
+  const [scope, setScope] = useState<'all' | 'services' | 'print'>('all')
+  const [chartMetric, setChartMetric] = useState<'orders' | 'revenue'>('orders')
+  const [feedback, setFeedback] = useState('')
+  const numberFormat = new Intl.NumberFormat('fa-IR')
+  const reportPeriods = {
+    week: {
+      label: '۷ روز گذشته',
+      newUsers: 126,
+      completionRate: 91,
+      labels: ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'],
+      serviceOrders: [3, 4, 5, 4, 4, 5, 6],
+      printOrders: [2, 2, 2, 4, 3, 1, 3],
+      serviceRevenue: [32, 37, 41, 38, 43, 41, 52],
+      printRevenue: [10, 15, 12, 23, 15, 9, 16.5],
+      statuses: [
+        { name: 'تکمیل‌شده', count: 38, tone: 'mint' },
+        { name: 'در حال انجام', count: 7, tone: 'blue' },
+        { name: 'در انتظار بررسی', count: 3, tone: 'orange' },
+      ],
+    },
+    month: {
+      label: '۳۰ روز گذشته',
+      newUsers: 412,
+      completionRate: 89,
+      labels: ['۱–۴', '۵–۸', '۹–۱۲', '۱۳–۱۶', '۱۷–۲۰', '۲۱–۲۴', '۲۵–۳۰'],
+      serviceOrders: [13, 14, 15, 16, 17, 18, 21],
+      printOrders: [5, 6, 6, 7, 8, 9, 11],
+      serviceRevenue: [112, 118, 126, 124, 132, 135, 125],
+      printRevenue: [21, 24, 27, 29, 31, 35, 38],
+      statuses: [
+        { name: 'تکمیل‌شده', count: 143, tone: 'mint' },
+        { name: 'در حال انجام', count: 18, tone: 'blue' },
+        { name: 'در انتظار بررسی', count: 5, tone: 'orange' },
+      ],
+    },
+    quarter: {
+      label: '۹۰ روز گذشته',
+      newUsers: 1184,
+      completionRate: 92,
+      labels: ['هفتهٔ ۱', 'هفتهٔ ۲', 'هفتهٔ ۳', 'هفتهٔ ۴', 'هفتهٔ ۵', 'هفتهٔ ۶', 'هفتهٔ ۷'],
+      serviceOrders: [36, 39, 42, 44, 49, 58, 74],
+      printOrders: [13, 15, 17, 19, 21, 27, 42],
+      serviceRevenue: [310, 335, 360, 378, 405, 445, 477],
+      printRevenue: [75, 82, 91, 98, 105, 117, 116],
+      statuses: [
+        { name: 'تکمیل‌شده', count: 455, tone: 'mint' },
+        { name: 'در حال انجام', count: 35, tone: 'blue' },
+        { name: 'در انتظار بررسی', count: 6, tone: 'orange' },
+      ],
+    },
+  } as const
+  const report = reportPeriods[period]
+  const serviceOrderCount = report.serviceOrders.reduce((total, value) => total + value, 0)
+  const printOrderCount = report.printOrders.reduce((total, value) => total + value, 0)
+  const serviceRevenue = report.serviceRevenue.reduce((total, value) => total + value, 0) * 1_000_000
+  const printRevenue = report.printRevenue.reduce((total, value) => total + value, 0) * 1_000_000
+  const orderCount = scope === 'services' ? serviceOrderCount : scope === 'print' ? printOrderCount : serviceOrderCount + printOrderCount
+  const revenue = scope === 'services' ? serviceRevenue : scope === 'print' ? printRevenue : serviceRevenue + printRevenue
+  const chartValues = chartMetric === 'orders'
+    ? scope === 'services' ? report.serviceOrders : scope === 'print' ? report.printOrders : report.serviceOrders.map((value, index) => value + report.printOrders[index])
+    : scope === 'services' ? report.serviceRevenue : scope === 'print' ? report.printRevenue : report.serviceRevenue.map((value, index) => value + report.printRevenue[index])
+  const chartMaximum = Math.max(...chartValues, 1)
+  const chartCoordinates = chartValues.map((value, index) => ({
+    x: (index / (chartValues.length - 1)) * 650,
+    y: 158 - (value / chartMaximum) * 132,
+  }))
+  const chartLinePath = chartCoordinates.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')
+  const chartAreaPath = `${chartLinePath} L 650 170 L 0 170 Z`
+  const serviceBreakdown = [
+    { name: 'توسعه وب‌سایت', orders: Math.round(serviceOrderCount * .28), revenue: Math.round(serviceRevenue * .42), tone: 'purple' },
+    { name: 'طراحی و برندینگ', orders: Math.round(serviceOrderCount * .24), revenue: Math.round(serviceRevenue * .31), tone: 'blue' },
+    { name: 'مشاوره و پشتیبانی', orders: Math.round(serviceOrderCount * .3), revenue: Math.round(serviceRevenue * .16), tone: 'mint' },
+    { name: 'خدمات اداری آنلاین', orders: Math.round(serviceOrderCount * .18), revenue: Math.round(serviceRevenue * .11), tone: 'orange' },
+  ]
+  const printBreakdown = [
+    { name: 'چاپ سیاه‌وسفید', orders: Math.round(printOrderCount * .48), revenue: Math.round(printRevenue * .38), tone: 'blue' },
+    { name: 'چاپ رنگی', orders: Math.round(printOrderCount * .32), revenue: Math.round(printRevenue * .42), tone: 'purple' },
+    { name: 'تکثیر دورو', orders: Math.round(printOrderCount * .2), revenue: Math.round(printRevenue * .2), tone: 'mint' },
+  ]
+  const categoryRows = scope === 'print' ? printBreakdown : scope === 'services' ? serviceBreakdown : [...serviceBreakdown, ...printBreakdown]
+  const topCategoryOrders = Math.max(...categoryRows.map((row) => row.orders), 1)
+  const allStatusTotal = report.statuses.reduce((total, status) => total + status.count, 0)
+  const statusBreakdown = scope === 'all' ? report.statuses : report.statuses.map((status, index) => ({
+    ...status,
+    count: index === report.statuses.length - 1
+      ? orderCount - report.statuses.slice(0, -1).reduce((total, item) => total + Math.round(item.count / allStatusTotal * orderCount), 0)
+      : Math.round(status.count / allStatusTotal * orderCount),
+  }))
+  const statusBreakdownTotal = statusBreakdown.reduce((total, status) => total + status.count, 0)
+  const recentOrders = [
+    { id: 'XC-2048', title: 'مشاوره و پشتیبانی', kind: 'service', amount: 2800000, status: 'در حال انجام', createdAt: '2026-11-29T04:20:00.000Z' },
+    { id: 'XP-0318', title: 'چاپ رنگی A4', kind: 'print', amount: 1850000, status: 'در انتظار بررسی', createdAt: '2026-11-28T15:40:00.000Z' },
+    { id: 'XC-2041', title: 'طراحی هویت بصری', kind: 'service', amount: 14500000, status: 'تکمیل شده', createdAt: '2026-11-28T10:15:00.000Z' },
+    { id: 'XP-0316', title: 'چاپ سیاه‌وسفید A4', kind: 'print', amount: 920000, status: 'تکمیل شده', createdAt: '2026-11-27T09:05:00.000Z' },
+    { id: 'XC-2035', title: 'توسعه وب‌سایت', kind: 'service', amount: 38000000, status: 'تکمیل شده', createdAt: '2026-11-26T09:05:00.000Z' },
+  ].filter((item) => scope === 'all' || item.kind === (scope === 'print' ? 'print' : 'service'))
+  const formatMoney = (amount: number) => `${numberFormat.format(amount)} ریال`
+  const axisMaximum = Math.ceil(chartMaximum / 4) * 4
+  const axisLabels = [axisMaximum, Math.round(axisMaximum * .75), Math.round(axisMaximum * .5), Math.round(axisMaximum * .25), 0]
+
+  const exportReport = () => {
+    const rows = [
+      ['گزارش نمایشی عملکرد سایت', report.label, scope === 'all' ? 'همهٔ سفارش‌ها' : scope === 'print' ? 'چاپ و تکثیر' : 'خدمات'],
+      ['شاخص', 'مقدار'],
+      ['تعداد سفارش‌ها', numberFormat.format(orderCount)],
+      ['درآمد ناخالص نمونه (ریال)', numberFormat.format(revenue)],
+      ['سفارش‌های خدمات', numberFormat.format(serviceOrderCount)],
+      ['سفارش‌های چاپ', numberFormat.format(printOrderCount)],
+      ['کاربران جدید نمونه', numberFormat.format(report.newUsers)],
+      ['نرخ تکمیل سفارش', `${numberFormat.format(report.completionRate)}٪`],
+      [],
+      ['وضعیت سفارش‌ها', 'تعداد نمونه'],
+      ...statusBreakdown.map((status) => [status.name, numberFormat.format(status.count)]),
+      [],
+      ['بازه', chartMetric === 'orders' ? 'تعداد سفارش' : 'درآمد (میلیون ریال)'],
+      ...report.labels.map((label, index) => [label, numberFormat.format(chartValues[index])]),
+      [],
+      ['عنوان خدمت', 'تعداد سفارش نمونه', 'درآمد نمونه (ریال)'],
+      ...categoryRows.map((row) => [row.name, numberFormat.format(row.orders), numberFormat.format(row.revenue)]),
+      [],
+      ['کد سفارش', 'عنوان', 'نوع', 'مبلغ (ریال)', 'وضعیت', 'زمان ثبت'],
+      ...recentOrders.map((order) => [order.id, order.title, order.kind === 'print' ? 'چاپ و تکثیر' : 'خدمات آنلاین', numberFormat.format(order.amount), order.status, new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(order.createdAt))]),
+    ]
+    const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
+    let fileUrl = ''
+    let downloadLink: HTMLAnchorElement | null = null
+    try {
+      fileUrl = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
+      downloadLink = document.createElement('a')
+      downloadLink.href = fileUrl
+      downloadLink.download = `xcafinet-demo-report-${period}.csv`
+      document.body.appendChild(downloadLink)
+      downloadLink.click()
+      downloadLink.remove()
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000)
+      setFeedback('گزارش نمایشی دانلود شد.')
+    } catch (error) {
+      console.error('Could not export the demo admin report.', error)
+      downloadLink?.remove()
+      if (fileUrl) URL.revokeObjectURL(fileUrl)
+      setFeedback('دانلود گزارش انجام نشد؛ دوباره تلاش کنید.')
+    }
+  }
+
+  return (
+    <section className="admin-reports-page" aria-labelledby="admin-reports-heading">
+      <header className="admin-reports-heading">
+        <div className="admin-reports-title">
+          <span className="metric-icon purple"><Icon name="chart" size={19} /></span>
+          <div><h2 id="admin-reports-heading">گزارشات مدیریتی</h2><p>نمای یکپارچهٔ عملکرد، سفارش‌ها و درآمد سایت</p></div>
+        </div>
+        <span className="admin-reports-demo-badge"><i /> داده‌های نمایشی</span>
+      </header>
+
+      <div className="admin-reports-toolbar">
+        <label className="admin-report-filter">
+          <span>بازهٔ گزارش</span>
+          <select aria-label="بازهٔ گزارش مدیریتی" value={period} onChange={(event) => {
+            const value = event.target.value
+            if (value === 'week' || value === 'month' || value === 'quarter') setPeriod(value)
+          }}>
+            <option value="week">۷ روز گذشته</option>
+            <option value="month">۳۰ روز گذشته</option>
+            <option value="quarter">۹۰ روز گذشته</option>
+          </select>
+        </label>
+        <label className="admin-report-filter">
+          <span>نوع گزارش</span>
+          <select aria-label="نوع گزارش مدیریتی" value={scope} onChange={(event) => {
+            const value = event.target.value
+            if (value === 'all' || value === 'services' || value === 'print') setScope(value)
+          }}>
+            <option value="all">همهٔ فعالیت‌ها</option>
+            <option value="services">خدمات آنلاین</option>
+            <option value="print">چاپ و تکثیر</option>
+          </select>
+        </label>
+        <button type="button" className="admin-report-export" onClick={exportReport}><Icon name="download" size={15} /> خروجی CSV</button>
+      </div>
+      <div className="admin-report-feedback">
+        <span>{report.label} · به‌روزرسانی نمایشی</span>
+        {feedback && <span role="status">{feedback}</span>}
+      </div>
+
+      <div className="metric-grid admin-report-metrics">
+        <MetricCard title="تعداد سفارش‌ها" value={numberFormat.format(orderCount)} unit=" سفارش" change="+۱۲٫۸٪" icon="receipt" tone="purple" note="در مقایسه با بازهٔ قبل" />
+        <MetricCard title="درآمد ناخالص" value={numberFormat.format(revenue)} unit=" ریال" change="+۱۸٫۲٪" icon="wallet" tone="mint" note="مبلغ نمونهٔ سفارش‌های ثبت‌شده" />
+        <MetricCard title="کاربران جدید" value={numberFormat.format(report.newUsers)} unit=" نفر" change="+۹٫۴٪" icon="users" tone="blue" note="آمار نمایشی ثبت‌نام کاربران" />
+        <MetricCard title="نرخ تکمیل سفارش" value={`${numberFormat.format(report.completionRate)}٪`} unit="" change="+۳٫۶٪" icon="check" tone="orange" note="نسبت سفارش‌های تکمیل‌شده" />
+      </div>
+
+      <div className="admin-report-main-grid">
+        <section className="panel admin-report-chart-panel" aria-labelledby="admin-report-chart-heading">
+          <div className="admin-report-panel-heading">
+            <div><h3 id="admin-report-chart-heading">روند عملکرد</h3><p>{report.label} · داده‌های نمونهٔ کافی‌نت ایکس</p></div>
+            <div className="admin-report-chart-toggle" role="group" aria-label="شاخص نمودار">
+              <button type="button" className={chartMetric === 'orders' ? 'active' : ''} aria-pressed={chartMetric === 'orders'} onClick={() => setChartMetric('orders')}>سفارش‌ها</button>
+              <button type="button" className={chartMetric === 'revenue' ? 'active' : ''} aria-pressed={chartMetric === 'revenue'} onClick={() => setChartMetric('revenue')}>درآمد</button>
+            </div>
+          </div>
+          <div className="admin-report-chart-summary">
+            <strong>{chartMetric === 'orders' ? numberFormat.format(orderCount) : formatMoney(revenue)}</strong>
+            <span>{chartMetric === 'orders' ? 'سفارش در این بازه' : 'درآمد کل نمونه'}</span>
+          </div>
+          <div className="admin-report-chart-layout">
+            <div className="admin-report-y-labels" aria-hidden="true">{axisLabels.map((label, index) => <span key={index}>{numberFormat.format(label)}</span>)}</div>
+            <svg className="admin-report-chart" viewBox="0 0 650 180" preserveAspectRatio="none" role="img" aria-label={`نمودار ${chartMetric === 'orders' ? 'تعداد سفارش‌ها' : 'درآمد'} در ${report.label}`}>
+              <defs><linearGradient id="adminReportFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#7058f4" stopOpacity=".2" /><stop offset="100%" stopColor="#7058f4" stopOpacity="0" /></linearGradient></defs>
+              <path className="admin-report-grid-lines" d="M0 20H650M0 55H650M0 90H650M0 125H650M0 160H650" />
+              <path className="admin-report-chart-fill" d={chartAreaPath} />
+              <path className="admin-report-chart-line" d={chartLinePath} />
+              {chartCoordinates.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="3.5" className="admin-report-chart-point" />)}
+            </svg>
+          </div>
+          <div className="admin-report-x-labels">{report.labels.map((label) => <span key={label}>{label}</span>)}</div>
+          <div className="admin-report-chart-legend"><span><i /> {chartMetric === 'orders' ? 'تعداد سفارش‌ها در بازه' : 'درآمد به میلیون ریال'}</span></div>
+        </section>
+
+        <section className="panel admin-report-status-panel">
+          <div className="admin-report-panel-heading"><div><h3>وضعیت سفارش‌ها</h3><p>تفکیک بر اساس وضعیت فعلی</p></div></div>
+          <div className="admin-report-status-total"><strong>{numberFormat.format(orderCount)}</strong><span>سفارش نمونه</span></div>
+          <div className="admin-report-status-list">
+            {statusBreakdown.map((status) => (
+              <div className="admin-report-status-item" key={status.name}>
+                <div><strong>{status.name}</strong><span>{numberFormat.format(status.count)} · {numberFormat.format(statusBreakdownTotal ? Math.round(status.count / statusBreakdownTotal * 100) : 0)}٪</span></div>
+                <div className="admin-report-progress"><i className={status.tone} style={{ width: `${statusBreakdownTotal ? status.count / statusBreakdownTotal * 100 : 0}%` }} /></div>
+              </div>
+            ))}
+          </div>
+          <p className="admin-report-period-note">گزارش براساس بازهٔ {report.label} تهیه شده است.</p>
+        </section>
+      </div>
+
+      <div className="admin-report-detail-grid">
+        <section className="panel admin-report-breakdown-panel">
+          <div className="admin-report-panel-heading"><div><h3>{scope === 'print' ? 'خدمات چاپ پربازدید' : 'عملکرد خدمات'}</h3><p>سهم سفارش و درآمد هر خدمت در گزارش نمونه</p></div></div>
+          <div className="admin-report-service-list">
+            {categoryRows.map((row) => (
+              <div className="admin-report-service-row" key={row.name}>
+                <div className="admin-report-service-copy"><strong>{row.name}</strong><span>{numberFormat.format(row.orders)} سفارش · {formatMoney(row.revenue)}</span></div>
+                <div className="admin-report-progress"><i className={row.tone} style={{ width: `${row.orders / topCategoryOrders * 100}%` }} /></div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="panel admin-report-team-panel">
+          <div className="admin-report-panel-heading"><div><h3>عملکرد تیم</h3><p>خلاصهٔ پاسخ‌گویی اپراتورها · نمونه</p></div></div>
+          <div className="admin-report-team-row">
+            <span className="admin-report-team-avatar">س</span>
+            <div><strong>سارا احمدی</strong><small>اپراتور خدمات</small></div>
+            <div className="admin-report-team-stat"><strong>{numberFormat.format(Math.round(orderCount * .58))}</strong><small>سفارش انجام‌شده</small></div>
+            <div className="admin-report-team-stat"><strong>۴٫۹</strong><small>رضایت از ۵</small></div>
+          </div>
+          <div className="admin-report-team-row">
+            <span className="admin-report-team-avatar second">م</span>
+            <div><strong>مریم کریمی</strong><small>اپراتور چاپ</small></div>
+            <div className="admin-report-team-stat"><strong>{numberFormat.format(Math.round(orderCount * .31))}</strong><small>سفارش انجام‌شده</small></div>
+            <div className="admin-report-team-stat"><strong>۴٫۸</strong><small>رضایت از ۵</small></div>
+          </div>
+          <div className="admin-report-team-note"><Icon name="clock" size={14} /> میانگین زمان پاسخ‌گویی: <strong>۶ دقیقه</strong></div>
+        </section>
+      </div>
+
+      <section className="panel admin-report-recent-panel">
+        <div className="admin-report-panel-heading"><div><h3>آخرین سفارش‌ها</h3><p>نمونه‌ای از فعالیت سفارش‌ها در سایت</p></div><span className="admin-reports-demo-badge small"><i /> اطلاعات ساختگی</span></div>
+        <div className="table-scroll">
+          <table className="admin-report-recent-table">
+            <thead><tr><th>کد سفارش</th><th>عنوان</th><th>نوع</th><th>مبلغ</th><th>وضعیت</th><th>زمان ثبت</th></tr></thead>
+            <tbody>
+              {recentOrders.map((order) => (
+                <tr key={order.id}>
+                  <td><strong>{order.id}</strong></td>
+                  <td>{order.title}</td>
+                  <td>{order.kind === 'print' ? 'چاپ و تکثیر' : 'خدمات آنلاین'}</td>
+                  <td>{formatMoney(order.amount)}</td>
+                  <td><span className={`admin-report-order-status ${order.status === 'تکمیل شده' ? 'complete' : order.status === 'در حال انجام' ? 'active' : 'waiting'}`}>{order.status}</span></td>
+                  <td>{new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(order.createdAt))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p className="admin-report-demo-note" role="note">تمام اعداد این صفحه برای پیش‌نمایش رابط کاربری هستند؛ برای گزارش واقعی باید منبع داده و سامانهٔ گزارش‌گیری سمت سرور متصل شوند.</p>
+    </section>
+  )
+}
+
+function PaymentGatewaySettingsPage() {
+  const [settings, setSettings] = useState<PaymentGatewaySettings>(loadPaymentGatewaySettings)
+  const [isDirty, setIsDirty] = useState(false)
+  const [activeTab, setActiveTab] = useState<'overview' | 'settings' | 'transactions'>('overview')
+  const [transactions, setTransactions] = useState<DemoPaymentTransaction[]>(() => initialDemoPaymentTransactions.map((transaction) => ({ ...transaction })))
+  const [transactionFilter, setTransactionFilter] = useState<'all' | 'موفق' | 'ناموفق' | 'در انتظار'>('all')
+  const [feedback, setFeedback] = useState('')
+  const numberFormat = new Intl.NumberFormat('fa-IR')
+  const providerLabels: Record<PaymentProvider, string> = { zarinpal: 'زرین‌پال', idpay: 'آیدی‌پی', nextpay: 'نکست‌پی' }
+  const displayAmount = (amount: number) => numberFormat.format(settings.currency === 'IRT' ? Math.round(amount / 10) : amount)
+  const currencyLabel = settings.currency === 'IRR' ? 'ریال' : 'تومان'
+  const successfulTransactions = transactions.filter((transaction) => transaction.status === 'موفق')
+  const totalPaid = successfulTransactions.reduce((sum, transaction) => sum + transaction.amount, 0)
+  const filteredTransactions = transactionFilter === 'all'
+    ? transactions
+    : transactions.filter((transaction) => transaction.status === transactionFilter)
+  const callbackUrl = `https://xcafinet.ir/api/payments/${settings.provider}/callback`
+
+  const updateSettings = (updates: Partial<PaymentGatewaySettings>) => {
+    setSettings((current) => ({ ...current, ...updates }))
+    setIsDirty(true)
+    setFeedback('')
+  }
+
+  const saveSettings = () => {
+    if (!isPaymentGatewaySettings(settings)) {
+      setFeedback('محدودهٔ مبلغ‌ها معتبر نیست؛ حداقل و حداکثر را بررسی کنید.')
+      return
+    }
+
+    try {
+      localStorage.setItem(paymentGatewayStorageKey, JSON.stringify(settings))
+    } catch (error) {
+      console.error('Could not save demo payment gateway settings.', error)
+      setFeedback('ذخیرهٔ تنظیمات انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+      return
+    }
+
+    setIsDirty(false)
+    setFeedback('تنظیمات نمایشی در همین مرورگر ذخیره شد؛ به درگاه واقعی متصل نیست.')
+  }
+
+  const simulateTransaction = (status: DemoPaymentTransaction['status']) => {
+    const now = new Date()
+    const suffix = now.getTime().toString(36).toUpperCase()
+    const transaction: DemoPaymentTransaction = {
+      id: `TX-DEMO-${suffix}-${transactions.length + 1}`,
+      orderId: `XC-DEMO-${numberFormat.format(transactions.length + 2049)}`,
+      amount: 1250000,
+      status,
+      provider: settings.provider,
+      createdAt: now.toISOString(),
+      trackingCode: `DEMO-${suffix}`,
+    }
+    setTransactions((current) => [transaction, ...current])
+    setFeedback(`تراکنش ${status === 'موفق' ? 'موفق' : status === 'ناموفق' ? 'ناموفق' : 'در انتظار'} به‌صورت آزمایشی ساخته شد؛ هیچ پولی جابه‌جا نشد.`)
+  }
+
+  const exportTransactions = () => {
+    const rows = [
+      ['شناسه', 'سفارش', 'مبلغ', 'واحد', 'وضعیت', 'درگاه', 'کد پیگیری نمایشی', 'زمان'],
+      ...filteredTransactions.map((transaction) => [
+        transaction.id,
+        transaction.orderId,
+        displayAmount(transaction.amount),
+        currencyLabel,
+        transaction.status,
+        providerLabels[transaction.provider],
+        transaction.trackingCode,
+        new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(transaction.createdAt)),
+      ]),
+    ]
+    const csv = rows.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\r\n')
+    let fileUrl = ''
+    let downloadLink: HTMLAnchorElement | null = null
+    try {
+      fileUrl = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
+      downloadLink = document.createElement('a')
+      downloadLink.href = fileUrl
+      downloadLink.download = 'xcafinet-demo-payment-transactions.csv'
+      document.body.appendChild(downloadLink)
+      downloadLink.click()
+      downloadLink.remove()
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000)
+      setFeedback('گزارش نمایشی تراکنش‌ها دانلود شد.')
+    } catch (error) {
+      console.error('Could not export demo payment transactions.', error)
+      downloadLink?.remove()
+      if (fileUrl) URL.revokeObjectURL(fileUrl)
+      setFeedback('دانلود گزارش انجام نشد؛ دوباره تلاش کنید.')
+    }
+  }
+
+  return (
+    <section className="payment-gateway-page" aria-labelledby="payment-gateway-heading">
+      <header className="payment-gateway-heading">
+        <div className="payment-gateway-title">
+          <span className="metric-icon purple"><Icon name="wallet" size={19} /></span>
+          <div>
+            <h2 id="payment-gateway-heading">مدیریت درگاه پرداخت</h2>
+            <p>تنظیمات، وضعیت و تراکنش‌های پرداخت سایت</p>
+          </div>
+        </div>
+        <span className={`payment-demo-badge ${settings.enabled ? 'enabled' : ''}`}><i /> {settings.enabled ? 'فعال در حالت نمایشی' : 'اتصال واقعی غیرفعال'}</span>
+      </header>
+
+      <div className="payment-demo-notice" role="note">
+        <Icon name="lock" size={17} />
+        <span>این پنل نمایشی است؛ پرداخت واقعی انجام نمی‌شود. کلید محرمانهٔ درگاه را در مرورگر وارد یا ذخیره نکنید. اتصال واقعی باید از بک‌اند امن و متغیرهای محیطی انجام شود.</span>
+      </div>
+
+      <div className="payment-provider-strip">
+        <div className="payment-provider-mark"><Icon name="wallet" size={19} /></div>
+        <div className="payment-provider-copy"><strong>درگاه انتخاب‌شده: {providerLabels[settings.provider]}</strong><small>حالت {settings.sandbox ? 'آزمایشی (Sandbox)' : 'عملیاتی (Live)'} · {settings.enabled ? 'تنظیم نمایشی فعال است' : 'پرداخت سایت غیرفعال است'}</small></div>
+        <span className={`payment-provider-status ${settings.sandbox ? 'sandbox' : 'live'}`}>{settings.sandbox ? 'SANDBOX' : 'LIVE · فقط نمایشی'}</span>
+      </div>
+
+      <div className="payment-toolbar">
+        <div className="payment-tabs" role="tablist" aria-label="مدیریت درگاه پرداخت">
+          {([
+            { id: 'overview', label: 'نمای کلی', icon: 'chart' },
+            { id: 'settings', label: 'تنظیمات اتصال', icon: 'settings' },
+            { id: 'transactions', label: 'تراکنش‌ها', icon: 'receipt' },
+          ] as const).map((tab) => (
+            <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} className={activeTab === tab.id ? 'active' : ''} onClick={() => { setActiveTab(tab.id); setFeedback('') }}>
+              <Icon name={tab.icon} size={15} /> {tab.label}
+            </button>
+          ))}
+        </div>
+        <div className="payment-toolbar-actions">
+          {activeTab === 'transactions' && <button type="button" className="payment-action-button" onClick={exportTransactions}><Icon name="download" size={15} /> خروجی CSV</button>}
+          {activeTab === 'settings' && <button type="button" className="payment-action-button primary" disabled={!isDirty} onClick={saveSettings}><Icon name="check" size={15} /> ذخیرهٔ تنظیمات</button>}
+        </div>
+      </div>
+      <div className="payment-feedback" aria-live="polite">
+        {isDirty && <span className="payment-unsaved">تغییر ذخیره‌نشده دارید</span>}
+        {feedback && <span role="status">{feedback}</span>}
+      </div>
+
+      {activeTab === 'overview' && (
+        <div className="payment-tab-content" role="tabpanel">
+          <div className="payment-summary-grid">
+            <MetricCard title="تراکنش‌های موفق نمونه" value={numberFormat.format(successfulTransactions.length)} unit=" عدد" change="DEMO" icon="check" tone="mint" note="این تراکنش‌ها واقعی نیستند" />
+            <MetricCard title="مجموع پرداخت موفق نمونه" value={displayAmount(totalPaid)} unit={` ${currencyLabel}`} change="DEMO" icon="wallet" tone="purple" note="مبلغ‌های آزمایشی، بدون جابه‌جایی پول" />
+            <MetricCard title="درگاه فعال در سایت" value="۰" unit=" درگاه" change="OFF" icon="lock" tone="orange" note="برای پرداخت واقعی بک‌اند لازم است" />
+            <MetricCard title="حالت اتصال" value="آزمایشی" unit="" change="SANDBOX" icon="settings" tone="blue" note="وضعیت فعلی این پنل نمایشی است" />
+          </div>
+
+          <div className="payment-overview-grid">
+            <section className="panel payment-status-panel">
+              <div className="payment-panel-heading"><div><h3>وضعیت اتصال</h3><p>خلاصهٔ پیکربندی نمایشی درگاه</p></div><span className="payment-status-pill">بدون اتصال واقعی</span></div>
+              <div className="payment-connection-list">
+                <div><span>درگاه انتخاب‌شده</span><strong>{providerLabels[settings.provider]}</strong></div>
+                <div><span>حالت پرداخت</span><strong>{settings.sandbox ? 'Sandbox (آزمایشی)' : 'Live (نمایشی)'}</strong></div>
+                <div><span>عنوان درگاه</span><strong>{settings.gatewayTitle}</strong></div>
+                <div><span>حداقل مبلغ</span><strong>{displayAmount(settings.minimumAmount)} {currencyLabel}</strong></div>
+                <div><span>حداکثر مبلغ</span><strong>{displayAmount(settings.maximumAmount)} {currencyLabel}</strong></div>
+                <div><span>نشانی بازگشت نمونه</span><strong dir="ltr">{callbackUrl}</strong></div>
+              </div>
+              <button type="button" className="payment-inline-link" onClick={() => setActiveTab('settings')}>رفتن به تنظیمات درگاه <Icon name="chevron" size={14} /></button>
+            </section>
+
+            <section className="panel payment-test-panel">
+              <div className="payment-panel-heading"><div><h3>ابزار تست نمایشی</h3><p>تراکنش آزمایشی به فهرست محلی اضافه می‌شود.</p></div><span className="payment-demo-chip">بدون پرداخت</span></div>
+              <div className="payment-test-icon"><Icon name="receipt" size={25} /></div>
+              <p>با شبیه‌سازی زیر فقط یک رکورد نمونه می‌سازید؛ به درگاه بانکی متصل نمی‌شویم و مبلغی دریافت نخواهد شد.</p>
+              <div className="payment-test-actions">
+                <button type="button" className="payment-action-button primary" onClick={() => simulateTransaction('موفق')}><Icon name="check" size={15} /> شبیه‌سازی موفق</button>
+                <button type="button" className="payment-action-button" onClick={() => simulateTransaction('ناموفق')}><Icon name="close" size={15} /> شبیه‌سازی ناموفق</button>
+              </div>
+            </section>
+          </div>
+
+          <section className="panel payment-transactions-preview">
+            <div className="payment-panel-heading"><div><h3>آخرین تراکنش‌های نمونه</h3><p>اطلاعات ساختگی برای پیش‌نمایش مدیریت پرداخت</p></div><button type="button" className="payment-small-button" onClick={() => setActiveTab('transactions')}>همهٔ تراکنش‌ها</button></div>
+            <PaymentTransactionsTable transactions={transactions.slice(0, 4)} providerLabels={providerLabels} displayAmount={displayAmount} currencyLabel={currencyLabel} />
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'settings' && (
+        <div className="payment-tab-content" role="tabpanel">
+          <section className="panel payment-settings-panel">
+            <div className="payment-panel-heading"><div><h3>تنظیمات درگاه</h3><p>این مقادیر صرفاً برای شبیه‌سازی پنل هستند و اتصال پرداخت ایجاد نمی‌کنند.</p></div></div>
+            <div className="payment-settings-grid">
+              <label className="payment-field">
+                <span>ارائه‌دهندهٔ درگاه</span>
+                <select value={settings.provider} onChange={(event) => {
+                  const provider = event.target.value
+                  if (isPaymentProvider(provider)) updateSettings({ provider })
+                }}>
+                  <option value="zarinpal">زرین‌پال</option>
+                  <option value="idpay">آیدی‌پی</option>
+                  <option value="nextpay">نکست‌پی</option>
+                </select>
+                <small>برای اتصال واقعی باید مستندات و SDK رسمی ارائه‌دهنده در بک‌اند پیاده شود.</small>
+              </label>
+              <label className="payment-field">
+                <span>عنوان نمایشی درگاه</span>
+                <input value={settings.gatewayTitle} maxLength={70} onChange={(event) => updateSettings({ gatewayTitle: event.target.value })} />
+                <small>این عنوان در خلاصهٔ همین پنل نمایش داده می‌شود.</small>
+              </label>
+              <label className="payment-field">
+                <span>واحد پول</span>
+                <select value={settings.currency} onChange={(event) => {
+                  const currency = event.target.value
+                  if (currency === 'IRR' || currency === 'IRT') updateSettings({ currency })
+                }}>
+                  <option value="IRR">ریال (IRR)</option>
+                  <option value="IRT">تومان (IRT)</option>
+                </select>
+                <small>نمایش مبلغ؛ تبدیل آزمایشی تومان بر مبنای هر ۱۰ ریال انجام می‌شود.</small>
+              </label>
+              <label className="payment-field">
+                <span>حداقل مبلغ ({currencyLabel})</span>
+                <input type="number" min={1} step={1} value={settings.minimumAmount / (settings.currency === 'IRT' ? 10 : 1)} onChange={(event) => updateSettings({ minimumAmount: Number(event.target.value) * (settings.currency === 'IRT' ? 10 : 1) })} />
+              </label>
+              <label className="payment-field">
+                <span>حداکثر مبلغ ({currencyLabel})</span>
+                <input type="number" min={1} step={1} value={settings.maximumAmount / (settings.currency === 'IRT' ? 10 : 1)} onChange={(event) => updateSettings({ maximumAmount: Number(event.target.value) * (settings.currency === 'IRT' ? 10 : 1) })} />
+              </label>
+              <label className="payment-field">
+                <span>نشانی بازگشت نمونه (Callback)</span>
+                <input type="url" dir="ltr" readOnly value={callbackUrl} />
+                <small>این API در سرور ساخته نشده است؛ فقط نمونهٔ رابط کاربری است.</small>
+              </label>
+            </div>
+            <div className="payment-settings-toggles">
+              <div className="payment-toggle-row">
+                <div><strong>حالت Sandbox</strong><small>پرداخت واقعی همیشه غیرفعال است؛ این گزینه فقط حالت نمایشی پنل را مشخص می‌کند.</small></div>
+                <button type="button" role="switch" aria-checked={settings.sandbox} aria-label="حالت آزمایشی Sandbox" className={`payment-switch ${settings.sandbox ? 'on' : ''}`} onClick={() => updateSettings({ sandbox: !settings.sandbox })}><i /></button>
+              </div>
+              <div className="payment-toggle-row">
+                <div><strong>فعال‌سازی تنظیم در پنل نمایشی</strong><small>فعال بودن این گزینه پرداخت واقعی یا درگاه بانکی را فعال نمی‌کند.</small></div>
+                <button type="button" role="switch" aria-checked={settings.enabled} aria-label="فعال‌سازی تنظیم در پنل نمایشی" className={`payment-switch ${settings.enabled ? 'on' : ''}`} onClick={() => updateSettings({ enabled: !settings.enabled })}><i /></button>
+              </div>
+            </div>
+            <div className="payment-credentials-notice">
+              <Icon name="lock" size={17} />
+              <div><strong>کلید محرمانهٔ درگاه وارد این صفحه نمی‌شود.</strong><p>در نسخهٔ واقعی، شناسه و کلید محرمانه را فقط در متغیرهای محیطی سرور ذخیره کنید و درخواست ساخت/تأیید پرداخت را سمت سرور انجام دهید. هیچ credential در localStorage نگهداری نمی‌شود.</p></div>
+            </div>
+            <button type="button" className="payment-action-button primary payment-save-button" disabled={!isDirty} onClick={saveSettings}><Icon name="check" size={15} /> ذخیرهٔ تنظیمات نمایشی</button>
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'transactions' && (
+        <div className="payment-tab-content" role="tabpanel">
+          <section className="panel payment-transactions-panel">
+            <div className="payment-panel-heading">
+              <div><h3>تاریخچهٔ تراکنش‌ها</h3><p>تمام ردیف‌ها ساختگی هستند و از بانک دریافت نشده‌اند.</p></div>
+              <label className="payment-filter"><span>وضعیت</span><select aria-label="فیلتر وضعیت تراکنش" value={transactionFilter} onChange={(event) => {
+                const filter = event.target.value
+                if (filter === 'all' || filter === 'موفق' || filter === 'ناموفق' || filter === 'در انتظار') setTransactionFilter(filter)
+              }}><option value="all">همه</option><option value="موفق">موفق</option><option value="ناموفق">ناموفق</option><option value="در انتظار">در انتظار</option></select></label>
+            </div>
+            <PaymentTransactionsTable transactions={filteredTransactions} providerLabels={providerLabels} displayAmount={displayAmount} currencyLabel={currencyLabel} />
+            <div className="payment-transactions-footer"><span>{numberFormat.format(filteredTransactions.length)} تراکنش نمایشی</span><button type="button" className="payment-action-button" onClick={() => simulateTransaction('در انتظار')}><Icon name="plus" size={15} /> افزودن تراکنش آزمایشی</button></div>
+          </section>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function PaymentTransactionsTable({ transactions, providerLabels, displayAmount, currencyLabel }: {
+  transactions: DemoPaymentTransaction[]
+  providerLabels: Record<PaymentProvider, string>
+  displayAmount: (amount: number) => string
+  currencyLabel: string
+}) {
+  return (
+    <div className="table-scroll payment-transactions-table-wrap">
+      <table className="payment-transactions-table">
+        <thead><tr><th>شناسهٔ تراکنش</th><th>سفارش</th><th>مبلغ</th><th>درگاه</th><th>وضعیت</th><th>کد پیگیری</th><th>زمان</th></tr></thead>
+        <tbody>
+          {transactions.length === 0 ? (
+            <tr><td colSpan={7} className="payment-empty-row">تراکنشی با این وضعیت پیدا نشد.</td></tr>
+          ) : transactions.map((transaction) => (
+            <tr key={transaction.id}>
+              <td><strong className="payment-transaction-id">{transaction.id}</strong></td>
+              <td>{transaction.orderId}</td>
+              <td>{displayAmount(transaction.amount)} {currencyLabel}</td>
+              <td>{providerLabels[transaction.provider]}</td>
+              <td><span className={`payment-transaction-status ${transaction.status === 'موفق' ? 'success' : transaction.status === 'ناموفق' ? 'failed' : 'pending'}`}>{transaction.status}</span></td>
+              <td dir="ltr">{transaction.trackingCode}</td>
+              <td>{new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(transaction.createdAt))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function SeoToolsPage() {
+  const [pages, setPages] = useState<SeoManagedPage[]>(loadSeoDemoPages)
+  const [selectedPageId, setSelectedPageId] = useState('home')
+  const [activeTab, setActiveTab] = useState<'overview' | 'pages' | 'technical' | 'keywords'>('overview')
+  const [isDirty, setIsDirty] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const [lastScan, setLastScan] = useState(() => new Date())
+  const [robotsText, setRobotsText] = useState(defaultSeoRobotsText)
+  const [keywordSearch, setKeywordSearch] = useState('')
+  const [keywordDraft, setKeywordDraft] = useState('')
+  const [keywords, setKeywords] = useState<SeoKeyword[]>(() => defaultSeoKeywords.map((keyword) => ({ ...keyword })))
+  const numberFormat = new Intl.NumberFormat('fa-IR')
+  const activePage = pages.find((page) => page.id === selectedPageId) ?? pages[0] ?? defaultSeoManagedPages[0]
+  const pageChecks = getSeoPageChecks(activePage)
+  const pageScore = Math.round((pageChecks.filter((check) => check.passed).length / pageChecks.length) * 100)
+  const indexablePages = pages.filter((page) => page.indexable).length
+  const filteredKeywords = keywords.filter((keyword) => keyword.term.toLocaleLowerCase('fa-IR').includes(keywordSearch.trim().toLocaleLowerCase('fa-IR')))
+  const lastScanLabel = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(lastScan)
+  const sitemapPages = pages.filter((page) => page.indexable && isSeoCanonicalValid(page.canonical))
+  const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapPages.map((page) => `  <url><loc>${escapeSeoXml(page.canonical)}</loc></url>`).join('\n')}\n</urlset>`
+  const robotsHasAgent = robotsText.includes('User-agent:')
+  const robotsBlocksSite = /Disallow:\s*\/\s*(?:\r?\n|$)/m.test(robotsText)
+  const robotsStatusIsGood = robotsHasAgent && !robotsBlocksSite
+  const schemaJson = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: activePage.title,
+    description: activePage.description,
+    url: activePage.canonical,
+    inLanguage: 'fa-IR',
+    isPartOf: { '@type': 'WebSite', name: 'کافی‌نت ایکس', url: 'https://xcafinet.ir' },
+  }, null, 2)
+
+  const updateActivePage = (updates: Partial<SeoManagedPage>) => {
+    setPages((current) => current.map((page) => page.id === selectedPageId ? { ...page, ...updates } : page))
+    setIsDirty(true)
+    setFeedback('')
+  }
+
+  const saveSettings = () => {
+    try {
+      localStorage.setItem(seoDemoPagesStorageKey, JSON.stringify(pages))
+    } catch (error) {
+      console.error('Could not save demo SEO page settings.', error)
+      setFeedback('ذخیرهٔ تنظیمات انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+      return
+    }
+
+    setIsDirty(false)
+    setFeedback('تنظیمات در همین مرورگر ذخیره شد؛ هنوز روی سایت منتشرشده اعمال نمی‌شود.')
+  }
+
+  const runDemoAudit = () => {
+    setLastScan(new Date())
+    setFeedback(`بررسی نمایشی صفحهٔ «${activePage.name}» انجام شد؛ هیچ درخواستی به موتور جست‌وجو ارسال نشد.`)
+  }
+
+  const downloadTextFile = (content: string, filename: string, mimeType: string) => {
+    let fileUrl = ''
+    let downloadLink: HTMLAnchorElement | null = null
+    try {
+      fileUrl = URL.createObjectURL(new Blob([content], { type: mimeType }))
+      downloadLink = document.createElement('a')
+      downloadLink.href = fileUrl
+      downloadLink.download = filename
+      document.body.appendChild(downloadLink)
+      downloadLink.click()
+      downloadLink.remove()
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000)
+      return true
+    } catch (error) {
+      console.error(`Could not download ${filename}.`, error)
+      downloadLink?.remove()
+      if (fileUrl) URL.revokeObjectURL(fileUrl)
+      return false
+    }
+  }
+
+  const exportSeoCsv = () => {
+    const rows = [
+      ['صفحه', 'نشانی', 'عنوان سئو', 'توضیحات متا', 'کلمهٔ کلیدی هدف', 'Canonical', 'امتیاز نمایشی', 'قابل ایندکس'],
+      ...pages.map((page) => [
+        page.name,
+        `https://xcafinet.ir${page.path}`,
+        page.title,
+        page.description,
+        page.focusKeyword,
+        page.canonical,
+        `${getSeoPageChecks(page).filter((check) => check.passed).length * 20}/100`,
+        page.indexable ? 'بله' : 'خیر',
+      ]),
+    ]
+    const csv = rows.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\r\n')
+    if (downloadTextFile(`\uFEFF${csv}`, 'xcafinet-seo-demo-report.csv', 'text/csv;charset=utf-8')) {
+      setFeedback('گزارش نمایشی سئو دانلود شد.')
+    } else {
+      setFeedback('دانلود گزارش انجام نشد؛ دوباره تلاش کنید.')
+    }
+  }
+
+  const addKeyword = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const term = keywordDraft.trim()
+    if (!term) {
+      setFeedback('برای افزودن، ابتدا کلمهٔ کلیدی را وارد کنید.')
+      return
+    }
+    if (keywords.some((keyword) => keyword.term.toLocaleLowerCase('fa-IR') === term.toLocaleLowerCase('fa-IR'))) {
+      setFeedback('این کلمهٔ کلیدی در فهرست وجود دارد.')
+      return
+    }
+
+    setKeywords((current) => [...current, { term, position: '—', volume: '—', intent: 'تعیین‌نشده', trend: 'stable' }])
+    setKeywordDraft('')
+    setFeedback('کلمهٔ کلیدی به فهرست نمایشی اضافه شد؛ رتبه و حجم جست‌وجو هنوز دادهٔ واقعی نیست.')
+  }
+
+  return (
+    <section className="seo-tools-page" aria-labelledby="seo-tools-heading">
+      <header className="seo-tools-heading">
+        <div className="seo-tools-title">
+          <span className="metric-icon purple"><Icon name="globe" size={19} /></span>
+          <div>
+            <h2 id="seo-tools-heading">ابزارهای سئو سایت</h2>
+            <p>مدیریت آزمایشی سئوی داخلی، بررسی فنی و پایش کلیدواژه‌ها</p>
+          </div>
+        </div>
+        <span className="seo-demo-badge"><i /> محیط نمایشی</span>
+      </header>
+
+      <div className="seo-demo-notice" role="note">
+        <Icon name="globe" size={17} />
+        <span>این ابزار به سایت منتشرشده، خزندهٔ واقعی یا Google Search Console متصل نیست. ویرایش‌ها فقط در این مرورگر ذخیره می‌شوند.</span>
+      </div>
+
+      <div className="seo-toolbar">
+        <label className="seo-page-picker">
+          <span>صفحهٔ مورد بررسی</span>
+          <select aria-label="انتخاب صفحه برای بررسی سئو" value={selectedPageId} onChange={(event) => { setSelectedPageId(event.target.value); setFeedback('') }}>
+            {pages.map((page) => <option key={page.id} value={page.id}>{page.name} · {page.path}</option>)}
+          </select>
+        </label>
+        <div className="seo-toolbar-actions">
+          <button type="button" className="seo-action-button" onClick={runDemoAudit}><Icon name="chart" size={15} /> اجرای بررسی نمایشی</button>
+          <button type="button" className="seo-action-button primary" onClick={saveSettings} disabled={!isDirty}><Icon name="check" size={15} /> ذخیره تغییرات</button>
+          <button type="button" className="seo-action-button" onClick={exportSeoCsv}><Icon name="download" size={15} /> گزارش CSV</button>
+        </div>
+      </div>
+      <div className="seo-status-line">
+        <span>آخرین بررسی نمایشی: {lastScanLabel}</span>
+        {isDirty && <span className="seo-unsaved">تغییر ذخیره‌نشده دارید</span>}
+        {feedback && <span role="status">{feedback}</span>}
+      </div>
+
+      <div className="seo-metrics-grid">
+        <article className="metric-card seo-metric-card">
+          <div className="metric-top"><span className="metric-icon purple"><Icon name="chart" size={18} /></span><span className="seo-metric-tag">صفحهٔ انتخاب‌شده</span></div>
+          <div className="metric-title">امتیاز سئوی داخلی</div>
+          <div className="metric-value">{numberFormat.format(pageScore)}<small> از ۱۰۰</small></div>
+          <div className="metric-note">بر اساس بررسی‌های نمایشی همین صفحه</div>
+        </article>
+        <article className="metric-card seo-metric-card">
+          <div className="metric-top"><span className="metric-icon mint"><Icon name="check" size={18} /></span><span className="seo-metric-tag">از {numberFormat.format(pages.length)} صفحه</span></div>
+          <div className="metric-title">صفحه‌های قابل ایندکس</div>
+          <div className="metric-value">{numberFormat.format(indexablePages)}<small> صفحه</small></div>
+          <div className="metric-note">تنظیم نمایشی robots و ایندکس</div>
+        </article>
+        <article className="metric-card seo-metric-card">
+          <div className="metric-top"><span className="metric-icon blue"><Icon name="search" size={18} /></span><span className="seo-metric-tag">دادهٔ نمونه</span></div>
+          <div className="metric-title">کلیدواژه‌های پایش‌شده</div>
+          <div className="metric-value">{numberFormat.format(keywords.length)}<small> کلیدواژه</small></div>
+          <div className="metric-note">رتبه‌ها و حجم جست‌وجو واقعی نیستند</div>
+        </article>
+        <article className="metric-card seo-metric-card">
+          <div className="metric-top"><span className="metric-icon orange"><Icon name="arrow" size={18} /></span><span className="seo-metric-tag">نیازمند اقدام</span></div>
+          <div className="metric-title">موارد نیازمند بهبود</div>
+          <div className="metric-value">{numberFormat.format(pageChecks.filter((check) => !check.passed).length)}<small> مورد</small></div>
+          <div className="metric-note">در صفحهٔ انتخاب‌شده</div>
+        </article>
+      </div>
+
+      <div className="seo-tabs" role="tablist" aria-label="ابزارهای سئو">
+        {([
+          { id: 'overview', label: 'نمای کلی', icon: 'chart' },
+          { id: 'pages', label: 'سئوی صفحات', icon: 'browser' },
+          { id: 'technical', label: 'سئوی فنی', icon: 'settings' },
+          { id: 'keywords', label: 'کلیدواژه‌ها', icon: 'search' },
+        ] as const).map((tab) => (
+          <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} className={activeTab === tab.id ? 'active' : ''} onClick={() => { setActiveTab(tab.id); setFeedback('') }}>
+            <Icon name={tab.icon} size={16} /> {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'overview' && (
+        <div id="seo-panel-overview" className="seo-tab-content" role="tabpanel">
+          <div className="seo-overview-grid">
+            <section className="panel seo-score-panel">
+              <div className="seo-panel-heading"><div><h3>سلامت سئوی صفحه</h3><p>{activePage.name} · امتیاز بر اساس فیلدهای قابل‌بررسی در این نمونه</p></div></div>
+              <div className="seo-score-content">
+                <div className="seo-score-ring" role="img" aria-label={`امتیاز سئو ${pageScore} از ۱۰۰`}>
+                  <svg viewBox="0 0 100 100" aria-hidden="true">
+                    <circle className="seo-score-track" cx="50" cy="50" r="40" />
+                    <circle className="seo-score-progress" cx="50" cy="50" r="40" strokeDasharray={251.2} strokeDashoffset={251.2 - (251.2 * pageScore / 100)} />
+                  </svg>
+                  <div><strong>{numberFormat.format(pageScore)}</strong><span>از ۱۰۰</span></div>
+                </div>
+                <div className="seo-score-copy">
+                  <strong>{pageScore >= 80 ? 'وضعیت خوب' : pageScore >= 60 ? 'نیازمند بهینه‌سازی' : 'نیازمند رسیدگی'}</strong>
+                  <p>{numberFormat.format(pageChecks.filter((check) => check.passed).length)} مورد از {numberFormat.format(pageChecks.length)} بررسی پایهٔ صفحه تأیید شده است.</p>
+                  <button type="button" className="seo-inline-button" onClick={() => setActiveTab('pages')}>بهینه‌سازی عنوان و توضیحات <Icon name="chevron" size={14} /></button>
+                </div>
+              </div>
+              <div className="seo-scan-footnote"><Icon name="clock" size={14} /> آخرین اجرای نمایشی: {lastScanLabel}</div>
+            </section>
+
+            <section className="panel seo-checklist-panel">
+              <div className="seo-panel-heading"><div><h3>چک‌لیست سئوی داخلی</h3><p>نتیجه بر اساس اطلاعات همین صفحه</p></div></div>
+              <ul className="seo-checklist">
+                {pageChecks.map((check) => (
+                  <li key={check.id} className={check.passed ? 'passed' : 'needs-work'}>
+                    <span className="seo-check-icon"><Icon name={check.passed ? 'check' : 'arrow'} size={14} /></span>
+                    <div><strong>{check.label}</strong><small>{check.detail}</small></div>
+                    <span className="seo-check-status">{check.passed ? 'مناسب' : 'بررسی شود'}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <section className="panel seo-recommendations">
+            <div className="seo-panel-heading"><div><h3>پیشنهادهای بهینه‌سازی</h3><p>اقدام‌های پیشنهادی برای صفحهٔ انتخاب‌شده</p></div></div>
+            <div className="seo-recommendation-grid">
+              {pageChecks.filter((check) => !check.passed).length === 0 ? (
+                <p className="seo-all-clear"><Icon name="check" size={16} /> همهٔ بررسی‌های پایه برای این صفحه مناسب هستند.</p>
+              ) : pageChecks.filter((check) => !check.passed).map((check) => (
+                <article className="seo-recommendation-card" key={check.id}>
+                  <span><Icon name="sparkle" size={16} /></span>
+                  <div><strong>{check.label}</strong><p>{check.recommendation}</p></div>
+                  <button type="button" onClick={() => setActiveTab('pages')}>ویرایش</button>
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'pages' && (
+        <div id="seo-panel-pages" className="seo-tab-content" role="tabpanel">
+          <div className="seo-pages-layout">
+            <section className="panel seo-pages-list">
+              <div className="seo-panel-heading"><div><h3>صفحه‌های نمونه</h3><p>برای ویرایش، یک صفحه را انتخاب کنید.</p></div></div>
+              <div className="seo-page-list-items">
+                {pages.map((page) => {
+                  const score = getSeoPageChecks(page).filter((check) => check.passed).length * 20
+                  return (
+                    <button type="button" key={page.id} className={`seo-page-list-item ${page.id === selectedPageId ? 'active' : ''}`} aria-pressed={page.id === selectedPageId} onClick={() => { setSelectedPageId(page.id); setFeedback('') }}>
+                      <span className={`seo-page-score ${score >= 80 ? 'good' : 'needs-work'}`}>{numberFormat.format(score)}</span>
+                      <span className="seo-page-list-copy"><strong>{page.name}</strong><small dir="ltr">{page.path}</small></span>
+                      <span className={`seo-index-indicator ${page.indexable ? 'enabled' : ''}`}>{page.indexable ? 'قابل ایندکس' : 'noindex'}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+
+            <div className="seo-page-editor-column">
+              <section className="panel seo-page-editor">
+                <div className="seo-panel-heading"><div><h3>ویرایش اطلاعات متا</h3><p>مقادیر در این دموی مرورگر ذخیره می‌شوند.</p></div></div>
+                <label className="seo-field">
+                  <span>عنوان صفحه <small>پیشنهاد: ۳۰ تا ۶۰ نویسه</small></span>
+                  <input value={activePage.title} maxLength={70} onChange={(event) => updateActivePage({ title: event.target.value })} />
+                  <small className={activePage.title.length >= 30 && activePage.title.length <= 60 ? 'seo-length-good' : 'seo-length-warning'}>{numberFormat.format(activePage.title.length)} نویسه</small>
+                </label>
+                <label className="seo-field">
+                  <span>توضیحات متا <small>پیشنهاد: ۱۲۰ تا ۱۶۰ نویسه</small></span>
+                  <textarea value={activePage.description} maxLength={180} rows={4} onChange={(event) => updateActivePage({ description: event.target.value })} />
+                  <small className={activePage.description.length >= 120 && activePage.description.length <= 160 ? 'seo-length-good' : 'seo-length-warning'}>{numberFormat.format(activePage.description.length)} نویسه</small>
+                </label>
+                <label className="seo-field">
+                  <span>کلمهٔ کلیدی هدف</span>
+                  <input value={activePage.focusKeyword} maxLength={80} onChange={(event) => updateActivePage({ focusKeyword: event.target.value })} placeholder="مثلاً خدمات کافی‌نت اصفهان" />
+                  <small>کلمهٔ کلیدی را طبیعی در عنوان و توضیحات به‌کار ببرید؛ از تکرار غیرطبیعی پرهیز کنید.</small>
+                </label>
+                <label className="seo-field">
+                  <span>نشانی Canonical</span>
+                  <input type="url" dir="ltr" value={activePage.canonical} onChange={(event) => updateActivePage({ canonical: event.target.value })} />
+                  <small>نشانی اصلی این صفحه را مشخص کنید تا از محتوای تکراری جلوگیری شود.</small>
+                </label>
+                <div className="seo-index-setting">
+                  <div><strong>اجازهٔ ایندکس صفحه</strong><small>{activePage.indexable ? 'صفحه در نمونهٔ sitemap قرار می‌گیرد.' : 'صفحه در نمونهٔ sitemap قرار نمی‌گیرد.'}</small></div>
+                  <button type="button" role="switch" aria-checked={activePage.indexable} aria-label="اجازهٔ ایندکس صفحه" className={`seo-switch ${activePage.indexable ? 'on' : ''}`} onClick={() => updateActivePage({ indexable: !activePage.indexable })}><i /></button>
+                </div>
+              </section>
+
+              <section className="panel seo-snippet-panel">
+                <div className="seo-panel-heading"><div><h3>پیش‌نمایش نتیجهٔ جست‌وجو</h3><p>نمای تقریبی؛ نمایش نهایی را موتور جست‌وجو تعیین می‌کند.</p></div></div>
+                <div className="seo-search-preview" dir="rtl">
+                  <small dir="ltr">https://xcafinet.ir{activePage.path}</small>
+                  <strong>{activePage.title || 'عنوان صفحه'}</strong>
+                  <p>{activePage.description || 'توضیحات متا برای این صفحه وارد نشده است.'}</p>
+                </div>
+                <div className="seo-social-fields">
+                  <label className="seo-field">
+                    <span>عنوان اشتراک‌گذاری (Open Graph)</span>
+                    <input value={activePage.socialTitle} maxLength={90} onChange={(event) => updateActivePage({ socialTitle: event.target.value })} />
+                  </label>
+                  <label className="seo-field">
+                    <span>توضیحات اشتراک‌گذاری</span>
+                    <textarea value={activePage.socialDescription} maxLength={180} rows={2} onChange={(event) => updateActivePage({ socialDescription: event.target.value })} />
+                  </label>
+                </div>
+                <div className="seo-social-preview"><span className="seo-social-preview-image"><Icon name="globe" size={22} /></span><div><small>xcafinet.ir</small><strong>{activePage.socialTitle || activePage.title}</strong><p>{activePage.socialDescription || activePage.description}</p></div></div>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'technical' && (
+        <div id="seo-panel-technical" className="seo-tab-content" role="tabpanel">
+          <div className="seo-technical-cards">
+            <article className="panel seo-technical-card"><span className="metric-icon purple"><Icon name="lock" size={18} /></span><div><strong>HTTPS و Canonical</strong><small>{isSeoCanonicalValid(activePage.canonical) ? 'نشانی امن و معتبر در صفحهٔ انتخاب‌شده' : 'نشانی canonical را بررسی کنید'}</small></div><b className={isSeoCanonicalValid(activePage.canonical) ? 'good' : 'warning'}>{isSeoCanonicalValid(activePage.canonical) ? 'نمونه: مناسب' : 'نیازمند بررسی'}</b></article>
+            <article className="panel seo-technical-card"><span className="metric-icon blue"><Icon name="browser" size={18} /></span><div><strong>Sitemap XML</strong><small>{numberFormat.format(sitemapPages.length)} نشانی قابل ایندکس در خروجی</small></div><b className="good">پیش‌نمایش آماده</b></article>
+            <article className="panel seo-technical-card"><span className="metric-icon mint"><Icon name="search" size={18} /></span><div><strong>Google Search Console</strong><small>دریافت کلیک و خطا هنوز وصل نشده است.</small></div><b className="warning">متصل نیست</b></article>
+            <article className="panel seo-technical-card"><span className="metric-icon orange"><Icon name="grid" size={18} /></span><div><strong>Schema.org</strong><small>نمونهٔ دادهٔ ساختاریافته برای صفحهٔ انتخاب‌شده</small></div><b className="good">JSON-LD آماده</b></article>
+          </div>
+
+          <div className="seo-technical-grid">
+            <section className="panel seo-code-panel">
+              <div className="seo-panel-heading"><div><h3>پیش‌نمایش robots.txt</h3><p>قواعد نمونه برای خزنده‌های موتور جست‌وجو</p></div><button type="button" className="seo-small-button" onClick={() => { setRobotsText(defaultSeoRobotsText); setFeedback('محتوای نمونهٔ robots.txt بازنشانی شد.') }}>بازنشانی</button></div>
+              <textarea className="seo-code-editor" dir="ltr" spellCheck={false} rows={6} value={robotsText} onChange={(event) => { setRobotsText(event.target.value); setFeedback('') }} aria-label="محتوای نمونه robots.txt" />
+              <div className="seo-code-actions">
+                <span className={robotsStatusIsGood ? 'good' : 'warning'}>{!robotsHasAgent ? 'قانون User-agent وجود ندارد' : robotsBlocksSite ? 'قانون نمونه دسترسی کل سایت را می‌بندد' : 'قواعد پایه پیدا شدند'}</span>
+                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(robotsText, 'robots.txt', 'text/plain;charset=utf-8') ? 'فایل نمونهٔ robots.txt دانلود شد.' : 'دانلود robots.txt انجام نشد.')}><Icon name="download" size={15} /> دانلود robots.txt</button>
+              </div>
+            </section>
+
+            <section className="panel seo-code-panel">
+              <div className="seo-panel-heading"><div><h3>پیش‌نمایش Sitemap XML</h3><p>نشانی‌هایی که در نسخهٔ نمایشی مجاز به ایندکس هستند</p></div><button type="button" className="seo-small-button" onClick={() => setActiveTab('pages')}>مدیریت صفحات</button></div>
+              <pre className="seo-sitemap-preview" dir="ltr">{sitemapXml}</pre>
+              <div className="seo-code-actions">
+                <span>{numberFormat.format(sitemapPages.length)} نشانی در فایل نمونه</span>
+                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(sitemapXml, 'sitemap.xml', 'application/xml;charset=utf-8') ? 'فایل نمونهٔ sitemap.xml دانلود شد.' : 'دانلود sitemap.xml انجام نشد.')}><Icon name="download" size={15} /> دانلود sitemap.xml</button>
+              </div>
+            </section>
+            <section className="panel seo-code-panel seo-schema-panel">
+              <div className="seo-panel-heading"><div><h3>پیش‌نمایش Schema.org (JSON-LD)</h3><p>نمونهٔ دادهٔ ساختاریافتهٔ WebPage بر اساس اطلاعات فعلی</p></div></div>
+              <pre className="seo-sitemap-preview" dir="ltr">{schemaJson}</pre>
+              <div className="seo-code-actions">
+                <span>این کد به سایت منتشرشده اضافه نمی‌شود.</span>
+                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(schemaJson, 'xcafinet-page-schema.jsonld', 'application/ld+json;charset=utf-8') ? 'فایل نمونهٔ Schema.org دانلود شد.' : 'دانلود دادهٔ ساختاریافته انجام نشد.')}><Icon name="download" size={15} /> دانلود JSON-LD</button>
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'keywords' && (
+        <div id="seo-panel-keywords" className="seo-tab-content" role="tabpanel">
+          <section className="panel seo-keywords-panel">
+            <div className="seo-panel-heading">
+              <div><h3>پایش کلیدواژه‌ها</h3><p>رتبه و حجم جست‌وجو در این فهرست کاملاً نمونه هستند.</p></div>
+              <span className="seo-keyword-count">{numberFormat.format(keywords.length)} مورد</span>
+            </div>
+            <form className="seo-keyword-add-form" onSubmit={addKeyword}>
+              <label className="seo-keyword-search">
+                <Icon name="search" size={16} />
+                <input value={keywordSearch} onChange={(event) => setKeywordSearch(event.target.value)} placeholder="جست‌وجو در کلیدواژه‌ها" aria-label="جست‌وجو در کلیدواژه‌ها" />
+              </label>
+              <label className="seo-keyword-add">
+                <input value={keywordDraft} onChange={(event) => setKeywordDraft(event.target.value)} maxLength={80} placeholder="افزودن کلیدواژه" aria-label="کلیدواژهٔ جدید" />
+              </label>
+              <button type="submit" className="seo-action-button primary"><Icon name="plus" size={15} /> افزودن</button>
+            </form>
+            <div className="table-scroll">
+              <table className="seo-keyword-table">
+                <thead><tr><th>کلیدواژه</th><th>رتبهٔ نمونه</th><th>حجم جست‌وجوی نمونه</th><th>قصد جست‌وجو</th><th>روند نمونه</th><th>حذف</th></tr></thead>
+                <tbody>
+                  {filteredKeywords.length === 0 ? (
+                    <tr><td colSpan={6} className="seo-keyword-empty">کلیدواژه‌ای با این عبارت پیدا نشد.</td></tr>
+                  ) : filteredKeywords.map((keyword) => (
+                    <tr key={keyword.term}>
+                      <td><strong>{keyword.term}</strong></td>
+                      <td>{keyword.position}</td>
+                      <td>{keyword.volume}</td>
+                      <td>{keyword.intent}</td>
+                      <td><span className={`seo-keyword-trend ${keyword.trend}`}>{keyword.trend === 'up' ? '↑ رو به رشد' : keyword.trend === 'down' ? '↓ افت' : '→ ثابت'}</span></td>
+                      <td><button type="button" className="seo-keyword-remove" aria-label={`حذف ${keyword.term}`} onClick={() => { setKeywords((current) => current.filter((item) => item.term !== keyword.term)); setFeedback('کلیدواژه از فهرست نمایشی حذف شد.') }}><Icon name="trash" size={15} /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="seo-demo-footnote">برای دادهٔ واقعی رتبه، جست‌وجو و کلیک باید به سرویس آمار موتور جست‌وجو یا ابزار پایش متصل شوید.</p>
+          </section>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function getSeoPageChecks(page: SeoManagedPage) {
+  const titleLength = page.title.trim().length
+  const descriptionLength = page.description.trim().length
+  const keyword = page.focusKeyword.trim().toLocaleLowerCase('fa-IR')
+  const keywordIncluded = keyword.length > 0
+    && `${page.title} ${page.description}`.toLocaleLowerCase('fa-IR').includes(keyword)
+  const canonicalValid = isSeoCanonicalValid(page.canonical)
+  return [
+    { id: 'title', label: 'عنوان صفحه', passed: titleLength >= 30 && titleLength <= 60, detail: `${titleLength} نویسه · محدودهٔ پیشنهادی ۳۰ تا ۶۰`, recommendation: 'عنوانی روشن و یکتا در محدودهٔ پیشنهادی بنویسید و موضوع صفحه را در ابتدای آن بیاورید.' },
+    { id: 'description', label: 'توضیحات متا', passed: descriptionLength >= 120 && descriptionLength <= 160, detail: `${descriptionLength} نویسه · محدودهٔ پیشنهادی ۱۲۰ تا ۱۶۰`, recommendation: 'یک توضیح دقیق و اختصاصی بنویسید که ارزش صفحه را در یک یا دو جمله بیان کند.' },
+    { id: 'keyword', label: 'کلیدواژهٔ هدف', passed: keywordIncluded, detail: keywordIncluded ? 'در عنوان یا توضیحات استفاده شده' : 'در عنوان و توضیحات پیدا نشد', recommendation: 'عبارت هدف را طبیعی و بدون تکرار مصنوعی در متن متا قرار دهید.' },
+    { id: 'canonical', label: 'نشانی Canonical', passed: canonicalValid, detail: canonicalValid ? 'نشانی امن روی دامنهٔ xcafinet.ir' : 'نشانی باید HTTPS و روی دامنهٔ سایت باشد', recommendation: 'نشانی اصلی و یکتای همین صفحه را به‌عنوان canonical ثبت کنید.' },
+    { id: 'indexable', label: 'قابلیت ایندکس', passed: page.indexable, detail: page.indexable ? 'در تنظیم نمونه اجازهٔ ایندکس داده شده' : 'این صفحه در نمونه noindex است', recommendation: 'اگر صفحه باید در جست‌وجو دیده شود، اجازهٔ ایندکس آن را فعال کنید.' },
+  ]
+}
+
+function isSeoCanonicalValid(value: string) {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && url.hostname === 'xcafinet.ir'
+  } catch {
+    return false
+  }
+}
+
+function escapeSeoXml(value: string) {
+  return value.replace(/[<>&'"]/g, (character) => ({
+    '<': '&lt;',
+    '>': '&gt;',
+    '&': '&amp;',
+    "'": '&apos;',
+    '"': '&quot;',
+  })[character] ?? character)
+}
+
+function SiteTrafficAnalyticsPage() {
+  const [period, setPeriod] = useState<'week' | 'month' | 'quarter'>('week')
+  const [chartMetric, setChartMetric] = useState<'visitors' | 'pageViews'>('visitors')
+  const [lastUpdated, setLastUpdated] = useState(() => new Date())
+  const [feedback, setFeedback] = useState('')
+  const numberFormat = new Intl.NumberFormat('fa-IR')
+  const reports = {
+    week: {
+      label: '۷ روز گذشته',
+      visitors: 8426,
+      pageViews: 16782,
+      averageDuration: '۲:۴۸',
+      bounceRate: '۳۸٫۴٪',
+      visitorChange: '+۱۲٫۴٪',
+      pageViewChange: '+۱۶٫۲٪',
+      durationChange: '+۸٫۵٪',
+      bounceChange: '−۳٫۱٪',
+      visitorSeries: [980, 1120, 1050, 1280, 1410, 1190, 1396],
+      pageViewSeries: [1880, 2260, 2050, 2610, 2940, 2410, 2632],
+      chartLabels: ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'],
+    },
+    month: {
+      label: '۳۰ روز گذشته',
+      visitors: 32480,
+      pageViews: 56560,
+      averageDuration: '۲:۵۶',
+      bounceRate: '۳۶٫۸٪',
+      visitorChange: '+۱۸٫۷٪',
+      pageViewChange: '+۲۱٫۳٪',
+      durationChange: '+۱۰٫۴٪',
+      bounceChange: '−۴٫۲٪',
+      visitorSeries: [3500, 4100, 4550, 4800, 5000, 5200, 5330],
+      pageViewSeries: [6300, 7100, 7800, 8300, 8500, 9000, 9560],
+      chartLabels: ['۱–۴', '۵–۸', '۹–۱۲', '۱۳–۱۶', '۱۷–۲۰', '۲۱–۲۴', '۲۵–۳۰'],
+    },
+    quarter: {
+      label: '۹۰ روز گذشته',
+      visitors: 67600,
+      pageViews: 120000,
+      averageDuration: '۳:۰۲',
+      bounceRate: '۳۴٫۹٪',
+      visitorChange: '+۲۶٫۱٪',
+      pageViewChange: '+۳۱٫۸٪',
+      durationChange: '+۱۲٫۱٪',
+      bounceChange: '−۶٫۸٪',
+      visitorSeries: [6900, 7400, 8200, 9000, 10200, 11800, 14100],
+      pageViewSeries: [12200, 13100, 14400, 15900, 18100, 21000, 25300],
+      chartLabels: ['هفتهٔ ۱', 'هفتهٔ ۲', 'هفتهٔ ۳', 'هفتهٔ ۴', 'هفتهٔ ۵', 'هفتهٔ ۶', 'هفتهٔ ۷'],
+    },
+  }
+  const report = reports[period]
+  const chartValues = chartMetric === 'visitors' ? report.visitorSeries : report.pageViewSeries
+  const chartTotal = chartValues.reduce((total, value) => total + value, 0)
+  const chartMaximum = Math.max(...chartValues)
+  const chartCoordinates = chartValues.map((value, index) => ({
+    x: (index / (chartValues.length - 1)) * 650,
+    y: 158 - (value / chartMaximum) * 132,
+  }))
+  const chartLinePath = chartCoordinates
+    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
+    .join(' ')
+  const chartAreaPath = `${chartLinePath} L 650 170 L 0 170 Z`
+  const chartAxisLabels = [chartMaximum, Math.round(chartMaximum * .75), Math.round(chartMaximum * .5), Math.round(chartMaximum * .25), 0]
+  const trafficSources = [
+    { name: 'موتورهای جست‌وجو', share: 36, tone: 'purple' },
+    { name: 'ورود مستقیم', share: 31, tone: 'blue' },
+    { name: 'شبکه‌های اجتماعی', share: 21, tone: 'mint' },
+    { name: 'سایت‌های ارجاع‌دهنده', share: 12, tone: 'orange' },
+  ]
+  const topPages = [
+    { title: 'صفحهٔ خانه', path: '/', share: 29 },
+    { title: 'خدمات کافی‌نت', path: '/services', share: 22 },
+    { title: 'چاپ و تکثیر', path: '/print-copy', share: 18 },
+    { title: 'حساب کاربری', path: '/account', share: 14 },
+    { title: 'رویدادها', path: '/events', share: 9 },
+  ]
+  const devices = [
+    { name: 'موبایل', share: 58, icon: 'phone' as const },
+    { name: 'رایانه', share: 34, icon: 'browser' as const },
+    { name: 'تبلت', share: 8, icon: 'grid' as const },
+  ]
+  const updatedAtLabel = new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(lastUpdated)
+
+  const exportReport = () => {
+    const rows = [
+      ['گزارش نمایشی آمار بازدید سایت', report.label],
+      ['شاخص', 'مقدار'],
+      ['بازدیدکنندگان یکتا', numberFormat.format(report.visitors)],
+      ['بازدید صفحه', numberFormat.format(report.pageViews)],
+      ['میانگین زمان حضور', report.averageDuration],
+      ['نرخ خروج', report.bounceRate],
+      [],
+      ['منبع ورودی', 'سهم', 'بازدیدکننده'],
+      ...trafficSources.map((source) => [source.name, `${source.share}٪`, numberFormat.format(Math.round(report.visitors * source.share / 100))]),
+      [],
+      ['صفحه', 'نشانی', 'بازدید صفحه'],
+      ...topPages.map((page) => [page.title, page.path, numberFormat.format(Math.round(report.pageViews * page.share / 100))]),
+      [],
+      ['روند بازدید', 'بازدیدکنندگان', 'بازدید صفحه'],
+      ...report.chartLabels.map((label, index) => [label, numberFormat.format(report.visitorSeries[index]), numberFormat.format(report.pageViewSeries[index])]),
+      [],
+      ['دستگاه', 'سهم از بازدید'],
+      ...devices.map((device) => [device.name, `${device.share}٪`]),
+    ]
+
+    try {
+      const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
+      const fileUrl = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
+      const downloadLink = document.createElement('a')
+      downloadLink.href = fileUrl
+      downloadLink.download = `xcafinet-traffic-${period}.csv`
+      document.body.appendChild(downloadLink)
+      downloadLink.click()
+      downloadLink.remove()
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000)
+      setFeedback('گزارش نمایشی دانلود شد.')
+    } catch (error) {
+      console.error('Could not export the demo traffic report.', error)
+      setFeedback('دانلود گزارش انجام نشد؛ دوباره تلاش کنید.')
+    }
+  }
+
+  return (
+    <section className="site-traffic-analytics" aria-labelledby="site-traffic-heading">
+      <header className="site-traffic-heading">
+        <div className="catalog-manager-heading">
+          <span className="metric-icon purple"><Icon name="chart" size={19} /></span>
+          <div>
+            <h2 id="site-traffic-heading">آمار بازدید سایت</h2>
+            <p>نمای کلی بازدیدها و رفتار کاربران در سایت</p>
+          </div>
+        </div>
+        <span className="site-traffic-demo-badge"><i /> دادهٔ نمایشی</span>
+      </header>
+
+      <div className="site-traffic-toolbar">
+        <label className="site-traffic-period">
+          <span>بازهٔ گزارش</span>
+          <select aria-label="بازهٔ گزارش آمار بازدید" value={period} onChange={(event) => {
+            const nextPeriod = event.target.value
+            if (nextPeriod === 'week' || nextPeriod === 'month' || nextPeriod === 'quarter') setPeriod(nextPeriod)
+            setFeedback('')
+          }}>
+            <option value="week">۷ روز گذشته</option>
+            <option value="month">۳۰ روز گذشته</option>
+            <option value="quarter">۹۰ روز گذشته</option>
+          </select>
+        </label>
+        <div className="site-traffic-tools">
+          <button type="button" className="site-traffic-tool-button" onClick={() => { setLastUpdated(new Date()); setFeedback('آمار نمایشی به‌روزرسانی شد.') }}>
+            <Icon name="clock" size={15} /> به‌روزرسانی
+          </button>
+          <button type="button" className="site-traffic-tool-button primary" onClick={exportReport}>
+            <Icon name="download" size={15} /> خروجی CSV
+          </button>
+        </div>
+      </div>
+      <div className="site-traffic-updated">
+        <span>آخرین به‌روزرسانی نمایشی: {updatedAtLabel}</span>
+        {feedback && <span role="status">{feedback}</span>}
+      </div>
+
+      <div className="metric-grid site-traffic-metrics">
+        <MetricCard title="بازدیدکنندگان یکتا" value={numberFormat.format(report.visitors)} unit=" نفر" change={report.visitorChange} icon="users" tone="purple" note="در مقایسه با بازهٔ قبل" />
+        <MetricCard title="بازدید صفحه" value={numberFormat.format(report.pageViews)} unit=" صفحه" change={report.pageViewChange} icon="chart" tone="blue" note="مجموع صفحه‌های مشاهده‌شده" />
+        <MetricCard title="میانگین زمان حضور" value={report.averageDuration} unit=" دقیقه" change={report.durationChange} icon="clock" tone="mint" note="مدت حضور در هر بازدید" />
+        <MetricCard title="نرخ خروج" value={report.bounceRate} unit="" change={report.bounceChange} icon="arrow" tone="orange" note="درصد بازدیدهای تک‌صفحه‌ای" />
+      </div>
+
+      <section className="panel site-traffic-chart-panel" aria-labelledby="site-traffic-chart-heading">
+        <div className="site-traffic-panel-heading">
+          <div>
+            <h3 id="site-traffic-chart-heading">روند بازدیدها</h3>
+            <p>{report.label} · مقادیر بر اساس داده‌های نمایشی</p>
+          </div>
+          <div className="site-traffic-chart-switch" role="group" aria-label="نوع دادهٔ نمودار">
+            <button type="button" aria-pressed={chartMetric === 'visitors'} className={chartMetric === 'visitors' ? 'active' : ''} onClick={() => setChartMetric('visitors')}>بازدیدکننده</button>
+            <button type="button" aria-pressed={chartMetric === 'pageViews'} className={chartMetric === 'pageViews' ? 'active' : ''} onClick={() => setChartMetric('pageViews')}>بازدید صفحه</button>
+          </div>
+        </div>
+        <div className="site-traffic-chart-summary">
+          <strong>{numberFormat.format(chartTotal)}</strong>
+          <span>{chartMetric === 'visitors' ? 'بازدیدکننده در این بازه' : 'بازدید صفحه در این بازه'}</span>
+        </div>
+        <div className="site-traffic-chart-area">
+          <div className="site-traffic-y-labels" aria-hidden="true">
+            {chartAxisLabels.map((label, index) => <span key={index}>{numberFormat.format(label)}</span>)}
+          </div>
+          <svg className="site-traffic-chart" viewBox="0 0 650 180" preserveAspectRatio="none" role="img" aria-label={`نمودار ${chartMetric === 'visitors' ? 'بازدیدکنندگان' : 'بازدید صفحه'} در ${report.label}`}>
+            <defs>
+              <linearGradient id="siteTrafficChartFill" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="#7058f4" stopOpacity=".2" />
+                <stop offset="100%" stopColor="#7058f4" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <path className="site-traffic-grid-lines" d="M0 20H650M0 55H650M0 90H650M0 125H650M0 160H650" />
+            <path className="site-traffic-chart-area-fill" d={chartAreaPath} />
+            <path className="site-traffic-chart-line" d={chartLinePath} />
+            {chartCoordinates.map((point, index) => <circle key={index} className="site-traffic-chart-point" cx={point.x} cy={point.y} r="3.5" />)}
+          </svg>
+        </div>
+        <div className="site-traffic-x-labels">
+          {report.chartLabels.map((label) => <span key={label}>{label}</span>)}
+        </div>
+      </section>
+
+      <div className="site-traffic-detail-grid">
+        <section className="panel site-traffic-detail-panel" aria-labelledby="traffic-sources-heading">
+          <div className="site-traffic-panel-heading">
+            <div><h3 id="traffic-sources-heading">منابع ورودی</h3><p>کاربران از چه مسیری وارد سایت شده‌اند</p></div>
+          </div>
+          <div className="site-traffic-breakdown">
+            {trafficSources.map((source) => (
+              <div className="site-traffic-breakdown-row" key={source.name}>
+                <div className="site-traffic-breakdown-label">
+                  <strong>{source.name}</strong>
+                  <span>{numberFormat.format(Math.round(report.visitors * source.share / 100))} نفر · {numberFormat.format(source.share)}٪</span>
+                </div>
+                <div className="site-traffic-progress"><i className={source.tone} style={{ width: `${source.share}%` }} /></div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="panel site-traffic-detail-panel" aria-labelledby="traffic-devices-heading">
+          <div className="site-traffic-panel-heading">
+            <div><h3 id="traffic-devices-heading">دستگاه کاربران</h3><p>سهم دستگاه‌ها از بازدیدهای ثبت‌شده</p></div>
+          </div>
+          <div className="site-traffic-device-list">
+            {devices.map((device) => (
+              <div className="site-traffic-device-row" key={device.name}>
+                <span className="site-traffic-device-icon"><Icon name={device.icon} size={16} /></span>
+                <strong>{device.name}</strong>
+                <span>{numberFormat.format(device.share)}٪</span>
+                <div className="site-traffic-progress"><i style={{ width: `${device.share}%` }} /></div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <section className="panel site-traffic-pages-panel" aria-labelledby="top-pages-heading">
+        <div className="site-traffic-panel-heading">
+          <div><h3 id="top-pages-heading">صفحه‌های پربازدید</h3><p>صفحه‌هایی که بیشترین مشاهده را داشته‌اند</p></div>
+        </div>
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>صفحه</th><th>نشانی</th><th>بازدید صفحه</th><th>سهم از کل</th></tr></thead>
+            <tbody>
+              {topPages.map((page) => (
+                <tr key={page.path}>
+                  <td>{page.title}</td>
+                  <td dir="ltr" className="site-traffic-page-path">{page.path}</td>
+                  <td>{numberFormat.format(Math.round(report.pageViews * page.share / 100))}</td>
+                  <td>{numberFormat.format(page.share)}٪</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p className="site-traffic-demo-note" role="note">
+        این آمار صرفاً نمایشی است و از رفتار واقعی کاربران جمع‌آوری نمی‌شود. برای گزارش واقعی باید ابزار تحلیل بازدید به سایت متصل شود.
+      </p>
+    </section>
   )
 }
 
