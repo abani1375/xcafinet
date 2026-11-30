@@ -163,6 +163,21 @@
   line-height: 1.9;
 }
 
+.otp-change-contact-button {
+  display: block;
+  margin: 2px auto 0;
+  padding: 2px 8px;
+  border: 0;
+  color: #b6c4c0;
+  background: transparent;
+  font-size: 12px;
+}
+
+.otp-change-contact-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .otp-phone {
   display: inline-block;
   color: #a5a8af;

@@ -5,12 +5,14 @@ import persian from 'react-date-object/calendars/persian'
 import persianFa from 'react-date-object/locales/persian_fa'
 import './App.css'
 import OtpVerification from './OtpVerification'
+import { apiRequest, logoutFromApi, refreshAuthSession, requestLoginOtp, type AccountUser, type AuthSession } from './api'
 
 // Vite wraps this CommonJS package's exports, so render its nested React component.
 type PersianDatePickerProps = Omit<CalendarProps, 'onChange'> & DatePickerProps
 const DatePicker = (DatePickerModule as unknown as { default: ForwardRefExoticComponent<PersianDatePickerProps & RefAttributes<DatePickerRef>> }).default
 
 type Role = 'user' | 'operator' | 'admin'
+type LoginState = { pageOpen: boolean }
 type ServiceView = 'categories' | 'all'
 type Theme = 'light' | 'dark'
 const getDemoPrintOrderMenuPortalTarget = () => {
@@ -78,6 +80,12 @@ type SmsOtpSettings = {
 type SocialNetwork = { id: string; url: string; icon: string }
 type ContactInfo = { address: string; phone: string; mapUrl: string }
 type PrintMode = 'blackAndWhite' | 'color'
+
+function roleFromAccountRole(role: AccountUser['role']): Role {
+  if (role === 'ADMIN') return 'admin'
+  if (role === 'OPERATOR') return 'operator'
+  return 'user'
+}
 const smsOtpStorageKey = 'xcafinet-demo-sms-otp-settings'
 const smsProviderOptions: { id: SmsProvider; label: string }[] = [
   { id: 'kavenegar', label: 'کاوه‌نگار' },
@@ -481,11 +489,8 @@ type StoredAdminUser = Omit<AdminUser, 'isOnline'> & { isOnline?: boolean }
 type NewAdminUser = Omit<AdminUser, 'id' | 'isOnline'>
 type OperatorBlockedServices = Record<string, string[]>
 
-const catalogStorageKey = 'xcafinet-service-catalog-rial'
-const legacyCatalogStorageKey = 'xcafinet-service-catalog'
 const cartStorageKey = 'xcafinet-cart-rial'
 const legacyCartStorageKey = 'xcafinet-cart'
-const eventsStorageKey = 'xcafinet-events'
 const adminUsersStorageKey = 'xcafinet-admin-users'
 const adminOperatorsStorageKey = 'xcafinet-admin-operators'
 const operatorBlockedServicesStorageKey = 'xcafinet-operator-blocked-services'
@@ -563,88 +568,10 @@ const profileImagesStorageKey = 'xcafinet-profile-images'
 const maxBirthDate = new Date()
 const themeStorageKey = 'xcafinet-theme'
 const siteStyleStorageKey = 'xcafinet-site-style'
-const authStateStorageKey = 'xcafinet-auth-state'
-const defaultCatalog: ServiceCatalogData = {
-  categories: [
-    { id: 'design', name: 'طراحی و برندینگ', description: 'از ایده تا هویت بصری ماندگار' },
-    { id: 'web', name: 'توسعه وب‌سایت', description: 'تجربه‌ای حرفه‌ای برای کسب‌وکار تو' },
-    { id: 'support', name: 'مشاوره و پشتیبانی', description: 'همراهی در تمام قدم‌های مسیر' },
-  ],
-  services: [
-    { id: 'design-identity', categoryId: 'design', name: 'طراحی هویت بصری', description: 'طراحی یک هویت بصری یکپارچه برای برند شما', price: 14500000 },
-    { id: 'web-development', categoryId: 'web', name: 'طراحی و توسعه وب‌سایت', description: 'طراحی وب‌سایت متناسب با نیاز کسب‌وکار شما', price: 38000000 },
-    { id: 'customer-support', categoryId: 'support', name: 'مشاوره و پشتیبانی', description: 'همراهی و پاسخ‌گویی به پرسش‌های شما', price: 2800000 },
-  ],
-}
-
-function isCatalogCategory(value: unknown): value is CatalogCategory {
-  return typeof value === 'object'
-    && value !== null
-    && 'id' in value
-    && 'name' in value
-    && 'description' in value
-    && typeof value.id === 'string'
-    && typeof value.name === 'string'
-    && typeof value.description === 'string'
-    && (!('icon' in value) || typeof value.icon === 'string')
-}
-
-function isCatalogService(value: unknown): value is CatalogService {
-  return typeof value === 'object'
-    && value !== null
-    && 'id' in value
-    && 'categoryId' in value
-    && 'name' in value
-    && 'description' in value
-    && 'price' in value
-    && typeof value.id === 'string'
-    && typeof value.categoryId === 'string'
-    && typeof value.name === 'string'
-    && typeof value.description === 'string'
-    && typeof value.price === 'number'
-    && Number.isSafeInteger(value.price)
-    && value.price > 0
-    && (!('icon' in value) || typeof value.icon === 'string')
-}
-
-function isServiceCatalogData(value: unknown): value is ServiceCatalogData {
-  return typeof value === 'object'
-    && value !== null
-    && 'categories' in value
-    && 'services' in value
-    && Array.isArray(value.categories)
-    && value.categories.every(isCatalogCategory)
-    && Array.isArray(value.services)
-    && value.services.every(isCatalogService)
-}
-
 function tomanToRial(price: number): number {
   const rialPrice = price * 10
   if (!Number.isSafeInteger(rialPrice)) throw new Error('A stored toman price is too large to convert safely.')
   return rialPrice
-}
-
-function loadServiceCatalog(): ServiceCatalogData {
-  try {
-    const currentStored = localStorage.getItem(catalogStorageKey)
-    const stored = currentStored ?? localStorage.getItem(legacyCatalogStorageKey)
-    if (stored === null) return defaultCatalog
-
-    const parsed: unknown = JSON.parse(stored)
-    if (isServiceCatalogData(parsed)) {
-      if (currentStored !== null) return parsed
-      return {
-        ...parsed,
-        services: parsed.services.map((service) => ({ ...service, price: tomanToRial(service.price) })),
-      }
-    }
-
-    console.error('Stored service catalog has an invalid format; using the starter catalog.')
-  } catch (error) {
-    console.error('Could not load the saved service catalog.', error)
-  }
-
-  return defaultCatalog
 }
 
 function isDateOnly(value: unknown): value is string {
@@ -887,44 +814,94 @@ function loadOperatorBlockedServices(): OperatorBlockedServices {
   }
 }
 
-function isAppEvent(value: unknown): value is AppEvent {
-  return typeof value === 'object'
-    && value !== null
-    && 'id' in value
-    && 'title' in value
-    && 'startDate' in value
-    && 'endDate' in value
-    && typeof value.id === 'string'
-    && typeof value.title === 'string'
-    && value.title.trim().length > 0
-    && isDateOnly(value.startDate)
-    && isDateOnly(value.endDate)
-    && value.startDate <= value.endDate
-    && (!('categoryId' in value) || typeof value.categoryId === 'string')
-    && (!('serviceId' in value) || typeof value.serviceId === 'string')
-}
-
-function loadEvents(): AppEvent[] {
-  try {
-    const stored = localStorage.getItem(eventsStorageKey)
-    if (stored === null) return []
-
-    const parsed: unknown = JSON.parse(stored)
-    if (Array.isArray(parsed) && parsed.every(isAppEvent)) return parsed
-
-    console.error('Stored events have an invalid format; starting with an empty list.')
-  } catch (error) {
-    console.error('Could not load the saved events.', error)
-  }
-
-  return []
-}
-
 function dateToIso(date: Date): string {
   const year = date.getFullYear().toString().padStart(4, '0')
   const month = (date.getMonth() + 1).toString().padStart(2, '0')
   const day = date.getDate().toString().padStart(2, '0')
   return `${year}-${month}-${day}`
+}
+
+function mapApiCatalog(value: unknown): ServiceCatalogData {
+  if (!Array.isArray(value)) throw new Error('ساختار فهرست خدمات از سرور معتبر نیست.')
+
+  const categories: CatalogCategory[] = []
+  const services: CatalogService[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null
+      || !('id' in entry) || typeof entry.id !== 'string'
+      || !('name' in entry) || typeof entry.name !== 'string'
+      || !('description' in entry) || typeof entry.description !== 'string'
+      || !('services' in entry) || !Array.isArray(entry.services)
+      || ('icon' in entry && entry.icon !== null && typeof entry.icon !== 'string')) {
+      throw new Error('ساختار دسته‌بندی خدمات از سرور معتبر نیست.')
+    }
+
+    categories.push({
+      id: entry.id,
+      name: entry.name,
+      description: entry.description,
+      ...('icon' in entry && typeof entry.icon === 'string' ? { icon: entry.icon } : {}),
+    })
+
+    for (const service of entry.services) {
+      if (typeof service !== 'object' || service === null
+        || !('id' in service) || typeof service.id !== 'string'
+        || !('categoryId' in service) || typeof service.categoryId !== 'string'
+        || !('name' in service) || typeof service.name !== 'string'
+        || !('description' in service) || typeof service.description !== 'string'
+        || !('priceRial' in service) || typeof service.priceRial !== 'string' || !/^\d{1,15}$/.test(service.priceRial)
+        || ('icon' in service && service.icon !== null && typeof service.icon !== 'string')) {
+        throw new Error('ساختار یکی از خدمات از سرور معتبر نیست.')
+      }
+
+      const price = Number(service.priceRial)
+      if (!Number.isSafeInteger(price) || price <= 0) throw new Error('قیمت یکی از خدمات خارج از محدودهٔ مجاز است.')
+      services.push({
+        id: service.id,
+        categoryId: service.categoryId,
+        name: service.name,
+        description: service.description,
+        price,
+        ...('icon' in service && typeof service.icon === 'string' ? { icon: service.icon } : {}),
+      })
+    }
+  }
+
+  return { categories, services }
+}
+
+function mapApiEvents(value: unknown): AppEvent[] {
+  if (!Array.isArray(value)) throw new Error('ساختار رویدادها از سرور معتبر نیست.')
+  return value.map((entry) => {
+    if (typeof entry !== 'object' || entry === null
+      || !('id' in entry) || typeof entry.id !== 'string'
+      || !('title' in entry) || typeof entry.title !== 'string'
+      || !('startAt' in entry) || typeof entry.startAt !== 'string'
+      || !('endAt' in entry) || typeof entry.endAt !== 'string'
+      || ('categoryId' in entry && entry.categoryId !== null && typeof entry.categoryId !== 'string')
+      || ('serviceId' in entry && entry.serviceId !== null && typeof entry.serviceId !== 'string')) {
+      throw new Error('ساختار یکی از رویدادها از سرور معتبر نیست.')
+    }
+
+    const startDate = entry.startAt.slice(0, 10)
+    const endDate = entry.endAt.slice(0, 10)
+    if (!Number.isFinite(new Date(entry.startAt).getTime())
+      || !Number.isFinite(new Date(entry.endAt).getTime())
+      || !isDateOnly(startDate)
+      || !isDateOnly(endDate)
+      || startDate > endDate) {
+      throw new Error('تاریخ یکی از رویدادها از سرور معتبر نیست.')
+    }
+
+    return {
+      id: entry.id,
+      title: entry.title,
+      startDate,
+      endDate,
+      ...(typeof entry.categoryId === 'string' ? { categoryId: entry.categoryId } : {}),
+      ...(typeof entry.serviceId === 'string' ? { serviceId: entry.serviceId } : {}),
+    }
+  })
 }
 
 function dateFromIso(value: string): Date {
@@ -1815,7 +1792,9 @@ function createCatalogIcon(file: File): Promise<string> {
         const context = canvas.getContext('2d')
         if (!context) throw new Error('امکان آماده‌سازی آیکن وجود ندارد.')
         context.drawImage(image, 0, 0, canvas.width, canvas.height)
-        resolve(canvas.toDataURL('image/webp', .82))
+        const icon = canvas.toDataURL('image/webp', .82)
+        if (icon.length > 20_000) throw new Error('حجم آیکن پس از فشرده‌سازی هنوز بیشتر از حد مجاز است.')
+        resolve(icon)
       } catch (error) {
         reject(error instanceof Error ? error : new Error('آیکن بارگذاری نشد.'))
       } finally {
@@ -2154,14 +2133,30 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
   notice: string
   canReturn: boolean
   onBack: () => void
-  onLogin: () => void
+  onLogin: (session: AuthSession) => void
 }) {
   const [step, setStep] = useState<'contact' | 'otp'>('contact')
   const [contact, setContact] = useState('')
+  const [challengeId, setChallengeId] = useState('')
+  const [resendAfterSeconds, setResendAfterSeconds] = useState(60)
+  const [isRequestingCode, setIsRequestingCode] = useState(false)
+  const [requestError, setRequestError] = useState('')
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    setStep('otp')
+    if (isRequestingCode) return
+    setIsRequestingCode(true)
+    setRequestError('')
+    try {
+      const challenge = await requestLoginOtp(contact)
+      setChallengeId(challenge.challengeId)
+      setResendAfterSeconds(challenge.resendAfterSeconds)
+      setStep('otp')
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : 'ارسال کد ورود انجام نشد.')
+    } finally {
+      setIsRequestingCode(false)
+    }
   }
 
   return (
@@ -2209,37 +2204,45 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
           <div className="login-form-heading login-form-heading-contact">
             <span>خوش برگشتی</span>
             <h2 id="login-title">ورود به حساب</h2>
-            <p>شماره همراه یا ایمیلت را وارد کن.</p>
+            <p>شمارهٔ همراهت را وارد کن تا کد ورود برایت پیامک شود.</p>
           </div>
           <h2 className="login-mobile-title" aria-hidden="true">ورود به کافی‌نت ایکس</h2>
-          <form className="login-form" onSubmit={handleSubmit}>
+          <form className="login-form" onSubmit={(event) => { void handleSubmit(event) }}>
             <label className="login-field">
-              <span>شماره همراه یا ایمیل</span>
+              <span>شمارهٔ همراه</span>
               <input
-                type="text"
-                name="contact"
-                autoComplete="username"
-                placeholder="مثلاً ۰۹۱۲۱۲۳۴۵۶۷ یا name@example.com"
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                inputMode="tel"
+                placeholder="مثلاً ۰۹۱۲۱۲۳۴۵۶۷"
                 value={contact}
                 onChange={(event) => setContact(event.target.value)}
                 required
               />
             </label>
-            {notice && <p className="login-notice" role="alert">{notice}</p>}
-            <button className="login-submit-button" type="submit">
-              <span>دریافت کد ورود</span>
+            {(requestError || notice) && <p className="login-notice" role="alert">{requestError || notice}</p>}
+            <button className="login-submit-button" type="submit" disabled={isRequestingCode}>
+              <span>{isRequestingCode ? 'در حال ارسال کد…' : 'دریافت کد ورود'}</span>
               <Icon name="arrow" size={17} />
             </button>
           </form>
           <div className="login-mobile-showcase-details">
             <LoginShowcaseDetails mobile />
           </div>
-          <p className="login-demo-note">ارسال و بررسی واقعی کد پس از اتصال سرویس پیامک و ایمیل فعال می‌شود؛ این صفحه فعلاً نمایشی است.</p>
+          <p className="login-demo-note">برای ورود، سرویس پیامک باید روی سرور فعال باشد.</p>
           <div className="login-form-footer"><span><Icon name="check" size={14} /> تجربه‌ای ساده و یکپارچه</span><span>کافی‌نت ایکس</span></div>
           </div>
           {step === 'otp' && (
             <div className="login-otp-content">
-              <OtpVerification contact={contact} embedded onContinue={onLogin} />
+              <OtpVerification
+                contact={contact}
+                challengeId={challengeId}
+                resendAfterSeconds={resendAfterSeconds}
+                embedded
+                onBack={() => setStep('contact')}
+                onContinue={onLogin}
+              />
             </div>
           )}
         </div>
@@ -2695,12 +2698,43 @@ function AnimatedLogoutButton({ onLogout, label = 'خروج از سایت' }: { 
   )
 }
 
+const analyticsVisitorStorageKey = 'xcafinet.analyticsVisitorId'
+
+function getAnalyticsVisitorId() {
+  const savedId = localStorage.getItem(analyticsVisitorStorageKey)
+  if (savedId && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(savedId)) return savedId
+
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  const visitorId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  localStorage.setItem(analyticsVisitorStorageKey, visitorId)
+  return visitorId
+}
+
+function analyticsPathSegment(label: string) {
+  return label.normalize('NFKC').trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^\p{L}\p{N}_~.-]/gu, '')
+    .replace(/^-+|-+$/g, '') || 'other'
+}
+
+function getAnalyticsPagePath(activeNav: string, activePage: string) {
+  const section = analyticsPathSegment(activeNav)
+  if (activeNav === 'حساب کاربری' || activeNav === 'خانه') {
+    return `/${section}/${analyticsPathSegment(activePage)}`
+  }
+  return `/${section}`
+}
+
 function App() {
   const [role, setRole] = useState<Role>('user')
+  const [accountUser, setAccountUser] = useState<AccountUser | null>(null)
   const walletLedger = useWalletLedger()
   const pendingWithdrawalCount = walletLedger.withdrawals.filter((request) => request.status === 'pending').length
   const [profileImages, setProfileImages] = useState<Partial<Record<Role, string>>>(loadProfileImages)
-  const [loginState, setLoginState] = useState<LoginState>(loadLoginState)
+  const [loginState, setLoginState] = useState<LoginState>({ pageOpen: false })
   const [loginNotice, setLoginNotice] = useState('')
   const [collapsedSidebars, setCollapsedSidebars] = useState<Record<Role, boolean>>({
     user: false,
@@ -2731,8 +2765,10 @@ function App() {
     })
   }
   const [serviceView, setServiceView] = useState<ServiceView>('all')
-  const [catalog, setCatalog] = useState(loadServiceCatalog)
-  const [events, setEvents] = useState(loadEvents)
+  const [catalog, setCatalog] = useState<ServiceCatalogData>({ categories: [], services: [] })
+  const [events, setEvents] = useState<AppEvent[]>([])
+  const [publicDataLoading, setPublicDataLoading] = useState(true)
+  const [publicDataError, setPublicDataError] = useState('')
   const [cart, setCart] = useState(loadCart)
   const [demoOrders, setDemoOrders] = useState(loadDemoOrders)
   const [adminOperators, setAdminOperators] = useState(() => loadAdminPeople(adminOperatorsStorageKey, 'admin operators'))
@@ -2752,6 +2788,49 @@ function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [supportMenuOpen, setSupportMenuOpen] = useState(false)
   const [supportWidgetError, setSupportWidgetError] = useState('')
+  const reloadCatalog = async () => {
+    const response = await apiRequest<unknown>('/catalog')
+    setCatalog(mapApiCatalog(response))
+    setPublicDataError('')
+  }
+  const reloadEvents = async () => {
+    const response = await apiRequest<unknown>('/events')
+    setEvents(mapApiEvents(response))
+    setPublicDataError('')
+  }
+  useEffect(() => {
+    let active = true
+    void Promise.all([
+      apiRequest<unknown>('/catalog').then(mapApiCatalog),
+      apiRequest<unknown>('/events').then(mapApiEvents),
+    ]).then(([nextCatalog, nextEvents]) => {
+      if (!active) return
+      setCatalog(nextCatalog)
+      setEvents(nextEvents)
+      setPublicDataError('')
+    }).catch((error: unknown) => {
+      if (!active) return
+      console.error('Could not load the public catalog and events.', error)
+      setPublicDataError(error instanceof Error ? error.message : 'دریافت خدمات و رویدادها از سرور انجام نشد.')
+    }).finally(() => {
+      if (active) setPublicDataLoading(false)
+    })
+    return () => { active = false }
+  }, [])
+  useEffect(() => {
+    let active = true
+    void refreshAuthSession().then((session) => {
+      if (!active || !session) return
+      setAccountUser(session.user)
+      setRole(roleFromAccountRole(session.user.role))
+      setLoginState({ pageOpen: false })
+    }).catch((error: unknown) => {
+      if (!active) return
+      console.error('Could not restore the authenticated account session.', error)
+      setLoginNotice('وضعیت ورود از سرور دریافت نشد؛ برای ادامه دوباره وارد شوید.')
+    })
+    return () => { active = false }
+  }, [])
   const operatorsForAssignment = adminOperators.length > 0 ? adminOperators : demoOperators
   const operatorIds = useMemo(() => [...new Set([...demoOperators.map((operator) => operator.id), ...adminOperators.map((operator) => operator.id)])], [adminOperators])
 
@@ -2811,6 +2890,22 @@ function App() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [activeNav, activePage])
+
+  useEffect(() => {
+    try {
+      void apiRequest<void>('/analytics/page-view', {
+        method: 'POST',
+        body: JSON.stringify({
+          visitorId: getAnalyticsVisitorId(),
+          path: getAnalyticsPagePath(activeNav, activePage),
+        }),
+      }).catch((cause: unknown) => {
+        console.error('Could not record the page view.', cause)
+      })
+    } catch (cause) {
+      console.error('Could not prepare page-view analytics.', cause)
+    }
   }, [activeNav, activePage])
 
   useEffect(() => {
@@ -3019,61 +3114,41 @@ function App() {
     setLoginState((current) => ({ ...current, pageOpen: true }))
   }
 
-  const handleDemoLogin = () => {
-    try {
-      localStorage.setItem(authStateStorageKey, 'signed-in')
-    } catch (error) {
-      console.error('Could not save the login state.', error)
-      setLoginNotice('ورود انجام نشد؛ وضعیت حساب در این مرورگر ذخیره نشد.')
+  const openAccountPage = () => {
+    if (!accountUser) {
+      openLoginPage()
       return
     }
+    setActivePage('داشبورد')
+    setActiveNav('حساب کاربری')
+  }
 
+  const handleLogin = (session: AuthSession) => {
+    setAccountUser(session.user)
+    setRole(roleFromAccountRole(session.user.role))
     setLoginNotice('')
-    setLoginState({ authenticated: true, pageOpen: false })
+    setLoginState({ pageOpen: false })
+    setActivePage('داشبورد')
+    setActiveNav('حساب کاربری')
   }
 
-  const handleLogout = () => {
-    let notice = ''
+  const handleLogout = async () => {
     try {
-      localStorage.setItem(authStateStorageKey, 'signed-out')
+      await logoutFromApi()
     } catch (error) {
-      console.error('Could not save the signed-out state.', error)
-      notice = 'خروج انجام شد، اما وضعیت آن در مرورگر ذخیره نشد.'
+      console.error('The server could not revoke the current session.', error)
+      setLoginNotice('سرور خروج را تأیید نکرد؛ نشست این دستگاه ممکن است هنوز روی سرور معتبر باشد.')
+      setAccountUser(null)
+      setRole('user')
+      setLoginState({ pageOpen: true })
+      setActiveNav('خدمات')
+      return
     }
-
-    setLoginNotice(notice)
-    setLoginState({ authenticated: false, pageOpen: true })
+    setAccountUser(null)
+    setRole('user')
+    setLoginState({ pageOpen: false })
+    setActiveNav('خدمات')
   }
-
-  type LoginState = { authenticated: boolean; pageOpen: boolean }
-
-  function loadLoginState(): LoginState {
-    try {
-      const stored = localStorage.getItem(authStateStorageKey)
-      if (stored === 'signed-out') return { authenticated: false, pageOpen: true }
-      if (stored === null || stored === 'signed-in') return { authenticated: true, pageOpen: false }
-      console.error('Stored login state is invalid; opening the app in its default state.')
-    } catch (error) {
-      console.error('Could not load the saved login state.', error)
-    }
-    return { authenticated: true, pageOpen: false }
-  }
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(catalogStorageKey, JSON.stringify(catalog))
-    } catch (error) {
-      console.error('Could not save the service catalog.', error)
-    }
-  }, [catalog])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(eventsStorageKey, JSON.stringify(events))
-    } catch (error) {
-      console.error('Could not save the events.', error)
-    }
-  }, [events])
 
   useEffect(() => {
     try {
@@ -3128,54 +3203,101 @@ function App() {
     }
   }, [supportMenuOpen])
 
-  const addCategory = (category: CatalogCategory) => {
-    setCatalog((current) => ({ ...current, categories: [...current.categories, category] }))
+  const addCategory = async (category: CatalogCategory): Promise<CatalogCategory> => {
+    const created = await apiRequest<{ id: string }>('/admin/service-categories', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: category.name,
+        description: category.description,
+        icon: category.icon ?? '',
+        sortOrder: catalog.categories.length,
+      }),
+    })
+    if (!created.id) throw new Error('سرور دسته‌بندی را ایجاد کرد اما شناسهٔ آن را برنگرداند.')
+    await reloadCatalog()
+    return { ...category, id: created.id }
   }
 
-  const updateCategory = (updatedCategory: CatalogCategory) => {
-    setCatalog((current) => ({
-      ...current,
-      categories: current.categories.map((category) => category.id === updatedCategory.id ? updatedCategory : category),
-    }))
+  const updateCategory = async (updatedCategory: CatalogCategory): Promise<void> => {
+    await apiRequest(`/admin/service-categories/${encodeURIComponent(updatedCategory.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: updatedCategory.name,
+        description: updatedCategory.description,
+        icon: updatedCategory.icon ?? '',
+      }),
+    })
+    await reloadCatalog()
   }
 
-  const deleteCategory = (categoryId: string) => {
+  const deleteCategory = async (categoryId: string): Promise<void> => {
     const serviceIds = new Set(catalog.services.filter((service) => service.categoryId === categoryId).map((service) => service.id))
-    setCatalog((current) => ({
-      categories: current.categories.filter((category) => category.id !== categoryId),
-      services: current.services.filter((service) => service.categoryId !== categoryId),
-    }))
+    await apiRequest(`/admin/service-categories/${encodeURIComponent(categoryId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive: false }),
+    })
+    await reloadCatalog()
     setCart((current) => current.filter((item) => !serviceIds.has(item.serviceId)))
   }
 
-  const addService = (service: CatalogService) => {
-    setCatalog((current) => ({ ...current, services: [...current.services, service] }))
+  const addService = async (service: CatalogService): Promise<void> => {
+    await apiRequest('/admin/services', {
+      method: 'POST',
+      body: JSON.stringify({
+        categoryId: service.categoryId,
+        name: service.name,
+        description: service.description,
+        priceRial: String(service.price),
+        icon: service.icon ?? '',
+        isActive: true,
+      }),
+    })
+    await reloadCatalog()
   }
 
-  const addEvent = (event: AppEvent) => {
-    setEvents((current) => [...current, event])
+  const addEvent = async (event: AppEvent): Promise<void> => {
+    await apiRequest('/admin/events', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: event.title,
+        startAt: `${event.startDate}T00:00:00.000Z`,
+        endAt: `${event.endDate}T23:59:59.999Z`,
+        ...(event.categoryId ? { categoryId: event.categoryId } : {}),
+        ...(event.serviceId ? { serviceId: event.serviceId } : {}),
+      }),
+    })
+    await reloadEvents()
   }
 
-  const deleteEvent = (eventId: string) => {
-    setEvents((current) => current.filter((event) => event.id !== eventId))
+  const deleteEvent = async (eventId: string): Promise<void> => {
+    await apiRequest(`/admin/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' })
+    await reloadEvents()
   }
 
-  const updateService = (updatedService: CatalogService) => {
-    setCatalog((current) => ({
-      ...current,
-      services: current.services.map((service) => service.id === updatedService.id ? updatedService : service),
-    }))
+  const updateService = async (updatedService: CatalogService): Promise<void> => {
+    await apiRequest(`/admin/services/${encodeURIComponent(updatedService.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        categoryId: updatedService.categoryId,
+        name: updatedService.name,
+        description: updatedService.description,
+        priceRial: String(updatedService.price),
+        icon: updatedService.icon ?? '',
+      }),
+    })
+    await reloadCatalog()
     const categoryName = catalog.categories.find((category) => category.id === updatedService.categoryId)?.name
     setCart((current) => current.map((item) => item.serviceId === updatedService.id
       ? { ...item, name: updatedService.name, description: updatedService.description, price: updatedService.price, ...(categoryName ? { categoryName } : {}) }
       : item))
   }
 
-  const deleteService = (serviceId: string) => {
-    setCatalog((current) => ({
-      ...current,
-      services: current.services.filter((service) => service.id !== serviceId),
-    }))
+  const deleteService = async (serviceId: string): Promise<void> => {
+    await apiRequest(`/admin/services/${encodeURIComponent(serviceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive: false }),
+    })
+    await reloadCatalog()
     setCart((current) => current.filter((item) => item.serviceId !== serviceId))
   }
 
@@ -3536,6 +3658,7 @@ function App() {
   }
 
   const switchRole = (nextRole: Role) => {
+    if (accountUser?.role !== 'ADMIN') return
     setRole(nextRole)
     setActivePage('داشبورد')
     setActiveNav('حساب کاربری')
@@ -3610,16 +3733,19 @@ function App() {
     </>
   )
 
-  if (loginState.pageOpen) {
+  if (loginState.pageOpen || (!accountUser && activeNav === 'حساب کاربری')) {
     return (
       <div className="app-shell login-shell" data-theme={theme} data-site-style={siteStyle} dir="rtl">
         <LoginPage
           theme={theme}
           onToggleTheme={toggleTheme}
           notice={loginNotice}
-          canReturn={loginState.authenticated}
-          onBack={() => setLoginState((current) => ({ ...current, pageOpen: false }))}
-          onLogin={handleDemoLogin}
+          canReturn
+          onBack={() => {
+            setLoginState((current) => ({ ...current, pageOpen: false }))
+            if (!accountUser) setActiveNav('خدمات')
+          }}
+          onLogin={handleLogin}
         />
       </div>
     )
@@ -3675,10 +3801,9 @@ function App() {
                 <Icon name="cart" size={19} />
                 {cartCount > 0 && <span className="cart-count">{new Intl.NumberFormat('fa-IR').format(cartCount)}</span>}
               </button>
-              <button type="button" className="header-login-button" onClick={openLoginPage}><Icon name="user" size={16} /><span>ورود</span></button>
-              <button className="profile-chip" onClick={() => { setActiveNav('حساب کاربری'); setActivePage('داشبورد') }}>
-                <span className="avatar avatar-user">{profileImages.user ? <img src={profileImages.user} alt="" /> : 'ن'}</span>
-                <span className="profile-copy"><strong>نگار محمدی</strong></span>
+              <button type="button" className="profile-chip" onClick={openAccountPage} aria-label="حساب کاربری">
+                <span className={`avatar avatar-${role}`}>{profileImages[role] ? <img src={profileImages[role]} alt="" /> : accountUser?.fullName?.trim().charAt(0) || 'ح'}</span>
+                <span className="profile-copy"><strong>{accountUser?.fullName || 'حساب کاربری'}</strong></span>
                 <span className="chevron">⌄</span>
               </button>
           </div>
@@ -3704,7 +3829,7 @@ function App() {
           <img className="brand-wordmark" src="/kafinet-x-wordmark.webp" alt="" />
         </a>
         <div className="compact-header-actions">
-          <button type="button" className="compact-login-button" onClick={openLoginPage}><Icon name="user" size={16} /><span>ورود</span></button>
+          <button type="button" className="compact-login-button" onClick={openAccountPage}><Icon name="user" size={16} /><span>حساب کاربری</span></button>
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
           <div className="compact-support-wrap" ref={compactSupportMenuRef}>
             <button className="compact-support-button" type="button" aria-label="پشتیبانی" aria-haspopup="menu" aria-expanded={supportMenuOpen} onClick={() => setSupportMenuOpen((current) => !current)}>
@@ -3714,6 +3839,9 @@ function App() {
           </div>
         </div>
       </header>
+
+      {publicDataLoading && <p className="catalog-feedback" role="status">در حال دریافت خدمات و رویدادها از سرور…</p>}
+      {publicDataError && <p className="catalog-feedback error" role="alert">{publicDataError}</p>}
 
       {isServices ? (
         <>
@@ -3756,16 +3884,18 @@ function App() {
                   <span className="online-dot" />
                 </div>
               </div>
-              <div className="account-name">{role === 'admin' ? 'آرمان رضایی' : role === 'operator' ? 'سارا احمدی' : 'نگار محمدی'}</div>
-              <div className="account-email">{role === 'admin' ? 'admin@xcafinet.ir' : role === 'operator' ? 'sara@xcafinet.ir' : 'negar@email.com'}</div>
-              <div className="role-switcher" aria-label="انتخاب پنل">
-                {(['user', 'operator', 'admin'] as Role[]).map((item) => (
-                <button key={item} type="button" className={role === item ? 'selected' : ''} aria-label={roleLabels[item]} title={roleLabels[item]} onClick={() => switchRole(item)}>
-                  <Icon name={item === 'user' ? 'user' : item === 'operator' ? 'support' : 'users'} size={16} />
-                  <span>{roleLabels[item]}</span>
-                </button>
-                ))}
-              </div>
+              <div className="account-name">{accountUser?.fullName || accountUser?.phone || 'حساب کاربری'}</div>
+              <div className="account-email">{accountUser?.email || accountUser?.phone || roleLabels[role]}</div>
+              {accountUser?.role === 'ADMIN' && (
+                <div className="role-switcher" aria-label="انتخاب پنل">
+                  {(['user', 'operator', 'admin'] as Role[]).map((item) => (
+                    <button key={item} type="button" className={role === item ? 'selected' : ''} aria-label={roleLabels[item]} title={roleLabels[item]} onClick={() => switchRole(item)}>
+                      <Icon name={item === 'user' ? 'user' : item === 'operator' ? 'support' : 'users'} size={16} />
+                      <span>{roleLabels[item]}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -3837,7 +3967,7 @@ function App() {
             <span className="bottom-nav-icon"><Icon name="printer" size={19} /></span>
             <span>چاپ و تکثیر</span>
           </button>
-          <button type="button" className={activeNav === 'حساب کاربری' ? 'active' : ''} onClick={() => setActiveNav('حساب کاربری')} aria-label="حساب کاربری">
+          <button type="button" className={activeNav === 'حساب کاربری' ? 'active' : ''} onClick={openAccountPage} aria-label="حساب کاربری">
             <span className="bottom-nav-icon"><Icon name="user" size={19} /></span>
             <span>حساب کاربری</span>
           </button>
@@ -4952,12 +5082,12 @@ function CatalogManager({
   deleteService,
 }: {
   catalog: ServiceCatalogData
-  addCategory: (category: CatalogCategory) => void
-  addService: (service: CatalogService) => void
-  updateCategory: (category: CatalogCategory) => void
-  deleteCategory: (categoryId: string) => void
-  updateService: (service: CatalogService) => void
-  deleteService: (serviceId: string) => void
+  addCategory: (category: CatalogCategory) => Promise<CatalogCategory>
+  addService: (service: CatalogService) => Promise<void>
+  updateCategory: (category: CatalogCategory) => Promise<void>
+  deleteCategory: (categoryId: string) => Promise<void>
+  updateService: (service: CatalogService) => Promise<void>
+  deleteService: (serviceId: string) => Promise<void>
 }) {
   const [categoryName, setCategoryName] = useState('')
   const [categoryDescription, setCategoryDescription] = useState('')
@@ -5033,7 +5163,7 @@ function CatalogManager({
     return () => document.removeEventListener('pointerdown', closeMenusOutside)
   }, [openCategoryMenuId, openServiceMenuId])
 
-  const handleAddCategory = (event: FormEvent<HTMLFormElement>) => {
+  const handleAddCategory = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const name = categoryName.trim()
     if (!name) {
@@ -5047,14 +5177,19 @@ function CatalogManager({
       return
     }
 
-    if (editingCategoryId) {
-      updateCategory({ id: editingCategoryId, name, description: categoryDescription.trim(), icon: categoryIcon || undefined })
-      setSuccess(`دسته‌بندی «${name}» ویرایش شد.`)
-    } else {
-      const category = { id: createCatalogId('category'), name, description: '', icon: categoryIcon || undefined }
-      addCategory(category)
-      setServiceCategoryId(category.id)
-      setSuccess(`دسته‌بندی «${name}» ساخته شد.`)
+    try {
+      if (editingCategoryId) {
+        await updateCategory({ id: editingCategoryId, name, description: categoryDescription.trim(), icon: categoryIcon || undefined })
+        setSuccess(`دسته‌بندی «${name}» ویرایش شد.`)
+      } else {
+        const category = await addCategory({ id: createCatalogId('category'), name, description: '', icon: categoryIcon || undefined })
+        setServiceCategoryId(category.id)
+        setSuccess(`دسته‌بندی «${name}» ساخته شد.`)
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ذخیرهٔ دسته‌بندی انجام نشد.')
+      setSuccess('')
+      return
     }
 
     setCategoryName('')
@@ -5098,22 +5233,27 @@ function CatalogManager({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [selectedCategoryId, pendingDeleteCategory, pendingDeleteService, openCategoryMenuId, openServiceMenuId])
 
-  const confirmCategoryDelete = () => {
+  const confirmCategoryDelete = async () => {
     if (!pendingDeleteCategory) return
 
-    deleteCategory(pendingDeleteCategory.id)
-    setSelectedCategoryId((current) => current === pendingDeleteCategory.id ? null : current)
-    setOpenCategoryMenuId(null)
-    setServiceCategoryId((current) => current === pendingDeleteCategory.id
-      ? catalog.categories.find((category) => category.id !== pendingDeleteCategory.id)?.id ?? ''
-      : current)
-    if (editingCategoryId === pendingDeleteCategory.id) cancelCategoryEdit()
-    setSuccess(`دسته‌بندی «${pendingDeleteCategory.name}» و خدماتش حذف شد.`)
-    setError('')
-    setPendingDeleteCategory(null)
+    try {
+      await deleteCategory(pendingDeleteCategory.id)
+      setSelectedCategoryId((current) => current === pendingDeleteCategory.id ? null : current)
+      setOpenCategoryMenuId(null)
+      setServiceCategoryId((current) => current === pendingDeleteCategory.id
+        ? catalog.categories.find((category) => category.id !== pendingDeleteCategory.id)?.id ?? ''
+        : current)
+      if (editingCategoryId === pendingDeleteCategory.id) cancelCategoryEdit()
+      setSuccess(`دسته‌بندی «${pendingDeleteCategory.name}» و خدماتش حذف شد.`)
+      setError('')
+      setPendingDeleteCategory(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حذف دسته‌بندی انجام نشد.')
+      setSuccess('')
+    }
   }
 
-  const handleAddService = (event: FormEvent<HTMLFormElement>) => {
+  const handleAddService = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const name = serviceName.trim()
     const price = Number(servicePrice)
@@ -5140,14 +5280,20 @@ function CatalogManager({
       return
     }
 
-    addService({
-      id: createCatalogId('service'),
-      categoryId: category.id,
-      name,
-      description: serviceDescription.trim(),
-      price,
-      icon: serviceIcon || undefined,
-    })
+    try {
+      await addService({
+        id: createCatalogId('service'),
+        categoryId: category.id,
+        name,
+        description: serviceDescription.trim(),
+        price,
+        icon: serviceIcon || undefined,
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ثبت خدمت انجام نشد.')
+      setSuccess('')
+      return
+    }
     setServiceName('')
     setServiceDescription('')
     setServicePrice('')
@@ -5176,7 +5322,7 @@ function CatalogManager({
     setError('')
   }
 
-  const handleUpdateService = (event: FormEvent<HTMLFormElement>) => {
+  const handleUpdateService = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!editingServiceId) return
 
@@ -5202,28 +5348,39 @@ function CatalogManager({
       return
     }
 
-    updateService({
-      id: editingServiceId,
-      categoryId: category.id,
-      name,
-      description: editServiceDescription.trim(),
-      price,
-      icon: editServiceIcon || undefined,
-    })
+    try {
+      await updateService({
+        id: editingServiceId,
+        categoryId: category.id,
+        name,
+        description: editServiceDescription.trim(),
+        price,
+        icon: editServiceIcon || undefined,
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ویرایش خدمت انجام نشد.')
+      setSuccess('')
+      return
+    }
     cancelServiceEdit()
     setError('')
     setSuccess(`خدمت «${name}» ویرایش شد.`)
   }
 
-  const confirmServiceDelete = () => {
+  const confirmServiceDelete = async () => {
     if (!pendingDeleteService) return
 
-    deleteService(pendingDeleteService.id)
-    if (editingServiceId === pendingDeleteService.id) cancelServiceEdit()
-    setOpenServiceMenuId(null)
-    setSuccess(`خدمت «${pendingDeleteService.name}» حذف شد.`)
-    setError('')
-    setPendingDeleteService(null)
+    try {
+      await deleteService(pendingDeleteService.id)
+      if (editingServiceId === pendingDeleteService.id) cancelServiceEdit()
+      setOpenServiceMenuId(null)
+      setSuccess(`خدمت «${pendingDeleteService.name}» حذف شد.`)
+      setError('')
+      setPendingDeleteService(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حذف خدمت انجام نشد.')
+      setSuccess('')
+    }
   }
 
   const selectedCategory = catalog.categories.find((category) => category.id === selectedCategoryId)
@@ -7959,14 +8116,14 @@ function PanelPage({
   onSaveContactInfo: (info: ContactInfo) => boolean
   printSettings: PrintSettings
   onSavePrintSettings: (settings: PrintSettings) => boolean
-  addCategory: (category: CatalogCategory) => void
-  addService: (service: CatalogService) => void
-  updateCategory: (category: CatalogCategory) => void
-  deleteCategory: (categoryId: string) => void
-  updateService: (service: CatalogService) => void
-  deleteService: (serviceId: string) => void
-  addEvent: (event: AppEvent) => void
-  deleteEvent: (eventId: string) => void
+  addCategory: (category: CatalogCategory) => Promise<CatalogCategory>
+  addService: (service: CatalogService) => Promise<void>
+  updateCategory: (category: CatalogCategory) => Promise<void>
+  deleteCategory: (categoryId: string) => Promise<void>
+  updateService: (service: CatalogService) => Promise<void>
+  deleteService: (serviceId: string) => Promise<void>
+  addEvent: (event: AppEvent) => Promise<void>
+  deleteEvent: (eventId: string) => Promise<void>
   demoOrders: DemoOrder[]
   demoPrintOrders: DemoPrintOrder[]
   onGetDemoPrintOrderFile: (orderId: string) => Promise<Blob[] | null>
@@ -9529,8 +9686,8 @@ function EventManager({
 }: {
   events: AppEvent[]
   catalog: ServiceCatalogData
-  addEvent: (event: AppEvent) => void
-  deleteEvent: (eventId: string) => void
+  addEvent: (event: AppEvent) => Promise<void>
+  deleteEvent: (eventId: string) => Promise<void>
 }) {
   const [title, setTitle] = useState('')
   const [startDate, setStartDate] = useState('')
@@ -9543,7 +9700,7 @@ function EventManager({
     ? catalog.services.filter((service) => service.categoryId === categoryId)
     : catalog.services
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const eventTitle = title.trim()
     if (!eventTitle) {
@@ -9568,14 +9725,20 @@ function EventManager({
       return
     }
 
-    addEvent({
-      id: createEventId(),
-      title: eventTitle,
-      startDate,
-      endDate,
-      ...((categoryId || linkedService?.categoryId) ? { categoryId: categoryId || linkedService?.categoryId } : {}),
-      ...(serviceId ? { serviceId } : {}),
-    })
+    try {
+      await addEvent({
+        id: createEventId(),
+        title: eventTitle,
+        startDate,
+        endDate,
+        ...((categoryId || linkedService?.categoryId) ? { categoryId: categoryId || linkedService?.categoryId } : {}),
+        ...(serviceId ? { serviceId } : {}),
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ثبت رویداد انجام نشد.')
+      setSuccess('')
+      return
+    }
     setTitle('')
     setStartDate('')
     setEndDate('')
@@ -9699,7 +9862,15 @@ function EventManager({
                 <small>{linkedCategory ? `دسته‌بندی: ${linkedCategory.name}` : 'بدون دسته‌بندی'}</small>
                 <small>{linkedService ? `خدمات: ${linkedService.name}` : 'بدون خدمات'}</small>
               </div>
-              <button type="button" className="event-delete-button" aria-label={`حذف رویداد ${item.title}`} onClick={() => deleteEvent(item.id)}><Icon name="trash" size={17} /></button>
+              <button type="button" className="event-delete-button" aria-label={`حذف رویداد ${item.title}`} onClick={() => {
+                void deleteEvent(item.id).then(() => {
+                  setError('')
+                  setSuccess('رویداد حذف شد.')
+                }).catch((cause: unknown) => {
+                  setError(cause instanceof Error ? cause.message : 'حذف رویداد انجام نشد.')
+                  setSuccess('')
+                })
+              }}><Icon name="trash" size={17} /></button>
             </article>
           )
         })}
@@ -9928,14 +10099,14 @@ function AdminSettingsPage({
   onProfileImageChange: (image: string | null) => boolean
   catalog: ServiceCatalogData
   events: AppEvent[]
-  addCategory: (category: CatalogCategory) => void
-  addService: (service: CatalogService) => void
-  updateCategory: (category: CatalogCategory) => void
-  deleteCategory: (categoryId: string) => void
-  updateService: (service: CatalogService) => void
-  deleteService: (serviceId: string) => void
-  addEvent: (event: AppEvent) => void
-  deleteEvent: (eventId: string) => void
+  addCategory: (category: CatalogCategory) => Promise<CatalogCategory>
+  addService: (service: CatalogService) => Promise<void>
+  updateCategory: (category: CatalogCategory) => Promise<void>
+  deleteCategory: (categoryId: string) => Promise<void>
+  updateService: (service: CatalogService) => Promise<void>
+  deleteService: (serviceId: string) => Promise<void>
+  addEvent: (event: AppEvent) => Promise<void>
+  deleteEvent: (eventId: string) => Promise<void>
 }) {
   const sections: { id: AdminSettingsSection; label: string; icon: IconName }[] = [
     { id: 'profile', label: 'مشخصات من', icon: 'user' },
@@ -11978,62 +12149,88 @@ function escapeSeoXml(value: string) {
   })[character] ?? character)
 }
 
+type PageViewReport = {
+  from: string
+  to: string
+  totalViews: number
+  totalVisitors: number
+  daily: Array<{ date: string; views: number; visitors: number }>
+  pages: Array<{ path: string; views: number; visitors: number }>
+}
+
 function SiteTrafficAnalyticsPage() {
   const [period, setPeriod] = useState<'week' | 'month' | 'quarter'>('week')
   const [chartMetric, setChartMetric] = useState<'visitors' | 'pageViews'>('visitors')
-  const [lastUpdated, setLastUpdated] = useState(() => new Date())
+  const [report, setReport] = useState<PageViewReport | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
+  const [refreshVersion, setRefreshVersion] = useState(0)
   const [feedback, setFeedback] = useState('')
   const numberFormat = new Intl.NumberFormat('fa-IR')
-  const reports = {
-    week: {
-      label: '۷ روز گذشته',
-      visitors: 8426,
-      pageViews: 16782,
-      averageDuration: '۲:۴۸',
-      bounceRate: '۳۸٫۴٪',
-      visitorChange: '+۱۲٫۴٪',
-      pageViewChange: '+۱۶٫۲٪',
-      durationChange: '+۸٫۵٪',
-      bounceChange: '−۳٫۱٪',
-      visitorSeries: [980, 1120, 1050, 1280, 1410, 1190, 1396],
-      pageViewSeries: [1880, 2260, 2050, 2610, 2940, 2410, 2632],
-      chartLabels: ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'],
-    },
-    month: {
-      label: '۳۰ روز گذشته',
-      visitors: 32480,
-      pageViews: 56560,
-      averageDuration: '۲:۵۶',
-      bounceRate: '۳۶٫۸٪',
-      visitorChange: '+۱۸٫۷٪',
-      pageViewChange: '+۲۱٫۳٪',
-      durationChange: '+۱۰٫۴٪',
-      bounceChange: '−۴٫۲٪',
-      visitorSeries: [3500, 4100, 4550, 4800, 5000, 5200, 5330],
-      pageViewSeries: [6300, 7100, 7800, 8300, 8500, 9000, 9560],
-      chartLabels: ['۱–۴', '۵–۸', '۹–۱۲', '۱۳–۱۶', '۱۷–۲۰', '۲۱–۲۴', '۲۵–۳۰'],
-    },
-    quarter: {
-      label: '۹۰ روز گذشته',
-      visitors: 67600,
-      pageViews: 120000,
-      averageDuration: '۳:۰۲',
-      bounceRate: '۳۴٫۹٪',
-      visitorChange: '+۲۶٫۱٪',
-      pageViewChange: '+۳۱٫۸٪',
-      durationChange: '+۱۲٫۱٪',
-      bounceChange: '−۶٫۸٪',
-      visitorSeries: [6900, 7400, 8200, 9000, 10200, 11800, 14100],
-      pageViewSeries: [12200, 13100, 14400, 15900, 18100, 21000, 25300],
-      chartLabels: ['هفتهٔ ۱', 'هفتهٔ ۲', 'هفتهٔ ۳', 'هفتهٔ ۴', 'هفتهٔ ۵', 'هفتهٔ ۶', 'هفتهٔ ۷'],
-    },
+  const periodDays = period === 'week' ? 7 : period === 'month' ? 30 : 90
+  const periodLabel = period === 'week' ? '۷ روز گذشته' : period === 'month' ? '۳۰ روز گذشته' : '۹۰ روز گذشته'
+  const refreshReport = (nextPeriod?: typeof period) => {
+    if (nextPeriod) setPeriod(nextPeriod)
+    setIsLoading(true)
+    setError('')
+    setReport(null)
+    setLastUpdated(null)
+    setRefreshVersion((version) => version + 1)
   }
-  const report = reports[period]
-  const chartValues = chartMetric === 'visitors' ? report.visitorSeries : report.pageViewSeries
-  const chartTotal = chartValues.reduce((total, value) => total + value, 0)
-  const chartMaximum = Math.max(...chartValues)
+
+  useEffect(() => {
+    let active = true
+    const toDate = new Date()
+    toDate.setUTCHours(0, 0, 0, 0)
+    const fromDate = new Date(toDate)
+    fromDate.setUTCDate(fromDate.getUTCDate() - (periodDays - 1))
+    const from = fromDate.toISOString().slice(0, 10)
+    const to = toDate.toISOString().slice(0, 10)
+
+    void apiRequest<PageViewReport>(`/admin/analytics/page-views?from=${from}&to=${to}`)
+      .then((nextReport) => {
+        if (!active) return
+        setReport(nextReport)
+        setLastUpdated(new Date())
+      })
+      .catch((cause: unknown) => {
+        if (!active) return
+        console.error('Could not load page-view analytics.', cause)
+        setError(cause instanceof Error ? cause.message : 'دریافت گزارش آمار بازدید انجام نشد.')
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+
+    return () => { active = false }
+  }, [periodDays, refreshVersion])
+
+  const dailyRows = Array.from({ length: periodDays }, (_, index) => {
+    const date = new Date()
+    date.setUTCHours(0, 0, 0, 0)
+    date.setUTCDate(date.getUTCDate() - (periodDays - index - 1))
+    const dateKey = date.toISOString().slice(0, 10)
+    const row = report?.daily.find((item) => item.date === dateKey)
+    return { date: dateKey, views: row?.views ?? 0, visitors: row?.visitors ?? 0 }
+  })
+  const bucketSize = Math.max(1, Math.ceil(dailyRows.length / 10))
+  const chartBuckets = Array.from({ length: Math.ceil(dailyRows.length / bucketSize) }, (_, index) => {
+    const rows = dailyRows.slice(index * bucketSize, (index + 1) * bucketSize)
+    const firstDate = rows[0]?.date ?? ''
+    const label = firstDate
+      ? new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${firstDate}T00:00:00Z`))
+      : ''
+    return {
+      label,
+      visitors: rows.reduce((total, row) => total + row.visitors, 0),
+      pageViews: rows.reduce((total, row) => total + row.views, 0),
+    }
+  })
+  const chartValues = chartBuckets.map((bucket) => chartMetric === 'visitors' ? bucket.visitors : bucket.pageViews)
+  const chartMaximum = Math.max(1, ...chartValues)
   const chartCoordinates = chartValues.map((value, index) => ({
-    x: (index / (chartValues.length - 1)) * 650,
+    x: chartValues.length < 2 ? 325 : (index / (chartValues.length - 1)) * 650,
     y: 158 - (value / chartMaximum) * 132,
   }))
   const chartLinePath = chartCoordinates
@@ -12041,46 +12238,24 @@ function SiteTrafficAnalyticsPage() {
     .join(' ')
   const chartAreaPath = `${chartLinePath} L 650 170 L 0 170 Z`
   const chartAxisLabels = [chartMaximum, Math.round(chartMaximum * .75), Math.round(chartMaximum * .5), Math.round(chartMaximum * .25), 0]
-  const trafficSources = [
-    { name: 'موتورهای جست‌وجو', share: 36, tone: 'purple' },
-    { name: 'ورود مستقیم', share: 31, tone: 'blue' },
-    { name: 'شبکه‌های اجتماعی', share: 21, tone: 'mint' },
-    { name: 'سایت‌های ارجاع‌دهنده', share: 12, tone: 'orange' },
-  ]
-  const topPages = [
-    { title: 'صفحهٔ خانه', path: '/', share: 29 },
-    { title: 'خدمات کافی‌نت', path: '/services', share: 22 },
-    { title: 'چاپ و تکثیر', path: '/print-copy', share: 18 },
-    { title: 'حساب کاربری', path: '/account', share: 14 },
-    { title: 'رویدادها', path: '/events', share: 9 },
-  ]
-  const devices = [
-    { name: 'موبایل', share: 58, icon: 'phone' as const },
-    { name: 'رایانه', share: 34, icon: 'browser' as const },
-    { name: 'تبلت', share: 8, icon: 'grid' as const },
-  ]
-  const updatedAtLabel = new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(lastUpdated)
+  const updatedAtLabel = lastUpdated
+    ? new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(lastUpdated)
+    : '—'
+  const pages = report?.pages ?? []
 
   const exportReport = () => {
+    if (!report) return
     const rows = [
-      ['گزارش نمایشی آمار بازدید سایت', report.label],
+      ['گزارش واقعی آمار بازدید سایت', `${report.from} تا ${report.to}`],
       ['شاخص', 'مقدار'],
-      ['بازدیدکنندگان یکتا', numberFormat.format(report.visitors)],
-      ['بازدید صفحه', numberFormat.format(report.pageViews)],
-      ['میانگین زمان حضور', report.averageDuration],
-      ['نرخ خروج', report.bounceRate],
+      ['بازدیدکنندگان یکتا', numberFormat.format(report.totalVisitors)],
+      ['بازدید صفحه', numberFormat.format(report.totalViews)],
       [],
-      ['منبع ورودی', 'سهم', 'بازدیدکننده'],
-      ...trafficSources.map((source) => [source.name, `${source.share}٪`, numberFormat.format(Math.round(report.visitors * source.share / 100))]),
+      ['مسیر صفحه', 'بازدید صفحه', 'بازدیدکننده یکتا'],
+      ...pages.map((page) => [page.path, numberFormat.format(page.views), numberFormat.format(page.visitors)]),
       [],
-      ['صفحه', 'نشانی', 'بازدید صفحه'],
-      ...topPages.map((page) => [page.title, page.path, numberFormat.format(Math.round(report.pageViews * page.share / 100))]),
-      [],
-      ['روند بازدید', 'بازدیدکنندگان', 'بازدید صفحه'],
-      ...report.chartLabels.map((label, index) => [label, numberFormat.format(report.visitorSeries[index]), numberFormat.format(report.pageViewSeries[index])]),
-      [],
-      ['دستگاه', 'سهم از بازدید'],
-      ...devices.map((device) => [device.name, `${device.share}٪`]),
+      ['روز', 'بازدید صفحه', 'بازدیدکننده یکتا'],
+      ...dailyRows.map((row) => [row.date, numberFormat.format(row.views), numberFormat.format(row.visitors)]),
     ]
 
     try {
@@ -12093,24 +12268,24 @@ function SiteTrafficAnalyticsPage() {
       downloadLink.click()
       downloadLink.remove()
       window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000)
-      setFeedback('گزارش نمایشی دانلود شد.')
-    } catch (error) {
-      console.error('Could not export the demo traffic report.', error)
+      setFeedback('گزارش واقعی دانلود شد.')
+    } catch (cause) {
+      console.error('Could not export the page-view report.', cause)
       setFeedback('دانلود گزارش انجام نشد؛ دوباره تلاش کنید.')
     }
   }
 
   return (
-    <section className="site-traffic-analytics" aria-labelledby="site-traffic-heading">
+    <section className="site-traffic-analytics" aria-labelledby="site-traffic-heading" aria-busy={isLoading}>
       <header className="site-traffic-heading">
         <div className="catalog-manager-heading">
           <span className="metric-icon purple"><Icon name="chart" size={19} /></span>
           <div>
             <h2 id="site-traffic-heading">آمار بازدید سایت</h2>
-            <p>نمای کلی بازدیدها و رفتار کاربران در سایت</p>
+            <p>گزارش ثبت‌شده در سرور برای بازهٔ انتخاب‌شده</p>
           </div>
         </div>
-        <span className="site-traffic-demo-badge"><i /> دادهٔ نمایشی</span>
+        <span className="site-traffic-live-badge"><i /> آمار واقعی</span>
       </header>
 
       <div className="site-traffic-toolbar">
@@ -12118,7 +12293,7 @@ function SiteTrafficAnalyticsPage() {
           <span>بازهٔ گزارش</span>
           <select aria-label="بازهٔ گزارش آمار بازدید" value={period} onChange={(event) => {
             const nextPeriod = event.target.value
-            if (nextPeriod === 'week' || nextPeriod === 'month' || nextPeriod === 'quarter') setPeriod(nextPeriod)
+            if (nextPeriod === 'week' || nextPeriod === 'month' || nextPeriod === 'quarter') refreshReport(nextPeriod)
             setFeedback('')
           }}>
             <option value="week">۷ روز گذشته</option>
@@ -12127,31 +12302,59 @@ function SiteTrafficAnalyticsPage() {
           </select>
         </label>
         <div className="site-traffic-tools">
-          <button type="button" className="site-traffic-tool-button" onClick={() => { setLastUpdated(new Date()); setFeedback('آمار نمایشی به‌روزرسانی شد.') }}>
+          <button type="button" className="site-traffic-tool-button" disabled={isLoading} onClick={() => refreshReport()}>
             <Icon name="clock" size={15} /> به‌روزرسانی
           </button>
-          <button type="button" className="site-traffic-tool-button primary" onClick={exportReport}>
+          <button type="button" className="site-traffic-tool-button primary" disabled={!report || isLoading} onClick={exportReport}>
             <Icon name="download" size={15} /> خروجی CSV
           </button>
         </div>
       </div>
       <div className="site-traffic-updated">
-        <span>آخرین به‌روزرسانی نمایشی: {updatedAtLabel}</span>
+        <span>آخرین دریافت از سرور: {updatedAtLabel}</span>
         {feedback && <span role="status">{feedback}</span>}
       </div>
 
+      {error && (
+        <div className="site-traffic-error" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => refreshReport()}>تلاش دوباره</button>
+        </div>
+      )}
+      {isLoading && <p className="site-traffic-info-note" role="status">در حال دریافت آمار از سرور…</p>}
+
       <div className="metric-grid site-traffic-metrics">
-        <MetricCard title="بازدیدکنندگان یکتا" value={numberFormat.format(report.visitors)} unit=" نفر" change={report.visitorChange} icon="users" tone="purple" note="در مقایسه با بازهٔ قبل" />
-        <MetricCard title="بازدید صفحه" value={numberFormat.format(report.pageViews)} unit=" صفحه" change={report.pageViewChange} icon="chart" tone="blue" note="مجموع صفحه‌های مشاهده‌شده" />
-        <MetricCard title="میانگین زمان حضور" value={report.averageDuration} unit=" دقیقه" change={report.durationChange} icon="clock" tone="mint" note="مدت حضور در هر بازدید" />
-        <MetricCard title="نرخ خروج" value={report.bounceRate} unit="" change={report.bounceChange} icon="arrow" tone="orange" note="درصد بازدیدهای تک‌صفحه‌ای" />
+        <article className="metric-card">
+          <div className="metric-top"><span className="metric-icon purple"><Icon name="users" size={19} /></span></div>
+          <div className="metric-title">بازدیدکنندگان یکتا</div>
+          <div className="metric-value">{report ? numberFormat.format(report.totalVisitors) : '—'}<small> نفر</small></div>
+          <div className="metric-note">{periodLabel}</div>
+        </article>
+        <article className="metric-card">
+          <div className="metric-top"><span className="metric-icon blue"><Icon name="chart" size={19} /></span></div>
+          <div className="metric-title">بازدید صفحه</div>
+          <div className="metric-value">{report ? numberFormat.format(report.totalViews) : '—'}<small> صفحه</small></div>
+          <div className="metric-note">ثبت‌شده در بازهٔ انتخاب‌شده</div>
+        </article>
+        <article className="metric-card">
+          <div className="metric-top"><span className="metric-icon mint"><Icon name="clock" size={19} /></span></div>
+          <div className="metric-title">میانگین بازدید روزانه</div>
+          <div className="metric-value">{report ? numberFormat.format(Math.round(report.totalViews / periodDays)) : '—'}<small> صفحه</small></div>
+          <div className="metric-note">بر اساس روزهای بازه</div>
+        </article>
+        <article className="metric-card">
+          <div className="metric-top"><span className="metric-icon orange"><Icon name="browser" size={19} /></span></div>
+          <div className="metric-title">صفحه‌های ثبت‌شده</div>
+          <div className="metric-value">{report ? numberFormat.format(pages.length) : '—'}<small> مسیر</small></div>
+          <div className="metric-note">دارای حداقل یک بازدید</div>
+        </article>
       </div>
 
       <section className="panel site-traffic-chart-panel" aria-labelledby="site-traffic-chart-heading">
         <div className="site-traffic-panel-heading">
           <div>
             <h3 id="site-traffic-chart-heading">روند بازدیدها</h3>
-            <p>{report.label} · مقادیر بر اساس داده‌های نمایشی</p>
+            <p>{periodLabel} · داده‌های تجمیعی روزانه از سرور</p>
           </div>
           <div className="site-traffic-chart-switch" role="group" aria-label="نوع دادهٔ نمودار">
             <button type="button" aria-pressed={chartMetric === 'visitors'} className={chartMetric === 'visitors' ? 'active' : ''} onClick={() => setChartMetric('visitors')}>بازدیدکننده</button>
@@ -12159,14 +12362,14 @@ function SiteTrafficAnalyticsPage() {
           </div>
         </div>
         <div className="site-traffic-chart-summary">
-          <strong>{numberFormat.format(chartTotal)}</strong>
-          <span>{chartMetric === 'visitors' ? 'بازدیدکننده در این بازه' : 'بازدید صفحه در این بازه'}</span>
+          <strong>{report ? numberFormat.format(chartMetric === 'visitors' ? report.totalVisitors : report.totalViews) : '—'}</strong>
+          <span>{chartMetric === 'visitors' ? 'بازدیدکنندهٔ یکتا در بازه' : 'بازدید صفحه در بازه'}</span>
         </div>
         <div className="site-traffic-chart-area">
           <div className="site-traffic-y-labels" aria-hidden="true">
             {chartAxisLabels.map((label, index) => <span key={index}>{numberFormat.format(label)}</span>)}
           </div>
-          <svg className="site-traffic-chart" viewBox="0 0 650 180" preserveAspectRatio="none" role="img" aria-label={`نمودار ${chartMetric === 'visitors' ? 'بازدیدکنندگان' : 'بازدید صفحه'} در ${report.label}`}>
+          <svg className="site-traffic-chart" viewBox="0 0 650 180" preserveAspectRatio="none" role="img" aria-label={`نمودار ${chartMetric === 'visitors' ? 'بازدیدکنندگان روزانه' : 'بازدید صفحه'} در ${periodLabel}`}>
             <defs>
               <linearGradient id="siteTrafficChartFill" x1="0" x2="0" y1="0" y2="1">
                 <stop offset="0%" stopColor="#7058f4" stopOpacity=".2" />
@@ -12180,68 +12383,36 @@ function SiteTrafficAnalyticsPage() {
           </svg>
         </div>
         <div className="site-traffic-x-labels">
-          {report.chartLabels.map((label) => <span key={label}>{label}</span>)}
+          {chartBuckets.map((bucket, index) => <span key={`${bucket.label}-${index}`}>{bucket.label}</span>)}
         </div>
       </section>
 
-      <div className="site-traffic-detail-grid">
-        <section className="panel site-traffic-detail-panel" aria-labelledby="traffic-sources-heading">
-          <div className="site-traffic-panel-heading">
-            <div><h3 id="traffic-sources-heading">منابع ورودی</h3><p>کاربران از چه مسیری وارد سایت شده‌اند</p></div>
-          </div>
-          <div className="site-traffic-breakdown">
-            {trafficSources.map((source) => (
-              <div className="site-traffic-breakdown-row" key={source.name}>
-                <div className="site-traffic-breakdown-label">
-                  <strong>{source.name}</strong>
-                  <span>{numberFormat.format(Math.round(report.visitors * source.share / 100))} نفر · {numberFormat.format(source.share)}٪</span>
-                </div>
-                <div className="site-traffic-progress"><i className={source.tone} style={{ width: `${source.share}%` }} /></div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel site-traffic-detail-panel" aria-labelledby="traffic-devices-heading">
-          <div className="site-traffic-panel-heading">
-            <div><h3 id="traffic-devices-heading">دستگاه کاربران</h3><p>سهم دستگاه‌ها از بازدیدهای ثبت‌شده</p></div>
-          </div>
-          <div className="site-traffic-device-list">
-            {devices.map((device) => (
-              <div className="site-traffic-device-row" key={device.name}>
-                <span className="site-traffic-device-icon"><Icon name={device.icon} size={16} /></span>
-                <strong>{device.name}</strong>
-                <span>{numberFormat.format(device.share)}٪</span>
-                <div className="site-traffic-progress"><i style={{ width: `${device.share}%` }} /></div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
       <section className="panel site-traffic-pages-panel" aria-labelledby="top-pages-heading">
         <div className="site-traffic-panel-heading">
-          <div><h3 id="top-pages-heading">صفحه‌های پربازدید</h3><p>صفحه‌هایی که بیشترین مشاهده را داشته‌اند</p></div>
+          <div><h3 id="top-pages-heading">صفحه‌های پربازدید</h3><p>مسیرها بر اساس تعداد واقعی مشاهده مرتب شده‌اند</p></div>
         </div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>صفحه</th><th>نشانی</th><th>بازدید صفحه</th><th>سهم از کل</th></tr></thead>
+            <thead><tr><th>نشانی</th><th>بازدید صفحه</th><th>بازدیدکنندهٔ یکتا</th><th>سهم از کل</th></tr></thead>
             <tbody>
-              {topPages.map((page) => (
+              {pages.map((page) => (
                 <tr key={page.path}>
-                  <td>{page.title}</td>
                   <td dir="ltr" className="site-traffic-page-path">{page.path}</td>
-                  <td>{numberFormat.format(Math.round(report.pageViews * page.share / 100))}</td>
-                  <td>{numberFormat.format(page.share)}٪</td>
+                  <td>{numberFormat.format(page.views)}</td>
+                  <td>{numberFormat.format(page.visitors)}</td>
+                  <td>{numberFormat.format(report?.totalViews ? Math.round(page.views / report.totalViews * 100) : 0)}٪</td>
                 </tr>
               ))}
+              {!isLoading && !error && pages.length === 0 && (
+                <tr><td colSpan={4}>در این بازه هنوز بازدیدی ثبت نشده است.</td></tr>
+              )}
             </tbody>
           </table>
         </div>
       </section>
 
-      <p className="site-traffic-demo-note" role="note">
-        این آمار صرفاً نمایشی است و از رفتار واقعی کاربران جمع‌آوری نمی‌شود. برای گزارش واقعی باید ابزار تحلیل بازدید به سایت متصل شود.
+      <p className="site-traffic-info-note" role="note">
+        این گزارش فقط بازدید صفحه و شناسهٔ تصادفی مرورگر را ذخیره می‌کند؛ منبع ورودی، دستگاه، مدت حضور و نرخ خروج جمع‌آوری نمی‌شوند.
       </p>
     </section>
   )

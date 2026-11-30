@@ -8,15 +8,16 @@ const moneyRial = z.string().regex(/^\d{1,15}$/).transform((value) => BigInt(val
 const categorySchema = z.object({
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().max(1000).default(''),
-  icon: z.string().trim().max(100).optional(),
+  icon: z.string().trim().max(20_000).optional(),
   sortOrder: z.number().int().min(0).max(10000).default(0),
+  isActive: z.boolean().default(true),
 }).strict()
 const serviceSchema = z.object({
   categoryId: z.string().uuid(),
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(2000).default(''),
   priceRial: moneyRial,
-  icon: z.string().trim().max(100).optional(),
+  icon: z.string().trim().max(20_000).optional(),
   isActive: z.boolean().default(true),
 }).strict()
 const eventSchema = z.object({
@@ -41,7 +42,7 @@ const printPriceSchema = z.object({
 export function registerCatalogRoutes(app: FastifyInstance) {
   app.get('/api/catalog', async () => {
     const categories = await app.prisma.serviceCategory.findMany({
-      where: { isActive: true, services: { some: { isActive: true } } },
+      where: { isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: {
         services: { where: { isActive: true }, orderBy: { name: 'asc' } },

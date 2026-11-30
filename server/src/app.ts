@@ -14,6 +14,7 @@ import { createSmsGateway } from './providers/sms.js'
 import { ZarinpalGateway } from './providers/zarinpal.js'
 import { registerDomainRoutes } from './routes/domain.js'
 import { registerPaymentRoutes } from './routes/payments.js'
+import { registerAnalyticsRoutes } from './routes/analytics.js'
 
 type BuildAppOptions = {
   config: AppConfig
@@ -116,6 +117,7 @@ export async function buildApp({ config, prisma, closeDatabase }: BuildAppOption
   registerAuthRoutes(app, config, sms)
   registerDomainRoutes(app, config)
   registerPaymentRoutes(app, config, zarinpal)
+  registerAnalyticsRoutes(app)
 
   app.addHook('onClose', async () => {
     if (closeDatabase) await closeDatabase()

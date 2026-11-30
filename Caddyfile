@@ -1,5 +1,6 @@
 {$DOMAIN} {
   encode zstd gzip
+  header X-Robots-Tag "noindex, nofollow, noarchive"
 
   @api path /api/* /health/*
   handle @api {

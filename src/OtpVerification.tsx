@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react'
+import { requestLoginOtp, verifyLoginOtp, type AuthSession } from './api'
 import './OtpVerification.css'
 
 type OtpVerificationProps = {
   contact: string
-  onContinue: () => void
+  challengeId: string
+  resendAfterSeconds: number
+  onContinue: (session: AuthSession) => void
+  onBack: () => void
   embedded?: boolean
 }
 
@@ -14,7 +18,6 @@ type OtpInlineStyle = CSSProperties & {
   '--particle-delay': string
 }
 
-const DEMO_CODE = '4719'
 const FARSI_DIGITS = '۰۱۲۳۴۵۶۷۸۹'
 const OTP_DIGIT_COUNT = 4
 const SUCCESS_PARTICLES = [
@@ -76,10 +79,11 @@ function formatCountdown(seconds: number) {
   return toFarsiDigits(String(seconds))
 }
 
-export default function OtpVerification({ contact, onContinue, embedded = false }: OtpVerificationProps) {
+export default function OtpVerification({ contact, challengeId, resendAfterSeconds, onContinue, onBack, embedded = false }: OtpVerificationProps) {
   const [phase, setPhase] = useState<OtpPhase>('input')
   const [code, setCode] = useState('')
-  const [remaining, setRemaining] = useState(25)
+  const [remaining, setRemaining] = useState(resendAfterSeconds)
+  const [activeChallengeId, setActiveChallengeId] = useState(challengeId)
   const [isFocused, setIsFocused] = useState(true)
   const [popIndex, setPopIndex] = useState<number | null>(null)
   const [invalidCode, setInvalidCode] = useState(false)
@@ -103,37 +107,34 @@ export default function OtpVerification({ contact, onContinue, embedded = false 
   const startVerification = (candidate: string) => {
     if (phaseRef.current !== 'input' || candidate.length !== 4) return
 
-    const isCorrect = candidate === DEMO_CODE
     moveToPhase('verifying')
-    setInvalidCode(!isCorrect)
+    setInvalidCode(false)
     setHasError(false)
     setStatus('')
     setIsFocused(false)
     inputRef.current?.blur()
 
     verificationTimerRef.current = window.setTimeout(() => {
-      if (isCorrect) {
+      void verifyLoginOtp(contact, activeChallengeId, candidate).then((session) => {
+        if (phaseRef.current !== 'verifying') return
         moveToPhase('success')
         setStatus('')
         setContinued(true)
         continueTimerRef.current = window.setTimeout(() => {
           setLoginStatusVisible(true)
-          continueTimerRef.current = window.setTimeout(onContinue, 900)
-        }, 2000)
-        return
-      }
-
-      moveToPhase('input')
-      setCode('')
-      setInvalidCode(false)
-      setHasError(true)
-      setStatus('کد درست نیست. دوباره امتحان کن.')
-      setIsFocused(true)
-      window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0)
-      errorTimerRef.current = window.setTimeout(() => {
-        setHasError(false)
-      }, 500)
-    }, isCorrect ? 2700 : 1000)
+          continueTimerRef.current = window.setTimeout(() => onContinue(session), 900)
+        }, 900)
+      }).catch((error: unknown) => {
+        moveToPhase('input')
+        setCode('')
+        setInvalidCode(true)
+        setHasError(true)
+        setStatus(error instanceof Error ? error.message : 'تأیید کد انجام نشد؛ دوباره تلاش کنید.')
+        setIsFocused(true)
+        window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0)
+        errorTimerRef.current = window.setTimeout(() => setHasError(false), 500)
+      })
+    }, 350)
   }
 
   const handleCodeChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -153,10 +154,16 @@ export default function OtpVerification({ contact, onContinue, embedded = false 
   const handleResend = () => {
     if (phaseRef.current !== 'input' || remaining > 0) return
 
-    setRemaining(25)
-    setStatus('کد تأیید دوباره ارسال شد.')
-    setIsFocused(true)
-    inputRef.current?.focus({ preventScroll: true })
+    setStatus('')
+    void requestLoginOtp(contact).then((challenge) => {
+      setActiveChallengeId(challenge.challengeId)
+      setRemaining(challenge.resendAfterSeconds)
+      setStatus('کد تأیید دوباره ارسال شد.')
+      setIsFocused(true)
+      inputRef.current?.focus({ preventScroll: true })
+    }).catch((error: unknown) => {
+      setStatus(error instanceof Error ? error.message : 'ارسال دوبارهٔ کد انجام نشد.')
+    })
   }
 
   useEffect(() => {
@@ -212,6 +219,9 @@ export default function OtpVerification({ contact, onContinue, embedded = false 
               </>
             )}
           </p>
+          <button className="otp-change-contact-button" type="button" onClick={onBack} disabled={phase === 'verifying'}>
+            تغییر شماره
+          </button>
 
           <div className="otp-scene" dir="ltr">
             <div className="otp-orbit" aria-hidden="true" />

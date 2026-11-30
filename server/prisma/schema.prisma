@@ -488,3 +488,14 @@ model AuditLog {
   @@index([actorId, createdAt])
   @@index([entityType, entityId, createdAt])
 }
+
+model PageView {
+  id        String   @id @default(uuid()) @db.Uuid
+  visitorId String   @db.Uuid
+  path      String   @db.VarChar(512)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([path, createdAt])
+  @@index([visitorId, createdAt])
+}

@@ -9059,25 +9059,25 @@ html.goftino-mobile-fullscreen body {
   font-size: 11px;
 }
 
-.site-traffic-demo-badge {
+.site-traffic-live-badge {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   padding: 6px 10px;
-  border: 1px solid #d8caff;
+  border: 1px solid #b9e8d2;
   border-radius: 20px;
-  color: #7058d8;
-  background: #f3efff;
+  color: #20855a;
+  background: #edfbf4;
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
 }
 
-.site-traffic-demo-badge i {
+.site-traffic-live-badge i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #8c70ef;
+  background: #32a875;
 }
 
 .site-traffic-toolbar {
@@ -9154,6 +9154,34 @@ html.goftino-mobile-fullscreen body {
 
 .site-traffic-updated [role="status"] {
   color: var(--nm-accent);
+}
+
+.site-traffic-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #f0c4c4;
+  border-radius: 9px;
+  color: #9c3333;
+  background: #fff5f5;
+  font-size: 11px;
+}
+
+.site-traffic-error button {
+  flex: 0 0 auto;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.site-traffic-tool-button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
 }
 
 .site-traffic-metrics .metric-value {
@@ -9383,7 +9411,7 @@ html.goftino-mobile-fullscreen body {
   text-align: left;
 }
 
-.site-traffic-demo-note {
+.site-traffic-info-note {
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--nm-border);
