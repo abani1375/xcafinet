@@ -16,6 +16,9 @@ test('builds the API with health and catalog routes registered', async () => {
     otpTtlMinutes: 2,
     otpResendSeconds: 60,
     otpMaxAttempts: 5,
+    emailDriver: 'disabled',
+    resendApiKey: '',
+    emailFrom: '',
     smsDriver: 'disabled',
     melipayamakUsername: '',
     melipayamakPassword: '',
@@ -31,6 +34,7 @@ test('builds the API with health and catalog routes registered', async () => {
     maxFileSizeBytes: 10 * 1024 * 1024,
     bankDataEncryptionKey: '',
     bootstrapAdminPhone: '',
+    bootstrapAdminEmail: '',
   }
   const prisma = {
     $queryRaw: async () => 1,

@@ -15,6 +15,9 @@ const config: AppConfig = {
   otpTtlMinutes: 2,
   otpResendSeconds: 60,
   otpMaxAttempts: 5,
+  emailDriver: 'disabled',
+  resendApiKey: '',
+  emailFrom: '',
   smsDriver: 'disabled',
   melipayamakUsername: '',
   melipayamakPassword: '',
@@ -30,6 +33,7 @@ const config: AppConfig = {
   maxFileSizeBytes: 10 * 1024 * 1024,
   bankDataEncryptionKey: '',
   bootstrapAdminPhone: '',
+  bootstrapAdminEmail: '',
 }
 
 function createAnalyticsApp(role = 'ADMIN') {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decryptBankCard, encryptBankCard, hashOtp, safeEqualHex } from './crypto.js'
 
-test('OTP hashes are bound to their challenge and phone', () => {
+test('OTP hashes are bound to their challenge and identifier', () => {
   const hash = hashOtp('a'.repeat(32), 'challenge-a', '+989121234567', '1234')
   assert.equal(safeEqualHex(hash, hash), true)
   assert.equal(safeEqualHex(hash, hashOtp('a'.repeat(32), 'challenge-b', '+989121234567', '1234')), false)

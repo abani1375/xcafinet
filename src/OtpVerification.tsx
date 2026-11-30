@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react'
-import { requestLoginOtp, verifyLoginOtp, type AuthSession } from './api'
+import { requestLoginOtp, verifyLoginOtp, type AuthSession, type LoginContactType } from './api'
 import './OtpVerification.css'
 
 type OtpVerificationProps = {
   contact: string
+  contactType: LoginContactType
   challengeId: string
   resendAfterSeconds: number
   onContinue: (session: AuthSession) => void
@@ -79,7 +80,7 @@ function formatCountdown(seconds: number) {
   return toFarsiDigits(String(seconds))
 }
 
-export default function OtpVerification({ contact, challengeId, resendAfterSeconds, onContinue, onBack, embedded = false }: OtpVerificationProps) {
+export default function OtpVerification({ contact, contactType, challengeId, resendAfterSeconds, onContinue, onBack, embedded = false }: OtpVerificationProps) {
   const [phase, setPhase] = useState<OtpPhase>('input')
   const [code, setCode] = useState('')
   const [remaining, setRemaining] = useState(resendAfterSeconds)
@@ -115,7 +116,7 @@ export default function OtpVerification({ contact, challengeId, resendAfterSecon
     inputRef.current?.blur()
 
     verificationTimerRef.current = window.setTimeout(() => {
-      void verifyLoginOtp(contact, activeChallengeId, candidate).then((session) => {
+      void verifyLoginOtp(contact, activeChallengeId, candidate, contactType).then((session) => {
         if (phaseRef.current !== 'verifying') return
         moveToPhase('success')
         setStatus('')
@@ -155,7 +156,7 @@ export default function OtpVerification({ contact, challengeId, resendAfterSecon
     if (phaseRef.current !== 'input' || remaining > 0) return
 
     setStatus('')
-    void requestLoginOtp(contact).then((challenge) => {
+    void requestLoginOtp(contact, contactType).then((challenge) => {
       setActiveChallengeId(challenge.challengeId)
       setRemaining(challenge.resendAfterSeconds)
       setStatus('کد تأیید دوباره ارسال شد.')
@@ -220,7 +221,7 @@ export default function OtpVerification({ contact, challengeId, resendAfterSecon
             )}
           </p>
           <button className="otp-change-contact-button" type="button" onClick={onBack} disabled={phase === 'verifying'}>
-            تغییر شماره
+            {contactType === 'email' ? 'تغییر ایمیل' : 'تغییر شماره'}
           </button>
 
           <div className="otp-scene" dir="ltr">

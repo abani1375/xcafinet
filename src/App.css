@@ -13617,6 +13617,34 @@ html.goftino-mobile-fullscreen body {
   margin-top: 28px;
 }
 
+.login-method-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--nm-border);
+  border-radius: 12px;
+  background: var(--nm-surface-soft);
+}
+
+.login-method-switch button {
+  min-height: 36px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--nm-text-secondary);
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.login-method-switch button.active {
+  color: var(--nm-text);
+  background: var(--nm-surface);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--nm-text) 10%, transparent);
+}
+
 .login-field {
   display: grid;
   gap: 7px;

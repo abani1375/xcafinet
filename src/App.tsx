@@ -5,7 +5,7 @@ import persian from 'react-date-object/calendars/persian'
 import persianFa from 'react-date-object/locales/persian_fa'
 import './App.css'
 import OtpVerification from './OtpVerification'
-import { apiRequest, logoutFromApi, refreshAuthSession, requestLoginOtp, type AccountUser, type AuthSession } from './api'
+import { apiRequest, logoutFromApi, refreshAuthSession, requestLoginOtp, type AccountUser, type AuthSession, type LoginContactType } from './api'
 
 // Vite wraps this CommonJS package's exports, so render its nested React component.
 type PersianDatePickerProps = Omit<CalendarProps, 'onChange'> & DatePickerProps
@@ -2137,6 +2137,7 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
 }) {
   const [step, setStep] = useState<'contact' | 'otp'>('contact')
   const [contact, setContact] = useState('')
+  const [contactType, setContactType] = useState<LoginContactType>('phone')
   const [challengeId, setChallengeId] = useState('')
   const [resendAfterSeconds, setResendAfterSeconds] = useState(60)
   const [isRequestingCode, setIsRequestingCode] = useState(false)
@@ -2148,7 +2149,7 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
     setIsRequestingCode(true)
     setRequestError('')
     try {
-      const challenge = await requestLoginOtp(contact)
+      const challenge = await requestLoginOtp(contact, contactType)
       setChallengeId(challenge.challengeId)
       setResendAfterSeconds(challenge.resendAfterSeconds)
       setStep('otp')
@@ -2204,18 +2205,37 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
           <div className="login-form-heading login-form-heading-contact">
             <span>خوش برگشتی</span>
             <h2 id="login-title">ورود به حساب</h2>
-            <p>شمارهٔ همراهت را وارد کن تا کد ورود برایت پیامک شود.</p>
+            <p>{contactType === 'phone' ? 'شمارهٔ همراهت را وارد کن تا کد ورود برایت پیامک شود.' : 'ایمیلت را وارد کن تا کد ورود برایت ایمیل شود.'}</p>
           </div>
           <h2 className="login-mobile-title" aria-hidden="true">ورود به کافی‌نت ایکس</h2>
           <form className="login-form" onSubmit={(event) => { void handleSubmit(event) }}>
+            <div className="login-method-switch" role="group" aria-label="روش ورود">
+              <button
+                aria-pressed={contactType === 'phone'}
+                className={contactType === 'phone' ? 'active' : ''}
+                onClick={() => { setContactType('phone'); setContact(''); setRequestError('') }}
+                type="button"
+              >
+                شماره همراه
+              </button>
+              <button
+                aria-pressed={contactType === 'email'}
+                className={contactType === 'email' ? 'active' : ''}
+                onClick={() => { setContactType('email'); setContact(''); setRequestError('') }}
+                type="button"
+              >
+                ایمیل
+              </button>
+            </div>
             <label className="login-field">
-              <span>شمارهٔ همراه</span>
+              <span>{contactType === 'phone' ? 'شمارهٔ همراه' : 'آدرس ایمیل'}</span>
               <input
-                type="tel"
-                name="phone"
-                autoComplete="tel"
-                inputMode="tel"
-                placeholder="مثلاً ۰۹۱۲۱۲۳۴۵۶۷"
+                type={contactType === 'phone' ? 'tel' : 'email'}
+                name={contactType}
+                autoComplete={contactType === 'phone' ? 'tel' : 'email'}
+                inputMode={contactType === 'phone' ? 'tel' : 'email'}
+                dir={contactType === 'phone' ? 'rtl' : 'ltr'}
+                placeholder={contactType === 'phone' ? 'مثلاً ۰۹۱۲۱۲۳۴۵۶۷' : 'name@example.com'}
                 value={contact}
                 onChange={(event) => setContact(event.target.value)}
                 required
@@ -2230,13 +2250,14 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
           <div className="login-mobile-showcase-details">
             <LoginShowcaseDetails mobile />
           </div>
-          <p className="login-demo-note">برای ورود، سرویس پیامک باید روی سرور فعال باشد.</p>
+          <p className="login-demo-note">برای ورود، سرویس پیامک یا ایمیل باید روی سرور فعال باشد.</p>
           <div className="login-form-footer"><span><Icon name="check" size={14} /> تجربه‌ای ساده و یکپارچه</span><span>کافی‌نت ایکس</span></div>
           </div>
           {step === 'otp' && (
             <div className="login-otp-content">
               <OtpVerification
                 contact={contact}
+                    contactType={contactType}
                 challengeId={challengeId}
                 resendAfterSeconds={resendAfterSeconds}
                 embedded

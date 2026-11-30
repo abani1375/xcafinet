@@ -109,6 +109,7 @@ model User {
   fullName      String?
   phone         String?    @unique
   email         String?    @unique
+  emailVerifiedAt DateTime?
   nationalCode  String?    @unique
   birthDate     DateTime?
   gender        UserGender?
@@ -140,7 +141,8 @@ model User {
 
 model OtpChallenge {
   id        String    @id @default(uuid()) @db.Uuid
-  phone     String
+  phone     String?
+  email     String?
   codeHash  String
   attempts  Int       @default(0)
   expiresAt DateTime
@@ -148,6 +150,7 @@ model OtpChallenge {
   createdAt DateTime  @default(now())
 
   @@index([phone, createdAt])
+  @@index([email, createdAt])
   @@index([expiresAt])
 }
 

@@ -5,8 +5,8 @@ export function hashRefreshToken(token: string) {
   return createHash('sha256').update(token).digest('hex')
 }
 
-export function hashOtp(pepper: string, challengeId: string, phone: string, code: string) {
-  return createHmac('sha256', pepper).update(`${challengeId}:${phone}:${code}`).digest('hex')
+export function hashOtp(pepper: string, challengeId: string, identifier: string, code: string) {
+  return createHmac('sha256', pepper).update(`${challengeId}:${identifier}:${code}`).digest('hex')
 }
 
 export function safeEqualHex(left: string, right: string) {

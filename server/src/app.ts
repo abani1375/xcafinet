@@ -10,6 +10,7 @@ import type { AppConfig } from './config.js'
 import { createDatabase, type DatabaseClient } from './db.js'
 import { AppError, unauthorized } from './errors.js'
 import { registerAuthRoutes } from './auth.js'
+import { createEmailGateway, type EmailGateway } from './providers/email.js'
 import { createSmsGateway } from './providers/sms.js'
 import { ZarinpalGateway } from './providers/zarinpal.js'
 import { registerDomainRoutes } from './routes/domain.js'
@@ -20,9 +21,10 @@ type BuildAppOptions = {
   config: AppConfig
   prisma?: DatabaseClient
   closeDatabase?: () => Promise<void>
+  emailGateway?: EmailGateway
 }
 
-export async function buildApp({ config, prisma, closeDatabase }: BuildAppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, prisma, closeDatabase, emailGateway }: BuildAppOptions): Promise<FastifyInstance> {
   const database = prisma ? null : createDatabase(config.databaseUrl)
   const db = prisma ?? database!.client
   const app = Fastify({
@@ -113,8 +115,9 @@ export async function buildApp({ config, prisma, closeDatabase }: BuildAppOption
   })
 
   const sms = createSmsGateway(config, app.log)
+  const email = emailGateway ?? createEmailGateway(config)
   const zarinpal = new ZarinpalGateway(config)
-  registerAuthRoutes(app, config, sms)
+  registerAuthRoutes(app, config, sms, email)
   registerDomainRoutes(app, config)
   registerPaymentRoutes(app, config, zarinpal)
   registerAnalyticsRoutes(app)

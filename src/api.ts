@@ -21,6 +21,8 @@ export type OtpChallenge = {
   resendAfterSeconds: number
 }
 
+export type LoginContactType = 'phone' | 'email'
+
 export class ApiRequestError extends Error {
   readonly status: number
   readonly code: string
@@ -116,17 +118,21 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   return await response.json() as T
 }
 
-export function requestLoginOtp(phone: string) {
+function loginContactPayload(contact: string, type: LoginContactType) {
+  return type === 'email' ? { email: contact } : { phone: contact }
+}
+
+export function requestLoginOtp(contact: string, type: LoginContactType = 'phone') {
   return apiRequest<OtpChallenge>('/auth/otp/request', {
     method: 'POST',
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify(loginContactPayload(contact, type)),
   })
 }
 
-export async function verifyLoginOtp(phone: string, challengeId: string, code: string) {
+export async function verifyLoginOtp(contact: string, challengeId: string, code: string, type: LoginContactType = 'phone') {
   const session = await apiRequest<AuthSession>('/auth/otp/verify', {
     method: 'POST',
-    body: JSON.stringify({ phone, challengeId, code }),
+    body: JSON.stringify({ ...loginContactPayload(contact, type), challengeId, code }),
   })
   accessToken = session.accessToken
   return session

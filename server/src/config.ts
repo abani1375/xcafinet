@@ -12,6 +12,9 @@ const configSchema = z.object({
   OTP_TTL_MINUTES: z.coerce.number().int().min(1).max(10).default(2),
   OTP_RESEND_SECONDS: z.coerce.number().int().min(30).max(300).default(60),
   OTP_MAX_ATTEMPTS: z.coerce.number().int().min(3).max(10).default(5),
+  EMAIL_DRIVER: z.enum(['disabled', 'resend']).default('disabled'),
+  RESEND_API_KEY: z.string().optional().default(''),
+  EMAIL_FROM: z.string().trim().optional().default(''),
   SMS_DRIVER: z.enum(['disabled', 'console', 'melipayamak']).default('disabled'),
   MELIPAYAMAK_API_USERNAME: z.string().optional().default(''),
   MELIPAYAMAK_API_PASSWORD: z.string().optional().default(''),
@@ -27,6 +30,7 @@ const configSchema = z.object({
   MAX_FILE_SIZE_MB: z.coerce.number().int().min(1).max(50).default(10),
   BANK_DATA_ENCRYPTION_KEY: z.string().optional().default(''),
   BOOTSTRAP_ADMIN_PHONE: z.string().optional().default(''),
+  BOOTSTRAP_ADMIN_EMAIL: z.string().trim().email().max(254).or(z.literal('')).default(''),
 })
 
 export type AppConfig = {
@@ -40,6 +44,9 @@ export type AppConfig = {
   otpTtlMinutes: number
   otpResendSeconds: number
   otpMaxAttempts: number
+  emailDriver: 'disabled' | 'resend'
+  resendApiKey: string
+  emailFrom: string
   smsDriver: 'disabled' | 'console' | 'melipayamak'
   melipayamakUsername: string
   melipayamakPassword: string
@@ -55,10 +62,14 @@ export type AppConfig = {
   maxFileSizeBytes: number
   bankDataEncryptionKey: string
   bootstrapAdminPhone: string
+  bootstrapAdminEmail: string
 }
 
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = configSchema.parse(source)
+  if (parsed.EMAIL_DRIVER === 'resend' && (!parsed.RESEND_API_KEY || !parsed.EMAIL_FROM)) {
+    throw new Error('RESEND_API_KEY and EMAIL_FROM are required when EMAIL_DRIVER=resend.')
+  }
   if (parsed.NODE_ENV === 'production' && parsed.SMS_DRIVER === 'console') {
     throw new Error('SMS_DRIVER=console is not allowed in production.')
   }
@@ -82,6 +93,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     otpTtlMinutes: parsed.OTP_TTL_MINUTES,
     otpResendSeconds: parsed.OTP_RESEND_SECONDS,
     otpMaxAttempts: parsed.OTP_MAX_ATTEMPTS,
+    emailDriver: parsed.EMAIL_DRIVER,
+    resendApiKey: parsed.RESEND_API_KEY,
+    emailFrom: parsed.EMAIL_FROM,
     smsDriver: parsed.SMS_DRIVER,
     melipayamakUsername: parsed.MELIPAYAMAK_API_USERNAME,
     melipayamakPassword: parsed.MELIPAYAMAK_API_PASSWORD,
@@ -97,5 +111,6 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     maxFileSizeBytes: parsed.MAX_FILE_SIZE_MB * 1024 * 1024,
     bankDataEncryptionKey: parsed.BANK_DATA_ENCRYPTION_KEY,
     bootstrapAdminPhone: parsed.BOOTSTRAP_ADMIN_PHONE,
+    bootstrapAdminEmail: parsed.BOOTSTRAP_ADMIN_EMAIL.toLowerCase(),
   }
 }

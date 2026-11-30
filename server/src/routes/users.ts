@@ -2,7 +2,7 @@ import { OrderStatus, UserGender, UserRole } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { AppError, badRequest, forbidden, notFound, unauthorized } from '../errors.js'
-import { normalizeIranianPhone } from '../auth.js'
+import { normalizeEmail, normalizeIranianPhone } from '../auth.js'
 
 const profileSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
@@ -46,11 +46,21 @@ export function registerUserRoutes(app: FastifyInstance) {
     const body = profileSchema.parse(request.body)
     if (!Object.keys(body).length) throw badRequest('حداقل یک مقدار برای ویرایش لازم است.')
     const { birthDate, ...fields } = body
+    const currentUser = body.email !== undefined
+      ? await app.prisma.user.findUnique({ where: { id: request.auth.userId }, select: { email: true } })
+      : null
+    if (body.email !== undefined && !currentUser) throw unauthorized()
+    const normalizedEmail = body.email ? normalizeEmail(body.email) : body.email
+    const emailChanged = body.email !== undefined && normalizedEmail !== currentUser?.email
     try {
       return await app.prisma.user.update({
         where: { id: request.auth.userId },
         data: {
           ...fields,
+          ...(body.email !== undefined ? {
+            email: normalizedEmail,
+            ...(emailChanged ? { emailVerifiedAt: null } : {}),
+          } : {}),
           ...(birthDate !== undefined ? { birthDate: birthDate ? new Date(`${birthDate}T00:00:00.000Z`) : null } : {}),
         },
         select: {
