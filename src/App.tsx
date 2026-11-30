@@ -9527,7 +9527,7 @@ function ProfileSettings({ role, avatarImage, onAvatarChange }: {
       if (active) setProfile(result)
     }).catch((cause: unknown) => {
       console.error('Could not load the account profile.', cause)
-      if (active) setLoadError(cause instanceof Error ? cause.message : '?????? ??????? ???? ????? ???.')
+      if (active) setLoadError(cause instanceof Error ? cause.message : 'دریافت اطلاعات حساب انجام نشد.')
     })
     return () => { active = false }
   }, [])
@@ -9540,10 +9540,10 @@ function ProfileSettings({ role, avatarImage, onAvatarChange }: {
     setAvatarError('')
     try {
       const image = await createProfileImage(file)
-      if (!onAvatarChange(image)) setAvatarError('?????? ??? ?????? ???. ???? ?????????? ?????? ?? ????? ????.')
+      if (!onAvatarChange(image)) setAvatarError('ذخیرهٔ عکس ناموفق بود. فضای ذخیره‌سازی مرورگر را بررسی کنید.')
     } catch (error) {
       console.error('Could not process the selected profile image.', error)
-      setAvatarError(error instanceof Error ? error.message : '?????????? ??? ?????? ???.')
+      setAvatarError(error instanceof Error ? error.message : 'آماده‌سازی عکس ناموفق بود.')
     }
   }
 
@@ -9571,52 +9571,60 @@ function ProfileSettings({ role, avatarImage, onAvatarChange }: {
         }),
       })
       setProfile(updated)
-      setFeedback({ message: '??????? ???? ?? ???? ????? ??.', isError: false })
+      setFeedback({ message: 'اطلاعات حساب در سرور ذخیره شد.', isError: false })
     } catch (cause) {
       console.error('Could not save the account profile.', cause)
-      setFeedback({ message: cause instanceof Error ? cause.message : '?????? ??????? ???? ????? ???.', isError: true })
+      setFeedback({ message: cause instanceof Error ? cause.message : 'ذخیرهٔ اطلاعات حساب انجام نشد.', isError: true })
     } finally {
       setIsSaving(false)
     }
   }
 
   if (loadError) return <p className="catalog-feedback error" role="alert">{loadError}</p>
-  if (!profile) return <p role="status">?? ??? ?????? ??????? ?????</p>
+  if (!profile) return <p role="status">در حال دریافت اطلاعات حساب…</p>
 
-  const initials = profile.fullName?.trim().charAt(0) || (role === 'admin' ? '?' : role === 'operator' ? '?' : '?')
-  const joinedLabel = profile.createdAt ? formatPersianDate(profile.createdAt) : '?'
+  const initials = profile.fullName?.trim().charAt(0) || (role === 'admin' ? 'ا' : role === 'operator' ? 'س' : 'ح')
+  const joinedDate = profile.createdAt ? new Date(profile.createdAt) : null
+  const joinedLabel = joinedDate && Number.isFinite(joinedDate.getTime())
+    ? new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'Asia/Tehran',
+    }).format(joinedDate)
+    : '—'
 
   return (
     <form className="panel settings-panel" onSubmit={(event) => void saveProfile(event)}>
       <div className="settings-avatar">
         <span className={`avatar avatar-${role}`}>{avatarImage ? <img src={avatarImage} alt="" /> : initials}</span>
-        <div><strong>{profile.fullName || '??? ??? ????'}</strong><small>????? ?? {joinedLabel}</small></div>
+        <div><strong>{profile.fullName || 'نام ثبت نشده'}</strong><small>عضو از {joinedLabel}</small></div>
         <div className="profile-avatar-actions">
-          <input ref={profileImageInputRef} type="file" accept="image/jpeg,image/png,image/webp" aria-label="?????? ??? ???????" hidden onChange={handleProfileImageChange} />
-          <button type="button" className="text-button" onClick={() => profileImageInputRef.current?.click()}>{avatarImage ? '????? ?????' : '?????? ?????'}</button>
+          <input ref={profileImageInputRef} type="file" accept="image/jpeg,image/png,image/webp" aria-label="انتخاب عکس پروفایل" hidden onChange={handleProfileImageChange} />
+          <button type="button" className="text-button" onClick={() => profileImageInputRef.current?.click()}>{avatarImage ? 'تغییر تصویر' : 'افزودن تصویر'}</button>
           {avatarImage && <button type="button" className="text-button" onClick={() => {
             setAvatarError('')
-            if (!onAvatarChange(null)) setAvatarError('??? ??? ????? ???. ?????? ???? ????.')
-          }}>??? ?????</button>}
+            if (!onAvatarChange(null)) setAvatarError('حذف عکس ذخیره نشد. دوباره تلاش کنید.')
+          }}>حذف تصویر</button>}
         </div>
       </div>
       {avatarError && <p className="user-form-error" role="alert">{avatarError}</p>}
-      <p className="colleague-chat-settings-note">??????? ???? ???? ?? ???? ????? ??????? ????? ??????? ????? ??? ?? ???? ?????? ??????? ??????.</p>
+      <p className="colleague-chat-settings-note">اطلاعات متنی حساب در سرور ذخیره می‌شود؛ تصویر پروفایل فعلاً فقط در همین مرورگر نگهداری می‌شود.</p>
       <div className="profile-fields-grid">
         <label className="settings-field">
-          <span>??? ? ??? ????????</span>
+          <span>نام و نام خانوادگی</span>
           <input autoComplete="name" value={profile.fullName ?? ''} onChange={(event) => updateProfile('fullName', event.target.value)} required maxLength={120} />
         </label>
         <label className="settings-field">
-          <span>????? ?????</span>
+          <span>شماره همراه</span>
           <input type="tel" inputMode="tel" autoComplete="tel" value={profile.phone} disabled />
         </label>
         <label className="settings-field">
-          <span>?? ???</span>
-          <input inputMode="numeric" autoComplete="off" placeholder="?? ???" value={profile.nationalCode ?? ''} onChange={(event) => updateProfile('nationalCode', event.target.value || null)} maxLength={10} />
+          <span>کد ملی</span>
+          <input inputMode="numeric" autoComplete="off" placeholder="۱۰ رقم" value={profile.nationalCode ?? ''} onChange={(event) => updateProfile('nationalCode', event.target.value || null)} maxLength={10} />
         </label>
         <label className="settings-field">
-          <span>????? ???? <small>(???????)</small></span>
+          <span>تاریخ تولد <small>(اختیاری)</small></span>
           <DatePicker
             containerClassName="event-date-picker"
             calendar={persian}
@@ -9631,9 +9639,9 @@ function ProfileSettings({ role, avatarImage, onAvatarChange }: {
               <input
                 type="text"
                 className="event-date-input"
-                aria-label="????? ???? (????? ???????)"
+                aria-label="تاریخ تولد (شمسی، اختیاری)"
                 value={profile.birthDate ? formatPersianDateInput(profile.birthDate) : ''}
-                placeholder="?????? ????? ????"
+                placeholder="انتخاب تاریخ شمسی"
                 onClick={openCalendar}
                 onFocus={openCalendar}
                 readOnly
@@ -9642,32 +9650,32 @@ function ProfileSettings({ role, avatarImage, onAvatarChange }: {
           />
         </label>
         <label className="settings-field">
-          <span>????? <small>(???????)</small></span>
+          <span>جنسیت <small>(اختیاری)</small></span>
           <select value={profile.gender ?? ''} onChange={(event) => {
             const value = event.target.value
             updateProfile('gender', value === 'FEMALE' || value === 'MALE' || value === 'UNDISCLOSED' ? value : null)
           }}>
-            <option value="">?????? ????</option>
-            <option value="FEMALE">??</option>
-            <option value="MALE">???</option>
-            <option value="UNDISCLOSED">????? ?????? ?????</option>
+            <option value="">انتخاب نشده</option>
+            <option value="FEMALE">زن</option>
+            <option value="MALE">مرد</option>
+            <option value="UNDISCLOSED">ترجیح می‌دهم نگویم</option>
           </select>
         </label>
         <label className="settings-field">
-          <span>????? <small>(???????)</small></span>
+          <span>ایمیل <small>(اختیاری)</small></span>
           <input type="email" autoComplete="email" value={profile.email ?? ''} onChange={(event) => updateProfile('email', event.target.value || null)} maxLength={254} />
         </label>
         <label className="settings-field profile-address-field">
-          <span>?????</span>
+          <span>نشانی</span>
           <textarea autoComplete="street-address" rows={3} value={profile.address ?? ''} onChange={(event) => updateProfile('address', event.target.value || null)} maxLength={1000} />
         </label>
         <label className="settings-field">
-          <span>?? ????</span>
+          <span>کد پستی</span>
           <input inputMode="numeric" autoComplete="postal-code" value={profile.postalCode ?? ''} onChange={(event) => updateProfile('postalCode', event.target.value || null)} maxLength={10} />
         </label>
       </div>
       <div className="sms-settings-actions">
-        <button className="primary-button settings-save" type="submit" disabled={isSaving}><Icon name="check" size={16} />{isSaving ? '?? ??? ??????' : '????? ???????'}</button>
+        <button className="primary-button settings-save" type="submit" disabled={isSaving}><Icon name="check" size={16} />{isSaving ? 'در حال ذخیره…' : 'ذخیره تغییرات'}</button>
         {feedback && <p className={`catalog-feedback ${feedback.isError ? 'error' : 'success'}`} role={feedback.isError ? 'alert' : 'status'}>{feedback.message}</p>}
       </div>
     </form>
