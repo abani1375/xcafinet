@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Dispatch, type FormEvent, type ForwardRefExoticComponent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefAttributes, type SetStateAction } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent as ReactClipboardEvent, type Dispatch, type FormEvent, type ForwardRefExoticComponent, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefAttributes, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import DatePickerModule, { type CalendarProps, type DatePickerProps, type DatePickerRef } from 'react-multi-date-picker'
 import persian from 'react-date-object/calendars/persian'
@@ -367,6 +367,7 @@ type PrintPaperSetting = {
   oneSidedTextAndImagePrice: number
   twoSidedTextAndImagePrice: number
 }
+type PaymentMethod = 'wallet' | 'bankCard'
 type PreviousPrintPaperSetting = Omit<PrintPaperSetting, 'oneSidedTextAndImagePrice' | 'twoSidedTextAndImagePrice'>
 type LegacyPrintPaperSetting = { oneSidedPrice: number; twoSidedPrice: number; imagePrintPrice: number }
 type PrintSettings = Record<PrintMode, Record<PrintPaperId, PrintPaperSetting>>
@@ -378,9 +379,30 @@ type DemoAttachment = { name: string; type: string; size: number; dataUrl?: stri
 type DemoMessageReply = { messageId: string; senderName: string; text: string }
 type DemoMessage = { id: string; senderRole: 'user' | 'operator'; senderName: string; text: string; createdAt: string; attachment?: DemoAttachment; replyTo?: DemoMessageReply }
 type ColleagueChatMessage = { id: string; senderRole: 'admin' | 'operator'; senderName: string; text: string; createdAt: string; attachment?: DemoAttachment; replyTo?: DemoMessageReply }
-type DemoAdditionalService = { id: string; item: CartItem; status: 'pending' | 'processing' | 'paid' | 'failed'; createdAt: string }
+type DemoAdditionalService = { id: string; orderId?: string; item: CartItem; status: 'pending' | 'processing' | 'paid' | 'failed' | 'cancelled'; createdAt: string }
+type WalletBankAccount = { id: string; bankName: string; cardNumber: string; accountName: string }
+type WalletWithdrawalRequest = {
+  id: string
+  userId: string
+  userName: string
+  account: WalletBankAccount
+  amount: number
+  status: 'pending' | 'approved' | 'rejected'
+  createdAt: string
+}
+type WalletLedger = { balanceAdjustment: number; withdrawals: WalletWithdrawalRequest[] }
+type IranianBank = { name: string; logo: string; prefixes: string[] }
+const operatorRatingReasonOptions = ['پاسخ‌گویی سریع', 'برخورد محترمانه', 'توضیحات واضح', 'حل کامل مشکل', 'نیاز به پیگیری بیشتر'] as const
+type DemoOperatorRating = {
+  stars: number
+  reasons: string[]
+  comment: string
+  createdAt: string
+}
 type DemoOrder = {
   id: string
+  parentOrderId?: string
+  additionalServiceId?: string
   userId: string
   userName: string
   operatorId: string
@@ -388,12 +410,15 @@ type DemoOrder = {
   items: CartItem[]
   totalPrice: number
   status: string
-  conversationStatus?: 'open' | 'closed'
+  paymentMethod?: PaymentMethod
+  conversationStatus?: 'open' | 'deferred' | 'closed'
+  operatorConnectionStatus?: 'connecting' | 'connected'
   cancellationFee?: number
   refundAmount?: number
   createdAt: string
   messages: DemoMessage[]
   additionalServices?: DemoAdditionalService[]
+  operatorRating?: DemoOperatorRating
 }
 type DemoPrintOrderFile = { name: string; size: number }
 type DemoPrintOrder = {
@@ -406,6 +431,7 @@ type DemoPrintOrder = {
   printContent: 'text' | 'image' | 'combined'
   quantity: number
   deliveryMethod: 'post' | 'courier'
+  paymentMethod?: PaymentMethod
   files: DemoPrintOrderFile[]
   notes: string
   totalPrice: number | null
@@ -450,7 +476,7 @@ const demoPrintOrderTrackingStepByStatus: Record<string, number> = {
 }
 type AppEvent = { id: string; title: string; startDate: string; endDate: string; categoryId?: string; serviceId?: string }
 type AdminUserGender = 'female' | 'male' | 'undisclosed'
-type AdminUser = { id: string; fullName: string; phone: string; nationalCode: string; birthDate?: string; gender?: AdminUserGender; isOnline: boolean }
+type AdminUser = { id: string; fullName: string; phone: string; nationalCode: string; birthDate?: string; gender?: AdminUserGender; email?: string; address?: string; postalCode?: string; isOnline: boolean }
 type StoredAdminUser = Omit<AdminUser, 'isOnline'> & { isOnline?: boolean }
 type NewAdminUser = Omit<AdminUser, 'id' | 'isOnline'>
 type OperatorBlockedServices = Record<string, string[]>
@@ -475,6 +501,45 @@ const goftinoWidgetId = '5qkMYj'
 const goftinoScriptElementId = 'goftino-widget-loader'
 const colleagueChatCleanupEvent = 'xcafinet-colleague-chat-cleanup'
 const demoOrdersStorageKey = 'xcafinet-demo-orders'
+const walletBankAccountsStoragePrefix = 'xcafinet-wallet-bank-accounts'
+const iranianBankLogoBase = 'https://ir-banks.github.io/logos/banks/'
+const iranianBanks: IranianBank[] = [
+  { name: 'بانک ملی ایران', logo: 'Melli.svg', prefixes: ['603799'] },
+  { name: 'بانک ملت', logo: 'Mellat.svg', prefixes: ['610433', '991975'] },
+  { name: 'بانک تجارت', logo: 'Tejarat.svg', prefixes: ['627353', '585983'] },
+  { name: 'بانک صادرات ایران', logo: 'Saderat.svg', prefixes: ['603769'] },
+  { name: 'بانک سپه', logo: 'Sepah.svg', prefixes: ['589210'] },
+  { name: 'بانک رفاه کارگران', logo: 'Refah.svg', prefixes: ['589463'] },
+  { name: 'بانک مسکن', logo: 'Maskan.svg', prefixes: ['628023'] },
+  { name: 'بانک کشاورزی', logo: 'Keshavarzi.svg', prefixes: ['603770', '639217'] },
+  { name: 'بانک صنعت و معدن', logo: 'Sanat_Madan.svg', prefixes: ['627961'] },
+  { name: 'بانک توسعه صادرات ایران', logo: 'Tosee_Saderat.svg', prefixes: ['627648', '207177'] },
+  { name: 'بانک توسعه تعاون', logo: 'Tosee_Taavon.svg', prefixes: ['502908'] },
+  { name: 'پست بانک ایران', logo: 'Postbank.svg', prefixes: ['627760'] },
+  { name: 'بانک پارسیان', logo: 'Parsian.svg', prefixes: ['622106', '639194', '627884'] },
+  { name: 'بانک پاسارگاد', logo: 'Pasargad.svg', prefixes: ['502229', '639347'] },
+  { name: 'بانک سامان', logo: 'Saman.svg', prefixes: ['621986'] },
+  { name: 'بانک اقتصاد نوین', logo: 'Eghtesad_Novin.svg', prefixes: ['627412'] },
+  { name: 'بانک کارآفرین', logo: 'Karafarin.svg', prefixes: ['627488', '502910'] },
+  { name: 'بانک سینا', logo: 'Sina.svg', prefixes: ['639346'] },
+  { name: 'بانک شهر', logo: 'Shahr.svg', prefixes: ['502806', '504706'] },
+  { name: 'بانک دی', logo: 'Dey.svg', prefixes: ['502938'] },
+  { name: 'بانک گردشگری', logo: 'Gardeshgari.svg', prefixes: ['505416', '505426'] },
+  { name: 'بانک آینده', logo: 'Ayandeh.svg', prefixes: ['636214'] },
+  { name: 'بانک ایران زمین', logo: 'Iran_Zamin.svg', prefixes: ['505785'] },
+  { name: 'بانک خاورمیانه', logo: 'Khavar_Mianeh.svg', prefixes: ['585947'] },
+  { name: 'بانک سرمایه', logo: 'Sarmayeh.svg', prefixes: ['639607'] },
+  { name: 'بانک قرض‌الحسنه مهر ایران', logo: 'Mehr_Iran.svg', prefixes: ['606373'] },
+  { name: 'بانک قرض‌الحسنه رسالت', logo: 'Resalat.svg', prefixes: ['504172'] },
+  { name: 'مؤسسه اعتباری ملل', logo: 'Melall.svg', prefixes: ['606256'] },
+  { name: 'مؤسسه اعتباری نور', logo: 'Noor.svg', prefixes: ['507677'] },
+  { name: 'مؤسسه اعتباری کوثر', logo: 'Kosar.svg', prefixes: ['505801'] },
+  { name: 'بانک انصار (سپه)', logo: 'Ansar.svg', prefixes: ['627381'] },
+  { name: 'بانک قوامین (سپه)', logo: 'Ghavamin.svg', prefixes: ['639599'] },
+  { name: 'بانک حکمت ایرانیان (سپه)', logo: 'Hekmat.svg', prefixes: ['636949'] },
+  { name: 'بانک مهر اقتصاد (سپه)', logo: 'Mehr_Eghtesad.svg', prefixes: ['639370'] },
+  { name: 'بانک ایران و ونزوئلا', logo: 'Iran_Venezuela.svg', prefixes: [] },
+]
 const demoPrintOrdersStorageKey = 'xcafinet-demo-print-orders'
 const demoPrintOrdersSeenStorageKey = 'xcafinet-demo-print-orders-seen'
 const demoPrintFilesDatabaseName = 'xcafinet-demo-print-files'
@@ -482,6 +547,8 @@ const demoPrintFilesStoreName = 'files'
 const demoUserId = 'demo-user-negar'
 const demoUserName = 'نگار محمدی'
 const demoUserPhone = '۰۹۱۲ ۳۴۵ ۶۷۸۹'
+const walletLedgerStorageKey = 'xcafinet-demo-wallet-ledger'
+const walletLedgerChangedEvent = 'xcafinet-wallet-ledger-change'
 const demoWalletInitialBalance = 24_800_000
 const demoAdminWalletBalance = 128_400_000
 const demoOperators = [{ id: 'demo-operator-sara', fullName: 'سارا احمدی', isAvailable: true }]
@@ -594,6 +661,156 @@ function normalizeDigits(value: string): string {
     .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
 }
 
+function getMoneyDigits(value: string | number): string {
+  return normalizeDigits(String(value)).replace(/\D/g, '')
+}
+
+function formatGroupedMoneyInput(value: string | number): string {
+  const digits = getMoneyDigits(value)
+  return toPersianDigits(digits.replace(/\B(?=(\d{3})+(?!\d))/g, '٬'))
+}
+
+function GroupedMoneyInput({
+  value,
+  onValueChange,
+  ...inputProps
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  value: string | number
+  onValueChange: (value: string) => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const pendingCursorDigitCount = useRef<number | null>(null)
+  const formattedValue = formatGroupedMoneyInput(value)
+
+  useLayoutEffect(() => {
+    const digitCount = pendingCursorDigitCount.current
+    const input = inputRef.current
+    if (digitCount === null || !input || document.activeElement !== input) return
+
+    let seenDigits = 0
+    let cursor = formattedValue.length
+    for (let index = 0; index < formattedValue.length; index += 1) {
+      if (/\d/.test(normalizeDigits(formattedValue[index]))) {
+        seenDigits += 1
+        if (seenDigits === digitCount) {
+          cursor = index + 1
+          break
+        }
+      }
+    }
+    input.setSelectionRange(cursor, cursor)
+    pendingCursorDigitCount.current = null
+  }, [formattedValue])
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const inputValue = event.currentTarget.value
+    const cursor = event.currentTarget.selectionStart ?? inputValue.length
+    pendingCursorDigitCount.current = getMoneyDigits(inputValue.slice(0, cursor)).length
+    onValueChange(getMoneyDigits(inputValue))
+  }
+
+  return <input {...inputProps} ref={inputRef} type="text" inputMode="numeric" value={formattedValue} onChange={handleChange} />
+}
+
+function getWalletBankAccountsStorageKey(role: Role) {
+  return `${walletBankAccountsStoragePrefix}-${role}`
+}
+
+function isWalletBankAccount(value: unknown): value is WalletBankAccount {
+  return typeof value === 'object'
+    && value !== null
+    && 'id' in value
+    && 'bankName' in value
+    && 'cardNumber' in value
+    && 'accountName' in value
+    && typeof value.id === 'string'
+    && value.id.length > 0
+    && typeof value.bankName === 'string'
+    && iranianBanks.some((bank) => bank.name === value.bankName)
+    && typeof value.cardNumber === 'string'
+    && /^\d{16}$/.test(normalizeDigits(value.cardNumber))
+    && typeof value.accountName === 'string'
+    && value.accountName.trim().length > 0
+}
+
+function loadWalletBankAccounts(role: Role): WalletBankAccount[] {
+  try {
+    const stored = localStorage.getItem(getWalletBankAccountsStorageKey(role))
+    if (stored === null) return []
+
+    const parsed: unknown = JSON.parse(stored)
+    if (Array.isArray(parsed) && parsed.every(isWalletBankAccount)) return parsed
+
+    console.error('Stored wallet bank accounts have an invalid format.')
+  } catch (error) {
+    console.error('Could not load saved wallet bank accounts.', error)
+  }
+  return []
+}
+
+function isWalletWithdrawalRequest(value: unknown): value is WalletWithdrawalRequest {
+  return typeof value === 'object'
+    && value !== null
+    && 'id' in value && typeof value.id === 'string' && value.id.length > 0
+    && 'userId' in value && typeof value.userId === 'string'
+    && 'userName' in value && typeof value.userName === 'string'
+    && 'account' in value && isWalletBankAccount(value.account)
+    && 'amount' in value && typeof value.amount === 'number' && Number.isSafeInteger(value.amount) && value.amount > 0
+    && 'status' in value && (value.status === 'pending' || value.status === 'approved' || value.status === 'rejected')
+    && 'createdAt' in value && typeof value.createdAt === 'string' && !Number.isNaN(Date.parse(value.createdAt))
+}
+
+function isWalletLedger(value: unknown): value is WalletLedger {
+  return typeof value === 'object'
+    && value !== null
+    && 'balanceAdjustment' in value && typeof value.balanceAdjustment === 'number' && Number.isSafeInteger(value.balanceAdjustment)
+    && 'withdrawals' in value && Array.isArray(value.withdrawals) && value.withdrawals.every(isWalletWithdrawalRequest)
+}
+
+function loadWalletLedger(): WalletLedger {
+  try {
+    const stored = localStorage.getItem(walletLedgerStorageKey)
+    if (stored === null) return { balanceAdjustment: 0, withdrawals: [] }
+    const parsed: unknown = JSON.parse(stored)
+    if (isWalletLedger(parsed)) return parsed
+    console.error('Stored wallet ledger has an invalid format; using an empty ledger.')
+  } catch (error) {
+    console.error('Could not load the saved wallet ledger.', error)
+  }
+  return { balanceAdjustment: 0, withdrawals: [] }
+}
+
+function updateWalletLedger(update: (current: WalletLedger) => WalletLedger): WalletLedger {
+  const nextLedger = update(loadWalletLedger())
+  localStorage.setItem(walletLedgerStorageKey, JSON.stringify(nextLedger))
+  window.dispatchEvent(new Event(walletLedgerChangedEvent))
+  return nextLedger
+}
+
+function useWalletLedger() {
+  const [ledger, setLedger] = useState(loadWalletLedger)
+
+  useEffect(() => {
+    const refresh = () => setLedger(loadWalletLedger())
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === walletLedgerStorageKey || event.key === null) refresh()
+    }
+    window.addEventListener(walletLedgerChangedEvent, refresh)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(walletLedgerChangedEvent, refresh)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+
+  return ledger
+}
+
+function formatWalletCardNumber(value: string) {
+  const digits = normalizeDigits(value).replace(/\D/g, '').slice(0, 16)
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ').trim()
+}
+
 function toPersianDigits(value: string): string {
   return value.replace(/[0-9]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])
 }
@@ -620,6 +837,9 @@ function isAdminUser(value: unknown): value is StoredAdminUser {
     && /^\d{10}$/.test(normalizeDigits(value.nationalCode))
     && (!('birthDate' in value) || value.birthDate === undefined || isDateOnly(value.birthDate))
     && (!('gender' in value) || value.gender === undefined || value.gender === 'female' || value.gender === 'male' || value.gender === 'undisclosed')
+    && (!('email' in value) || value.email === undefined || typeof value.email === 'string')
+    && (!('address' in value) || value.address === undefined || typeof value.address === 'string')
+    && (!('postalCode' in value) || value.postalCode === undefined || typeof value.postalCode === 'string')
     && (!('isOnline' in value) || typeof value.isOnline === 'boolean')
 }
 
@@ -1100,10 +1320,20 @@ function isDemoAdditionalService(value: unknown): value is DemoAdditionalService
     && 'status' in value
     && 'createdAt' in value
     && typeof value.id === 'string'
+    && (!('orderId' in value) || value.orderId === undefined || typeof value.orderId === 'string')
     && isCartItem(value.item)
-    && (value.status === 'pending' || value.status === 'processing' || value.status === 'paid' || value.status === 'failed')
+    && (value.status === 'pending' || value.status === 'processing' || value.status === 'paid' || value.status === 'failed' || value.status === 'cancelled')
     && typeof value.createdAt === 'string'
     && !Number.isNaN(Date.parse(value.createdAt))
+}
+
+function isDemoOperatorRating(value: unknown): value is DemoOperatorRating {
+  return typeof value === 'object'
+    && value !== null
+    && 'stars' in value && typeof value.stars === 'number' && Number.isSafeInteger(value.stars) && value.stars >= 1 && value.stars <= 5
+    && 'reasons' in value && Array.isArray(value.reasons) && value.reasons.every((reason) => typeof reason === 'string' && operatorRatingReasonOptions.some((option) => option === reason))
+    && 'comment' in value && typeof value.comment === 'string' && value.comment.length <= 500
+    && 'createdAt' in value && typeof value.createdAt === 'string' && !Number.isNaN(Date.parse(value.createdAt))
 }
 
 function isDemoOrder(value: unknown): value is DemoOrder {
@@ -1120,6 +1350,8 @@ function isDemoOrder(value: unknown): value is DemoOrder {
     && 'createdAt' in value
     && 'messages' in value
     && typeof value.id === 'string'
+    && (!('parentOrderId' in value) || value.parentOrderId === undefined || typeof value.parentOrderId === 'string')
+    && (!('additionalServiceId' in value) || value.additionalServiceId === undefined || typeof value.additionalServiceId === 'string')
     && typeof value.userId === 'string'
     && typeof value.userName === 'string'
     && typeof value.operatorId === 'string'
@@ -1131,7 +1363,9 @@ function isDemoOrder(value: unknown): value is DemoOrder {
     && Number.isSafeInteger(value.totalPrice)
     && value.totalPrice > 0
     && typeof value.status === 'string'
-    && (!('conversationStatus' in value) || value.conversationStatus === 'open' || value.conversationStatus === 'closed')
+    && (!('paymentMethod' in value) || value.paymentMethod === undefined || value.paymentMethod === 'wallet' || value.paymentMethod === 'bankCard')
+    && (!('conversationStatus' in value) || value.conversationStatus === 'open' || value.conversationStatus === 'deferred' || value.conversationStatus === 'closed')
+    && (!('operatorConnectionStatus' in value) || value.operatorConnectionStatus === undefined || value.operatorConnectionStatus === 'connecting' || value.operatorConnectionStatus === 'connected')
     && (!('cancellationFee' in value) || value.cancellationFee === undefined || (typeof value.cancellationFee === 'number' && Number.isSafeInteger(value.cancellationFee) && value.cancellationFee >= 0))
     && (!('refundAmount' in value) || value.refundAmount === undefined || (typeof value.refundAmount === 'number' && Number.isSafeInteger(value.refundAmount) && value.refundAmount >= 0))
     && typeof value.createdAt === 'string'
@@ -1139,6 +1373,7 @@ function isDemoOrder(value: unknown): value is DemoOrder {
     && Array.isArray(value.messages)
     && value.messages.every(isDemoMessage)
     && (!('additionalServices' in value) || (Array.isArray(value.additionalServices) && value.additionalServices.every(isDemoAdditionalService)))
+    && (!('operatorRating' in value) || value.operatorRating === undefined || isDemoOperatorRating(value.operatorRating))
 }
 
 function loadDemoOrders(): DemoOrder[] {
@@ -1209,6 +1444,7 @@ function isStoredDemoPrintOrder(value: unknown): value is StoredDemoPrintOrder {
     && value.quantity >= minimumPrintOrderQuantity
     && value.quantity <= maximumPrintOrderQuantity
     && (value.deliveryMethod === 'post' || value.deliveryMethod === 'courier')
+    && (!('paymentMethod' in value) || value.paymentMethod === undefined || value.paymentMethod === 'wallet' || value.paymentMethod === 'bankCard')
     && typeof value.notes === 'string'
     && value.notes.length <= 1000
     && (value.totalPrice === null || (typeof value.totalPrice === 'number' && Number.isSafeInteger(value.totalPrice) && value.totalPrice >= 0))
@@ -1557,6 +1793,10 @@ function createAdminUserId() {
   return `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+function createDemoOrderId() {
+  return `XC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`
+}
+
 function createCatalogIcon(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) return Promise.reject(new Error('فایل انتخاب‌شده تصویر نیست.'))
   if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error('حجم آیکن نباید بیشتر از ۵ مگابایت باشد.'))
@@ -1681,6 +1921,7 @@ type IconName =
   | 'grid'
   | 'calendar'
   | 'wallet'
+  | 'creditCard'
   | 'user'
   | 'chat'
   | 'settings'
@@ -1720,6 +1961,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></>,
   calendar: <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" /></>,
   wallet: <><rect x="3" y="5" width="18" height="15" rx="3" /><path d="M3 9h18M16 14h2M6 5V4a2 2 0 0 1 2-2h10" /></>,
+  creditCard: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h3" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></>,
   chat: <><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" transform="translate(-1 -1)" /></>,
@@ -2456,6 +2698,8 @@ function AnimatedLogoutButton({ onLogout, label = 'خروج از سایت' }: { 
 
 function App() {
   const [role, setRole] = useState<Role>('user')
+  const walletLedger = useWalletLedger()
+  const pendingWithdrawalCount = walletLedger.withdrawals.filter((request) => request.status === 'pending').length
   const [profileImages, setProfileImages] = useState<Partial<Record<Role, string>>>(loadProfileImages)
   const [loginState, setLoginState] = useState<LoginState>(loadLoginState)
   const [loginNotice, setLoginNotice] = useState('')
@@ -2498,6 +2742,7 @@ function App() {
   const [seenDemoPrintOrderIds, setSeenDemoPrintOrderIds] = useState(loadSeenDemoPrintOrderIds)
   const demoWalletBalance = demoOrders.reduce((balance, order) => balance + (order.refundAmount ?? 0), demoWalletInitialBalance)
   const [activeDemoOrderId, setActiveDemoOrderId] = useState<string | null>(null)
+  const [operatorAlertOrderId, setOperatorAlertOrderId] = useState<string | null>(null)
   const [requestedServiceId, setRequestedServiceId] = useState<string | null>(null)
   const [cartNotice, setCartNotice] = useState('')
   const [activePage, setActivePage] = useState('داشبورد')
@@ -2509,7 +2754,38 @@ function App() {
   const [supportMenuOpen, setSupportMenuOpen] = useState(false)
   const [supportWidgetError, setSupportWidgetError] = useState('')
   const operatorsForAssignment = adminOperators.length > 0 ? adminOperators : demoOperators
-  const operatorIds = [...new Set([...demoOperators.map((operator) => operator.id), ...adminOperators.map((operator) => operator.id)])]
+  const operatorIds = useMemo(() => [...new Set([...demoOperators.map((operator) => operator.id), ...adminOperators.map((operator) => operator.id)])], [adminOperators])
+
+  useEffect(() => {
+    const syncDemoOrders = (event: StorageEvent) => {
+      if (event.key !== demoOrdersStorageKey && event.key !== null) return
+
+      const nextOrders = loadDemoOrders()
+      const existingOrderIds = new Set(demoOrders.map((order) => order.id))
+      const incomingOrder = role === 'operator'
+        ? nextOrders.find((order) => (
+            !existingOrderIds.has(order.id)
+            && !order.parentOrderId
+            && (order.conversationStatus ?? 'open') === 'open'
+            && operatorIds.includes(order.operatorId)
+          ))
+        : undefined
+
+      setDemoOrders((currentOrders) => (
+        JSON.stringify(currentOrders) === JSON.stringify(nextOrders) ? currentOrders : nextOrders
+      ))
+
+      if (incomingOrder) {
+        setActivePage('گفتگوها')
+        setActiveNavState('حساب کاربری')
+        setActiveDemoOrderId(incomingOrder.id)
+        setOperatorAlertOrderId(incomingOrder.id)
+      }
+    }
+
+    window.addEventListener('storage', syncDemoOrders)
+    return () => window.removeEventListener('storage', syncDemoOrders)
+  }, [demoOrders, operatorIds, role])
   const [mobileSupportFullScreen, setMobileSupportFullScreen] = useState(false)
   const compactSupportMenuRef = useRef<HTMLDivElement>(null)
   const desktopSupportMenuRef = useRef<HTMLDivElement>(null)
@@ -2947,7 +3223,7 @@ function App() {
     return true
   }
 
-  const completeDemoPayment = () => {
+  const completeDemoPayment = (paymentMethod: PaymentMethod) => {
     if (cart.length === 0) return false
     const assignedOperator = operatorsForAssignment.find((operator) => (
       cart.every((item) => !blockedServicesByOperator[operator.id]?.includes(item.serviceId))
@@ -2967,7 +3243,9 @@ function App() {
       items: cart.map((item) => ({ ...item })),
       totalPrice: cart.reduce((total, item) => total + item.price * item.quantity, 0),
       status: 'در حال انجام',
+      paymentMethod,
       conversationStatus: 'open',
+      operatorConnectionStatus: 'connecting',
       createdAt: now,
       messages: [],
       additionalServices: [],
@@ -3023,6 +3301,62 @@ function App() {
     }))
   }
 
+  const deferDemoConversation = (orderId: string, deferred: boolean): boolean => {
+    const order = demoOrders.find((item) => item.id === orderId)
+    if (!order || order.conversationStatus === 'closed') {
+      console.error(`Could not ${deferred ? 'defer' : 'resume'} demo conversation ${orderId}.`)
+      return false
+    }
+
+    const conversationStatus = deferred ? 'deferred' : 'open'
+    if ((order.conversationStatus ?? 'open') === conversationStatus) return true
+
+    return updateDemoOrder(orderId, (currentOrder) => ({
+      ...currentOrder,
+      conversationStatus,
+    }))
+  }
+
+  const acknowledgeOperatorAlert = (): boolean => {
+    if (!operatorAlertOrderId) {
+      console.error('Could not acknowledge an operator alert without an active order.')
+      return false
+    }
+
+    const order = demoOrders.find((item) => item.id === operatorAlertOrderId)
+    if (!order) {
+      console.error(`Could not acknowledge missing demo order ${operatorAlertOrderId}.`)
+      return false
+    }
+
+    if (order.operatorConnectionStatus !== 'connected' && !updateDemoOrder(order.id, (currentOrder) => ({
+      ...currentOrder,
+      operatorConnectionStatus: 'connected',
+    }))) return false
+
+    setOperatorAlertOrderId(null)
+    return true
+  }
+
+  const submitDemoOperatorRating = (orderId: string, ratingDetails: Omit<DemoOperatorRating, 'createdAt'>): boolean => {
+    const order = demoOrders.find((item) => item.id === orderId)
+    if (role !== 'user' || !order || order.userId !== demoUserId || order.conversationStatus !== 'closed' || order.operatorRating) {
+      console.error(`Could not submit an operator rating for demo conversation ${orderId}.`)
+      return false
+    }
+
+    const rating: DemoOperatorRating = { ...ratingDetails, createdAt: new Date().toISOString() }
+    if (!isDemoOperatorRating(rating)) {
+      console.error(`The operator rating for demo conversation ${orderId} is invalid.`)
+      return false
+    }
+
+    return updateDemoOrder(orderId, (currentOrder) => ({
+      ...currentOrder,
+      operatorRating: rating,
+    }))
+  }
+
   const cancelDemoOrder = (orderId: string): number | null => {
     const order = demoOrders.find((item) => item.id === orderId)
     if (!order || order.status !== 'در حال انجام') {
@@ -3039,9 +3373,14 @@ function App() {
 
     const saved = updateDemoOrder(orderId, (currentOrder) => ({
       ...currentOrder,
-      status: 'لغو شده',
+      status: 'انصراف توسط کاربر',
       cancellationFee,
       refundAmount,
+      additionalServices: (currentOrder.additionalServices ?? []).map((service) => (
+        service.status === 'pending' || service.status === 'processing'
+          ? { ...service, status: 'cancelled' }
+          : service
+      )),
     }))
     return saved ? refundAmount : null
   }
@@ -3096,14 +3435,17 @@ function App() {
       return false
     }
 
+    const additionalService: DemoAdditionalService = {
+      id: `extra-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      orderId: createDemoOrderId(),
+      item: { ...item },
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    }
+
     return updateDemoOrder(orderId, (order) => ({
       ...order,
-      additionalServices: [...(order.additionalServices ?? []), {
-        id: `extra-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-        item: { ...item },
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      }],
+      additionalServices: [...(order.additionalServices ?? []), additionalService],
     }))
   }
 
@@ -3141,36 +3483,50 @@ function App() {
     }
 
     const price = service.item.price * service.item.quantity
-    const totalPrice = order.totalPrice + price
-    if (!Number.isSafeInteger(price) || !Number.isSafeInteger(totalPrice)) {
+    if (!Number.isSafeInteger(price) || price <= 0) {
       console.error('The additional service price exceeds the supported range.')
       return false
     }
-
-    const existingItem = order.items.find((item) => item.serviceId === service.item.serviceId)
-    if (existingItem && !Number.isSafeInteger(existingItem.quantity + service.item.quantity)) {
-      console.error('The additional service quantity exceeds the supported range.')
+    const additionalOrderId = service.orderId ?? createDemoOrderId()
+    if (demoOrders.some((item) => item.id === additionalOrderId)) {
+      console.error(`Could not create duplicate additional service order ${additionalOrderId}.`)
       return false
     }
 
-    return updateDemoOrder(orderId, (currentOrder) => {
-      const currentItems = currentOrder.items
-      const currentItem = currentItems.find((item) => item.serviceId === service.item.serviceId)
-      const items = currentItem
-        ? currentItems.map((item) => item.serviceId === service.item.serviceId
-          ? { ...item, quantity: item.quantity + service.item.quantity }
-          : item)
-        : [...currentItems, { ...service.item }]
+    const additionalOrder: DemoOrder = {
+      id: additionalOrderId,
+      parentOrderId: order.id,
+      additionalServiceId: service.id,
+      userId: order.userId,
+      userName: order.userName,
+      operatorId: order.operatorId,
+      operatorName: order.operatorName,
+      items: [{ ...service.item }],
+      totalPrice: price,
+      status: 'در حال انجام',
+      createdAt: new Date().toISOString(),
+      messages: [],
+    }
+    const nextOrders = [
+      additionalOrder,
+      ...demoOrders.map((currentOrder) => currentOrder.id === orderId
+        ? {
+            ...currentOrder,
+            additionalServices: (currentOrder.additionalServices ?? []).map((item) => item.id === serviceId
+              ? { ...item, orderId: additionalOrderId, status: 'paid' as const }
+              : item),
+          }
+        : currentOrder),
+    ]
+    try {
+      localStorage.setItem(demoOrdersStorageKey, JSON.stringify(nextOrders))
+    } catch (error) {
+      console.error('Could not save the additional service order.', error)
+      return false
+    }
 
-      return {
-        ...currentOrder,
-        items,
-        totalPrice: currentOrder.totalPrice + price,
-        additionalServices: (currentOrder.additionalServices ?? []).map((item) => item.id === serviceId
-          ? { ...item, status: 'paid' }
-          : item),
-      }
-    })
+    setDemoOrders(nextOrders)
+    return true
   }
 
   const openEventService = (serviceId: string) => {
@@ -3240,11 +3596,11 @@ function App() {
     ? sidebarItems[role]
     : sidebarItems[role].filter((item) => item.label !== 'چت همکاران')
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0)
-  const conversationCount = demoOrders.filter((order) => role === 'operator'
+  const conversationCount = demoOrders.filter((order) => !order.parentOrderId && (role === 'operator'
     ? operatorIds.includes(order.operatorId)
     : role === 'user'
       ? order.userId === demoUserId
-      : true).length
+      : true)).length
   const pendingPrintOrderCount = role === 'admin'
     ? demoPrintOrders.filter((order) => order.status === 'در انتظار بررسی' && !seenDemoPrintOrderIds.includes(order.id)).length
     : 0
@@ -3382,7 +3738,7 @@ function App() {
       ) : isCart ? (
         <main className="cart-main page-wrap">
           <div className="breadcrumb"><span>کافی‌نت ایکس</span><b>/</b><strong>سبد خرید</strong></div>
-          <CartPage items={cart} onChangeQuantity={changeCartQuantity} onRemove={removeFromCart} onBrowse={() => { setCartNotice(''); setActiveNav('خدمات') }} onDemoPayment={completeDemoPayment} />
+          <CartPage items={cart} walletBalance={demoWalletBalance + walletLedger.balanceAdjustment} onChangeQuantity={changeCartQuantity} onRemove={removeFromCart} onBrowse={() => { setCartNotice(''); setActiveNav('خدمات') }} onDemoPayment={completeDemoPayment} />
         </main>
       ) : activeNav === 'خانه' ? (
         <HomeLandingPage catalog={catalog} onNavigate={setActiveNav} />
@@ -3430,7 +3786,9 @@ function App() {
                 className={`side-link ${displayedActivePage === item.label && activeNav === 'حساب کاربری' ? 'active' : ''}`}
                 aria-label={item.label === 'سفارشات چاپ' && pendingPrintOrderCount > 0
                   ? `سفارشات چاپ، ${new Intl.NumberFormat('fa-IR').format(pendingPrintOrderCount)} سفارش در انتظار بررسی`
-                  : item.label}
+                  : item.label === 'کیف پول' && role === 'admin' && pendingWithdrawalCount > 0
+                    ? `کیف پول، ${new Intl.NumberFormat('fa-IR').format(pendingWithdrawalCount)} درخواست برداشت در انتظار بررسی`
+                    : item.label}
                 title={item.label}
                 onClick={() => {
                   if (role === 'admin' && item.label === 'سفارشات چاپ') markPendingDemoPrintOrdersAsSeen()
@@ -3440,6 +3798,9 @@ function App() {
               >
                   <Icon name={item.icon} size={18} />
                   <span>{item.label}</span>
+                  {role === 'admin' && item.label === 'کیف پول' && pendingWithdrawalCount > 0 && (
+                    <span className="wallet-request-alert wallet-sidebar-alert" aria-hidden="true"><span className="wallet-alert-mark">!</span></span>
+                  )}
                   {item.label === 'گفتگوها' && conversationCount > 0 && <span className="side-count">{new Intl.NumberFormat('fa-IR').format(conversationCount)}</span>}
                   {item.label === 'سفارشات چاپ' && pendingPrintOrderCount > 0 && (
                     <span className="side-count side-count-new-order" aria-live="polite">{new Intl.NumberFormat('fa-IR').format(pendingPrintOrderCount)}</span>
@@ -3459,9 +3820,9 @@ function App() {
             {activeNav !== 'خانه' && activeNav !== 'حساب کاربری' ? (
               <SectionPage section={activeNav} role={role} events={events} catalog={catalog} onOpenService={openEventService} onOpenContact={openSupportConversations} contactInfo={contactInfo} walletBalance={demoWalletBalance} />
             ) : displayedActivePage === 'داشبورد' ? (
-              <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} />
+              <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} demoOrders={demoOrders} />
             ) : (
-              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
+              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} operatorAlertOrderId={operatorAlertOrderId} onStopOperatorAlert={acknowledgeOperatorAlert} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onDeferDemoConversation={deferDemoConversation} onRateDemoConversation={submitDemoOperatorRating} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
             )}
           </section>
         </div>
@@ -3516,6 +3877,7 @@ function Dashboard({
   setActivePage,
   setActiveNav,
   walletBalance,
+  demoOrders,
 }: {
   role: Role
   range: string
@@ -3524,9 +3886,20 @@ function Dashboard({
   setActivePage: (page: string) => void
   setActiveNav: (nav: string) => void
   walletBalance: number
+  demoOrders: DemoOrder[]
 }) {
   const isAdmin = role === 'admin'
   const isOperator = role === 'operator'
+  const walletLedger = useWalletLedger()
+  const displayedWalletBalance = walletBalance + walletLedger.balanceAdjustment
+  const operatorRatings = demoOrders.flatMap((order) => (
+    !order.parentOrderId && order.operatorId === demoOperators[0].id && order.conversationStatus === 'closed' && order.operatorRating
+      ? [order.operatorRating]
+      : []
+  ))
+  const averageOperatorRating = operatorRatings.length > 0
+    ? new Intl.NumberFormat('fa-IR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(operatorRatings.reduce((total, rating) => total + rating.stars, 0) / operatorRatings.length)
+    : '—'
   const [openOrderMenuId, setOpenOrderMenuId] = useState<string | null>(null)
   const [selectedDashboardOrder, setSelectedDashboardOrder] = useState<(typeof orders)[number] | null>(null)
   const title = isAdmin ? 'آرمان عزیز، خوش آمدی 👋' : isOperator ? 'سلام سارا، روزت بخیر 👋' : 'صبح بخیر نگار جان 👋'
@@ -3561,8 +3934,8 @@ function Dashboard({
         <button className="primary-button" onClick={() => setActiveNav('خدمات')}><Icon name="plus" size={17} /> {isOperator ? 'مشاهده گفتگوها' : isAdmin ? 'مدیریت کاربران' : 'ثبت سفارش جدید'}</button>
       </div>
       <div className="metric-grid">
-        <MetricCard title={isAdmin ? 'درآمد کل' : isOperator ? 'گفتگوهای امروز' : 'موجودی کیف پول'} value={isOperator ? '۱۲' : isAdmin ? '۸۴۲,۵۰۰,۰۰۰' : new Intl.NumberFormat('fa-IR').format(walletBalance)} unit={isOperator ? 'گفتگو' : 'ریال'} change="+۱۲.۸٪" icon={isOperator ? 'chat' : 'wallet'} tone="purple" note={isOperator ? '۳ گفتگوی جدید' : 'نسبت به ماه گذشته'} />
-        <MetricCard title={isAdmin ? 'کاربران فعال' : isOperator ? 'رضایت مشتریان' : 'سفارش‌های فعال'} value={isOperator ? '۹۸' : isAdmin ? '۱,۲۸۴' : '۳'} unit={isOperator ? '٪' : 'عدد'} change="+۸.۲٪" icon={isAdmin ? 'users' : isOperator ? 'sparkle' : 'receipt'} tone="mint" note={isOperator ? 'عالی پیش می‌ری!' : 'نسبت به ماه گذشته'} />
+        <MetricCard title={isAdmin ? 'درآمد کل' : isOperator ? 'گفتگوهای امروز' : 'موجودی کیف پول'} value={isOperator ? '۱۲' : isAdmin ? '۸۴۲,۵۰۰,۰۰۰' : new Intl.NumberFormat('fa-IR').format(displayedWalletBalance)} unit={isOperator ? 'گفتگو' : 'ریال'} change="+۱۲.۸٪" icon={isOperator ? 'chat' : 'wallet'} tone="purple" note={isOperator ? '۳ گفتگوی جدید' : 'نسبت به ماه گذشته'} />
+        <MetricCard title={isAdmin ? 'کاربران فعال' : isOperator ? 'میانگین امتیاز' : 'سفارش‌های فعال'} value={isOperator ? averageOperatorRating : isAdmin ? '۱,۲۸۴' : '۳'} unit={isOperator ? 'از ۵' : 'عدد'} change={isOperator ? `${new Intl.NumberFormat('fa-IR').format(operatorRatings.length)} رأی` : '+۸.۲٪'} changeIcon={isOperator ? 'users' : 'arrow'} icon={isAdmin ? 'users' : isOperator ? 'sparkle' : 'receipt'} tone="mint" note={isOperator ? operatorRatings.length ? 'از گفتگوهای بسته‌شده' : 'هنوز امتیازی ثبت نشده' : 'نسبت به ماه گذشته'} />
         <MetricCard title={isAdmin ? 'سفارش‌های امروز' : isOperator ? 'سفارش تکمیل‌شده' : 'سفارش‌های تکمیل‌شده'} value={isOperator ? '۲۸' : isAdmin ? '۳۶' : '۱۸'} unit="عدد" change="+۴.۵٪" icon="check" tone="orange" note="نسبت به ماه گذشته" />
         <MetricCard title={isAdmin ? 'اپراتورهای آنلاین' : isOperator ? 'میانگین پاسخ‌گویی' : 'امتیاز شما'} value={isOperator ? '۲' : isAdmin ? '۸' : '۴.۹'} unit={isOperator ? 'دقیقه' : isAdmin ? 'نفر' : 'از ۵'} change={isOperator ? '−۱.۲٪' : '+۰.۶٪'} icon={isOperator ? 'clock' : isAdmin ? 'support' : 'sparkle'} tone="blue" note={isOperator ? 'سریع‌تر از هفته قبل' : 'بر اساس بازخوردها'} />
       </div>
@@ -3593,12 +3966,12 @@ function Dashboard({
           <div className="panel-heading"><div><h2>{isAdmin ? 'خلاصه کیف پول' : isOperator ? 'وضعیت امروز' : 'کیف پول من'}</h2><p>{isAdmin ? 'موجودی حساب پلتفرم' : isOperator ? 'گزارش فعالیت روزانه' : 'موجودی قابل استفاده'}</p></div><button className="more-button" aria-label="گزینه‌های بیشتر"><Icon name="more" /></button></div>
           <div className="balance-card">
             <div className="balance-top"><span>{isOperator ? 'گفتگوهای پاسخ‌داده‌شده' : 'موجودی فعلی'}</span><span className="balance-card-icon"><Icon name={isOperator ? 'chat' : 'wallet'} size={18} /></span></div>
-            <div className="balance-amount">{isOperator ? '۲۸' : new Intl.NumberFormat('fa-IR').format(isAdmin ? demoAdminWalletBalance : walletBalance)} <small>{isOperator ? 'گفتگو' : 'ریال'}</small></div>
+            <div className="balance-amount">{isOperator ? '۲۸' : new Intl.NumberFormat('fa-IR').format(isAdmin ? demoAdminWalletBalance : displayedWalletBalance)} <small>{isOperator ? 'گفتگو' : 'ریال'}</small></div>
             <div className="balance-footer"><span><i /> {isOperator ? '۴ گفتگوی تازه' : 'به‌روز در همین لحظه'}</span><Icon name="arrow" size={15} /></div>
           </div>
           <div className="balance-actions">
             <button onClick={() => setActiveNav('کیف پول')}><span><Icon name="plus" size={17} /></span>{isOperator ? 'مشاهده گفتگوها' : 'افزایش موجودی'}</button>
-            <button onClick={() => setActiveNav('کیف پول')}><span className="outline-icon"><Icon name="receipt" size={17} /></span>تاریخچه تراکنش‌ها</button>
+            {!isOperator && <button onClick={() => setActiveNav('کیف پول')}><span className="outline-icon"><Icon name="receipt" size={17} /></span>تاریخچه تراکنش‌ها</button>}
           </div>
           <div className="balance-note"><span className="note-icon"><Icon name="sparkle" size={16} /></span><span>{isOperator ? 'تا اینجا فوق‌العاده بودی؛ ادامه بده!' : 'با هر سفارش، تجربه‌ای تازه بساز.'}</span></div>
         </section>
@@ -3664,10 +4037,10 @@ function Dashboard({
   )
 }
 
-function MetricCard({ title, value, unit, change, icon, tone, note }: { title: string; value: string; unit: string; change: string; icon: IconName; tone: string; note: string }) {
+function MetricCard({ title, value, unit, change, changeIcon = 'arrow', icon, tone, note }: { title: string; value: string; unit: string; change: string; changeIcon?: IconName; icon: IconName; tone: string; note: string }) {
   return (
     <article className="metric-card">
-      <div className="metric-top"><span className={`metric-icon ${tone}`}><Icon name={icon} size={19} /></span><span className="metric-change"><Icon name="arrow" size={12} />{change}</span></div>
+      <div className="metric-top"><span className={`metric-icon ${tone}`}><Icon name={icon} size={19} /></span><span className="metric-change"><Icon name={changeIcon} size={12} />{change}</span></div>
       <div className="metric-title">{title}</div>
       <div className="metric-value">{value}<small>{unit}</small></div>
       <div className="metric-note">{note}</div>
@@ -3693,6 +4066,7 @@ function PrintCopyPage({
   const [printSides, setPrintSides] = useState<'single' | 'double'>('single')
   const [printContent, setPrintContent] = useState<'text' | 'image' | 'combined'>('text')
   const [deliveryMethod, setDeliveryMethod] = useState<'post' | 'courier' | null>(null)
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
   const [termsOpen, setTermsOpen] = useState(false)
   const [fileRequirementsOpen, setFileRequirementsOpen] = useState(false)
   const [quantity, setQuantity] = useState('300')
@@ -3803,6 +4177,11 @@ function PrintCopyPage({
       return
     }
 
+    if (!paymentMethod) {
+      setOrderNotice('لطفاً روش پرداخت را انتخاب کن.')
+      return
+    }
+
     setIsSubmitting(true)
     try {
       const orderId = await onSubmitOrder({
@@ -3814,6 +4193,7 @@ function PrintCopyPage({
         printContent,
         quantity: quantityValue,
         deliveryMethod,
+        paymentMethod,
         files: files.map(({ name, size }) => ({ name, size })),
         notes: notes.trim(),
         totalPrice: orderTotal,
@@ -3892,9 +4272,9 @@ function PrintCopyPage({
           <p><strong>فایل داری؟ چاپش با ما! ✨</strong><br />هر چی برای چاپ نیاز داری، همین‌جا سفارش بده؛ راحت، سریع و بدون دردسر.</p>
         </div>
         <div className="print-hero-benefits" aria-label="ویژگی‌های خدمات چاپ">
-          <div><span><Icon name="check" size={16} /></span><p><strong>انتخاب آسان</strong><small>تنظیمات روشن و ساده</small></p></div>
-          <div><span><Icon name="clock" size={16} /></span><p><strong>پیگیری سفارش</strong><small>اطلاع از مراحل انجام</small></p></div>
-          <div><span><Icon name="receipt" size={16} /></span><p><strong>برآورد هزینه</strong><small>پس از بررسی فایل</small></p></div>
+          <div><span><Icon name="check" size={16} /></span><p><strong>انتخاب آسان</strong></p></div>
+          <div><span><Icon name="clock" size={16} /></span><p><strong>پیگیری سفارش</strong></p></div>
+          <div><span><Icon name="truck" size={16} /></span><p><strong>ارسال به سراسر کشور</strong></p></div>
         </div>
       </section>
 
@@ -4072,7 +4452,7 @@ function PrintCopyPage({
 
         <aside className="print-order-sidebar" aria-label="خلاصه و ارسال سفارش">
           <section className="panel print-summary-card">
-            <div className="print-sidebar-heading"><span className="print-sidebar-icon"><Icon name="receipt" size={18} /></span><div><h2>محاسبه قیمت</h2><p>خلاصهٔ انتخاب‌های تو</p></div></div>
+            <div className="print-sidebar-heading"><span className="print-sidebar-icon"><Icon name="receipt" size={18} /></span><div><h2>محاسبه قیمت</h2></div></div>
             <dl className="print-summary-list">
               <div><dt>نوع چاپ</dt><dd>{printType === 'bw' ? 'سیاه و سفید' : 'رنگی'}</dd></div>
               <div><dt>اندازه کاغذ</dt><dd>{paperSize}</dd></div>
@@ -4102,6 +4482,23 @@ function PrintCopyPage({
           </section>
 
           <section className="panel print-submit-card">
+            <div className="print-payment-section">
+              <h3>روش پرداخت</h3>
+              <div className="print-payment-options" role="radiogroup" aria-label="روش پرداخت">
+                <label className={`print-payment-option ${paymentMethod === 'wallet' ? 'selected' : ''}`}>
+                  <input type="radio" name="print-payment-method" form="print-copy-order-form" value="wallet" required checked={paymentMethod === 'wallet'} onChange={() => setPaymentMethod('wallet')} />
+                  <Icon name="wallet" size={18} />
+                  <strong>کیف پول</strong>
+                  {paymentMethod === 'wallet' && <Icon className="print-payment-check" name="check" size={15} />}
+                </label>
+                <label className={`print-payment-option ${paymentMethod === 'bankCard' ? 'selected' : ''}`}>
+                  <input type="radio" name="print-payment-method" form="print-copy-order-form" value="bankCard" required checked={paymentMethod === 'bankCard'} onChange={() => setPaymentMethod('bankCard')} />
+                  <Icon name="creditCard" size={18} />
+                  <strong>کارت بانکی</strong>
+                  {paymentMethod === 'bankCard' && <Icon className="print-payment-check" name="check" size={15} />}
+                </label>
+              </div>
+            </div>
             <div className="print-terms">
               <label className="print-terms-accept">
                 <input type="checkbox" form="print-copy-order-form" required />
@@ -4391,19 +4788,23 @@ function PublicServiceCard({ service, categoryName, tone, onSelect }: {
 
 function CartPage({
   items,
+  walletBalance,
   onChangeQuantity,
   onRemove,
   onBrowse,
   onDemoPayment,
 }: {
   items: CartItem[]
+  walletBalance: number
   onChangeQuantity: (serviceId: string, change: number) => void
   onRemove: (serviceId: string) => void
   onBrowse: () => void
-  onDemoPayment: () => boolean
+  onDemoPayment: (paymentMethod: PaymentMethod) => boolean
 }) {
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
   const [paymentError, setPaymentError] = useState('')
+  const [paymentChoiceError, setPaymentChoiceError] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
   const totalQuantity = items.reduce((total, item) => total + item.quantity, 0)
   const totalPrice = items.reduce((total, item) => total + item.price * item.quantity, 0)
   const formatPrice = (price: number) => new Intl.NumberFormat('fa-IR').format(price)
@@ -4449,12 +4850,43 @@ function CartPage({
               </article>
             ))}
           </div>
-          <aside className="cart-summary panel">
-            <h2>خلاصه سفارش</h2>
-            <div><span>تعداد خدمات</span><strong>{new Intl.NumberFormat('fa-IR').format(totalQuantity)}</strong></div>
-            <div className="cart-total"><span>مبلغ کل</span><strong>{formatPrice(totalPrice)} <small>ریال</small></strong></div>
-            <p>این پرداخت فقط برای آزمایش مسیر سفارش است و هیچ پولی جابه‌جا نمی‌شود.</p>
-            <button className="primary-button cart-pay-button" type="button" onClick={() => setPaymentDialogOpen(true)}><Icon name="wallet" size={16} /> پرداخت</button>
+          <aside className="cart-summary-stack">
+            <section className="cart-summary panel">
+              <h2>خلاصه سفارش</h2>
+              <div><span>تعداد خدمات</span><strong>{new Intl.NumberFormat('fa-IR').format(totalQuantity)}</strong></div>
+            </section>
+            <section className="cart-summary cart-payment-summary panel">
+              <h2>پرداخت</h2>
+              <div className="payment-method-section cart-payment-method-section">
+                <p className="payment-method-instruction">لطفاً یکی از روش‌های زیر را انتخاب کنید.</p>
+                <div className="payment-method-options" role="radiogroup" aria-label="روش پرداخت" aria-required="true">
+                  <label className={`payment-method-option cart-payment-method-option ${paymentMethod === 'wallet' ? 'selected' : ''}`}>
+                    <input type="radio" name="cart-payment-method" value="wallet" required checked={paymentMethod === 'wallet'} onChange={() => { setPaymentMethod('wallet'); setPaymentChoiceError('') }} />
+                    <Icon name="wallet" size={18} />
+                    <strong>کیف پول</strong>
+                    {paymentMethod === 'wallet' && <small className="cart-payment-wallet-balance">موجودی: {new Intl.NumberFormat('fa-IR').format(walletBalance)} ریال</small>}
+                    {paymentMethod === 'wallet' && <Icon className="payment-method-check" name="check" size={15} />}
+                  </label>
+                  <label className={`payment-method-option cart-payment-method-option ${paymentMethod === 'bankCard' ? 'selected' : ''}`}>
+                    <input type="radio" name="cart-payment-method" value="bankCard" required checked={paymentMethod === 'bankCard'} onChange={() => { setPaymentMethod('bankCard'); setPaymentChoiceError('') }} />
+                    <Icon name="creditCard" size={18} />
+                    <strong>کارت بانکی</strong>
+                    {paymentMethod === 'bankCard' && <Icon className="payment-method-check" name="check" size={15} />}
+                  </label>
+                </div>
+                {paymentChoiceError && <p className="user-form-error" role="alert">{paymentChoiceError}</p>}
+              </div>
+              <div className="cart-total"><span>مبلغ کل</span><strong>{formatPrice(totalPrice)} <small>ریال</small></strong></div>
+              <p>این پرداخت فقط برای آزمایش مسیر سفارش است و هیچ پولی جابه‌جا نمی‌شود.</p>
+              <button className="primary-button cart-pay-button" type="button" onClick={() => {
+                if (!paymentMethod) {
+                  setPaymentChoiceError('لطفاً روش پرداخت را انتخاب کنید.')
+                  return
+                }
+                setPaymentChoiceError('')
+                setPaymentDialogOpen(true)
+              }}><Icon name="wallet" size={16} /> پرداخت</button>
+            </section>
           </aside>
         </div>
       )}
@@ -4466,12 +4898,17 @@ function CartPage({
             <span className="feature-icon violet payment-unavailable-icon"><Icon name="wallet" size={21} /></span>
             <h3 id="payment-unavailable-title">پرداخت آزمایشی</h3>
             <p>با تأیید این مرحله، سفارش به‌صورت آزمایشی ثبت می‌شود و یک گفت‌وگوی اختصاصی با اپراتور برای کل سبد باز می‌شود. هیچ پرداخت واقعی انجام نمی‌شود.</p>
+            <p>روش انتخاب‌شده: {paymentMethod === 'wallet' ? 'کیف پول' : 'کارت بانکی'}</p>
             {paymentError && <p className="user-form-error" role="alert">{paymentError}</p>}
             <div className="category-dialog-actions">
               <button type="button" className="cancel-delete-button" onClick={() => { setPaymentError(''); setPaymentDialogOpen(false) }}>انصراف</button>
               <button type="button" className="confirm-delete-button demo-payment-confirm" onClick={() => {
                 setPaymentError('')
-                if (!onDemoPayment()) setPaymentError('ثبت سفارش آزمایشی انجام نشد. دوباره تلاش کنید.')
+                if (!paymentMethod) {
+                  setPaymentError('لطفاً روش پرداخت را انتخاب کنید.')
+                  return
+                }
+                if (!onDemoPayment(paymentMethod)) setPaymentError('ثبت سفارش آزمایشی انجام نشد. دوباره تلاش کنید.')
               }}>شبیه‌سازی پرداخت موفق</button>
             </div>
           </section>
@@ -4818,7 +5255,7 @@ function CatalogManager({
           <label className="settings-field"><span>دسته‌بندی</span><select value={serviceCategoryId} onChange={(event) => setServiceCategoryId(event.target.value)} required disabled={catalog.categories.length === 0}><option value="" disabled>انتخاب دسته‌بندی</option>{catalog.categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
           <label className="settings-field"><span>نام خدمت</span><input value={serviceName} onChange={(event) => setServiceName(event.target.value)} placeholder="مثلاً طراحی لوگو" required /></label>
           <label className="settings-field"><span>توضیحات خدمت (اختیاری)</span><input value={serviceDescription} onChange={(event) => setServiceDescription(event.target.value)} placeholder="شرح کوتاه خدمت" /></label>
-          <label className="settings-field"><span>قیمت (ریال)</span><input type="number" min="1" step="1" inputMode="numeric" value={servicePrice} onChange={(event) => setServicePrice(event.target.value)} placeholder="مثلاً ۵۰۰۰۰۰۰" required /></label>
+          <label className="settings-field"><span>قیمت (ریال)</span><GroupedMoneyInput min="1" step="1" value={servicePrice} onValueChange={setServicePrice} placeholder="مثلاً ۵٬۰۰۰٬۰۰۰" required /></label>
           <IconUploadField label="آیکن خدمت" value={serviceIcon} onUpload={(file) => uploadIcon(file, setServiceIcon)} onRemove={() => setServiceIcon('')} />
           <button className="primary-button catalog-submit" type="submit" disabled={catalog.categories.length === 0}><Icon name="plus" size={16} /> ثبت خدمت</button>
         </form>
@@ -4918,7 +5355,7 @@ function CatalogManager({
                     <label className="settings-field"><span>دسته‌بندی</span><select value={editServiceCategoryId} onChange={(event) => setEditServiceCategoryId(event.target.value)} required>{catalog.categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
                     <label className="settings-field"><span>نام خدمت</span><input value={editServiceName} onChange={(event) => setEditServiceName(event.target.value)} required /></label>
                     <label className="settings-field"><span>توضیحات</span><input value={editServiceDescription} onChange={(event) => setEditServiceDescription(event.target.value)} /></label>
-                    <label className="settings-field"><span>قیمت (ریال)</span><input type="number" min="1" step="1" value={editServicePrice} onChange={(event) => setEditServicePrice(event.target.value)} required /></label>
+                    <label className="settings-field"><span>قیمت (ریال)</span><GroupedMoneyInput min="1" step="1" value={editServicePrice} onValueChange={setEditServicePrice} required /></label>
                     <IconUploadField label="آیکن خدمت" value={editServiceIcon} onUpload={(file) => uploadIcon(file, setEditServiceIcon)} onRemove={() => setEditServiceIcon('')} />
                     <div className="managed-service-edit-actions">
                       <button className="primary-button" type="submit">ذخیره</button>
@@ -5000,7 +5437,123 @@ function SectionPage({
   const isAbout = section === 'درباره ما'
   const isContact = section === 'تماس با ما'
   const isAdminWallet = isWallet && role === 'admin'
-  const displayedWalletBalance = isAdminWallet ? demoAdminWalletBalance : walletBalance
+  const walletLedger = useWalletLedger()
+  const displayedWalletBalance = isAdminWallet ? demoAdminWalletBalance : walletBalance + walletLedger.balanceAdjustment
+  const pendingWithdrawalAmount = walletLedger.withdrawals
+    .filter((request) => request.status === 'pending')
+    .reduce((total, request) => total + request.amount, 0)
+  const userWithdrawalHistory = role === 'user'
+    ? [...walletLedger.withdrawals]
+      .filter((request) => request.userId === demoUserId)
+      .sort((first, second) => second.createdAt.localeCompare(first.createdAt))
+    : []
+  const availableWalletBalance = Math.max(0, displayedWalletBalance - pendingWithdrawalAmount)
+  const pendingWithdrawalCount = walletLedger.withdrawals.filter((request) => request.status === 'pending').length
+  const [walletDialog, setWalletDialog] = useState<'topup' | 'checkout' | 'withdrawal' | null>(null)
+  const [walletAmount, setWalletAmount] = useState('')
+  const [withdrawalAccountId, setWithdrawalAccountId] = useState('')
+  const [withdrawalAccounts, setWithdrawalAccounts] = useState<WalletBankAccount[]>([])
+  const [walletNotice, setWalletNotice] = useState('')
+  const [walletError, setWalletError] = useState('')
+  const [showWithdrawalRequests, setShowWithdrawalRequests] = useState(false)
+  const [walletOperationBusy, setWalletOperationBusy] = useState(false)
+  const [withdrawalDecisionError, setWithdrawalDecisionError] = useState('')
+  const walletAmountValue = Number(normalizeDigits(walletAmount).replace(/\D/g, ''))
+  const isTopUpAmountValid = Number.isSafeInteger(walletAmountValue) && walletAmountValue >= 600_000 && walletAmountValue <= 50_000_000
+  const closeWalletDialog = () => {
+    setWalletDialog(null)
+    setWalletError('')
+    setWalletOperationBusy(false)
+  }
+  const openWithdrawalDialog = () => {
+    const accounts = loadWalletBankAccounts('user')
+    setWithdrawalAccounts(accounts)
+    setWithdrawalAccountId(accounts[0]?.id ?? '')
+    setWalletAmount('')
+    setWalletNotice('')
+    setWalletError('')
+    setWalletDialog('withdrawal')
+  }
+  const continueToDemoPayment = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!isTopUpAmountValid) {
+      setWalletError('مبلغ شارژ باید بین ۶۰۰٬۰۰۰ تا ۵۰٬۰۰۰٬۰۰۰ ریال باشد.')
+      return
+    }
+    setWalletError('')
+    setWalletDialog('checkout')
+  }
+  const completeDemoTopUp = () => {
+    setWalletOperationBusy(true)
+    try {
+      updateWalletLedger((current) => ({ ...current, balanceAdjustment: current.balanceAdjustment + walletAmountValue }))
+      setWalletDialog(null)
+      setWalletAmount('')
+      setWalletNotice('پرداخت آزمایشی با موفقیت ثبت شد و موجودی کیف پول افزایش یافت.')
+    } catch (error) {
+      console.error('Could not complete the demo wallet top-up.', error)
+      setWalletError('ثبت افزایش موجودی انجام نشد. ذخیره‌سازی مرورگر را بررسی و دوباره تلاش کنید.')
+      setWalletOperationBusy(false)
+    }
+  }
+  const submitWithdrawalRequest = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const account = withdrawalAccounts.find((item) => item.id === withdrawalAccountId)
+    if (!account) {
+      setWalletError('ابتدا یک حساب بانکی معتبر ثبت کنید.')
+      return
+    }
+    if (!Number.isSafeInteger(walletAmountValue) || walletAmountValue < 1000) {
+      setWalletError('مبلغ را به‌صورت عدد صحیح و حداقل ۱٬۰۰۰ ریال وارد کنید.')
+      return
+    }
+    if (walletAmountValue > availableWalletBalance) {
+      setWalletError('مبلغ درخواست از موجودی قابل برداشت بیشتر است.')
+      return
+    }
+    const request: WalletWithdrawalRequest = {
+      id: `WD-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      userId: demoUserId,
+      userName: demoUserName,
+      account,
+      amount: walletAmountValue,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    }
+    setWalletOperationBusy(true)
+    try {
+      updateWalletLedger((current) => ({ ...current, withdrawals: [request, ...current.withdrawals] }))
+      setWalletDialog(null)
+      setWalletAmount('')
+      setWalletNotice('درخواست برداشت برای بررسی مدیر ارسال شد.')
+    } catch (error) {
+      console.error('Could not save the wallet withdrawal request.', error)
+      setWalletError('ارسال درخواست برداشت انجام نشد. ذخیره‌سازی مرورگر را بررسی و دوباره تلاش کنید.')
+      setWalletOperationBusy(false)
+    }
+  }
+  const decideWithdrawalRequest = (request: WalletWithdrawalRequest, decision: 'approved' | 'rejected') => {
+    setWithdrawalDecisionError('')
+    try {
+      let insufficientBalance = false
+      updateWalletLedger((current) => {
+        const currentRequest = current.withdrawals.find((item) => item.id === request.id)
+        if (!currentRequest || currentRequest.status !== 'pending') return current
+        if (decision === 'approved' && walletBalance + current.balanceAdjustment < currentRequest.amount) {
+          insufficientBalance = true
+          return current
+        }
+        return {
+          balanceAdjustment: current.balanceAdjustment - (decision === 'approved' ? currentRequest.amount : 0),
+          withdrawals: current.withdrawals.map((item) => item.id === request.id ? { ...item, status: decision } : item),
+        }
+      })
+      if (insufficientBalance) setWithdrawalDecisionError('موجودی کاربر برای تأیید این درخواست کافی نیست.')
+    } catch (error) {
+      console.error('Could not update the wallet withdrawal request.', error)
+      setWithdrawalDecisionError('به‌روزرسانی درخواست انجام نشد. لطفاً دوباره تلاش کنید.')
+    }
+  }
   const title = isServices
     ? 'خدماتی برای یک تجربه بهتر'
     : isEvents
@@ -5055,17 +5608,48 @@ function SectionPage({
               <span className="wallet-actions-icon"><Icon name="plus" size={18} /></span>
               <div><h2>مدیریت موجودی</h2><p>{isAdminWallet ? 'موجودی و تراکنش‌های حساب پلتفرم را مدیریت کنید.' : 'اعتبار کیف پولت را برای سفارش‌ها مدیریت کن.'}</p></div>
             </div>
-            <div className="wallet-action-buttons">
-              <button className="primary-button wallet-topup-button" type="button"><Icon name="plus" size={16} /> افزایش موجودی</button>
-              <a className="wallet-history-link" href="#wallet-transactions"><Icon name="receipt" size={16} /> مشاهده گردش حساب <Icon name="arrow" size={14} /></a>
-            </div>
-            <p className="wallet-actions-note"><Icon name="check" size={14} /> {isAdminWallet ? 'تراکنش‌های مالی پلتفرم در گردش حساب ثبت می‌شوند.' : 'پرداخت‌ها و بازگشت وجه در گردش حساب ثبت می‌شوند.'}</p>
+            {role === 'user' && <div className="wallet-action-buttons">
+              <button className="primary-button wallet-topup-button" type="button" onClick={() => {
+                setWalletNotice('')
+                setWalletError('')
+                setWalletAmount('')
+                setWalletDialog('topup')
+              }}><Icon name="plus" size={16} /> افزایش موجودی</button>
+              <button className="wallet-history-link" type="button" onClick={openWithdrawalDialog}><Icon name="minus" size={16} /> برداشت موجودی</button>
+            </div>}
+            {walletNotice && <p className="wallet-operation-notice" role="status">{walletNotice}</p>}
+            {role === 'user' && pendingWithdrawalAmount > 0 && <p className="wallet-reserved-note">مبلغ {new Intl.NumberFormat('fa-IR').format(pendingWithdrawalAmount)} ریال تا بررسی درخواست برداشت، قابل درخواست مجدد نیست.</p>}
+            <WalletAccountsManager key={role} role={role} />
           </aside>
           <section className="panel wallet-transaction" id="wallet-transactions" aria-labelledby="wallet-transactions-heading">
             <div className="wallet-transaction-header">
               <div><h2 id="wallet-transactions-heading">گردش کیف پول</h2><p>{isAdminWallet ? 'تراکنش‌های ثبت‌شده و وضعیت سفارش‌های پلتفرم' : 'پرداخت‌های ثبت‌شده و وضعیت سفارش‌ها'}</p></div>
-              <span className="wallet-transaction-count"><Icon name="receipt" size={15} /> {new Intl.NumberFormat('fa-IR').format(orders.length)} تراکنش</span>
+              <div className="wallet-transaction-header-actions">
+                {isAdminWallet && <button type="button" className="wallet-withdrawal-requests-button" onClick={() => {
+                  setShowWithdrawalRequests((current) => !current)
+                  setWithdrawalDecisionError('')
+                }}>درخواست‌های برداشت{pendingWithdrawalCount > 0 && <span className="wallet-request-alert" aria-label={`${pendingWithdrawalCount} درخواست در انتظار`}>!</span>}</button>}
+                <span className="wallet-transaction-count"><Icon name="receipt" size={15} /> {new Intl.NumberFormat('fa-IR').format(orders.length + userWithdrawalHistory.length)} تراکنش</span>
+              </div>
             </div>
+            {isAdminWallet && showWithdrawalRequests && <div className="wallet-withdrawal-requests">
+              {withdrawalDecisionError && <p className="wallet-operation-error" role="alert">{withdrawalDecisionError}</p>}
+              {walletLedger.withdrawals.length === 0 ? <p className="wallet-withdrawal-empty">درخواستی برای برداشت ثبت نشده است.</p> : [...walletLedger.withdrawals].sort((first, second) => Number(second.status === 'pending') - Number(first.status === 'pending') || second.createdAt.localeCompare(first.createdAt)).map((request) => (
+                <article className="wallet-withdrawal-request" key={request.id}>
+                  <div className="wallet-withdrawal-request-details">
+                    <strong>{request.userName}</strong>
+                    <span className="wallet-withdrawal-card-number" dir="ltr" aria-label={`شماره کارت کامل ${formatWalletCardNumber(request.account.cardNumber)}`}>{formatWalletCardNumber(request.account.cardNumber)}</span>
+                    <span>{new Intl.NumberFormat('fa-IR').format(request.amount)} <small>ریال</small></span>
+                    <time dateTime={request.createdAt}>{formatPersianDateTime(request.createdAt)}</time>
+                    <span className={`wallet-withdrawal-status ${request.status}`}>{request.status === 'pending' ? 'در انتظار بررسی' : request.status === 'approved' ? 'تأیید شده' : 'رد شده توسط مدیر'}</span>
+                  </div>
+                  {request.status === 'pending' && <div className="wallet-withdrawal-actions">
+                    <button type="button" className="wallet-withdrawal-approve" onClick={() => decideWithdrawalRequest(request, 'approved')}>تأیید و کسر از کیف پول</button>
+                    <button type="button" className="wallet-withdrawal-reject" onClick={() => decideWithdrawalRequest(request, 'rejected')}>رد درخواست</button>
+                  </div>}
+                </article>
+              ))}
+            </div>}
             <div className="wallet-transaction-columns" aria-hidden="true">
               <span>شرح تراکنش</span><span>تاریخ</span><span>وضعیت</span><span>مبلغ</span>
             </div>
@@ -5081,8 +5665,67 @@ function SectionPage({
                   <div className="wallet-transaction-amount" dir="ltr"><strong>− {order.amount}</strong><small>ریال</small></div>
                 </article>
               ))}
+              {userWithdrawalHistory.map((request) => (
+                <article className="wallet-transaction-row wallet-withdrawal-history-row" key={request.id}>
+                  <div className="wallet-transaction-service">
+                    <span className="wallet-transaction-icon purple"><Icon name="minus" size={17} /></span>
+                    <div><strong>درخواست برداشت</strong><small>{request.account.bankName} · {formatWalletCardNumber(request.account.cardNumber)}</small></div>
+                  </div>
+                  <time className="wallet-transaction-date" dateTime={request.createdAt}>{formatPersianDateTime(request.createdAt)}</time>
+                  <span className={`wallet-transaction-status ${request.status === 'approved' ? 'complete' : request.status === 'rejected' ? 'rejected' : 'in-progress'}`}><i />{request.status === 'pending' ? 'در انتظار بررسی' : request.status === 'approved' ? 'تأیید شده' : 'رد شده توسط مدیر'}</span>
+                  <div className="wallet-transaction-amount" dir="ltr"><strong>{request.status === 'approved' ? '− ' : ''}{new Intl.NumberFormat('fa-IR').format(request.amount)}</strong><small>ریال</small></div>
+                </article>
+              ))}
             </div>
           </section>
+          {walletDialog && <div className="wallet-account-dialog-backdrop" onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !walletOperationBusy) closeWalletDialog()
+          }}>
+            <section className="wallet-account-dialog wallet-operation-dialog" role="dialog" aria-modal="true" aria-labelledby="wallet-operation-title">
+              <header className="wallet-account-dialog-header">
+                <div>
+                  <span className="wallet-account-dialog-kicker">کیف پول کاربری</span>
+                  <h2 id="wallet-operation-title">{walletDialog === 'topup' ? 'افزایش موجودی' : walletDialog === 'checkout' ? 'پرداخت آزمایشی' : 'درخواست برداشت موجودی'}</h2>
+                  <p>{walletDialog === 'withdrawal' ? 'حساب مقصد و مبلغ را مشخص کنید؛ پس از بررسی مدیر، مبلغ از کیف پول کسر می‌شود.' : 'این گردش در نسخهٔ فعلی نمایشی است و به درگاه بانکی واقعی متصل نیست.'}</p>
+                </div>
+                <button type="button" className="wallet-account-dialog-close" aria-label="بستن" onClick={closeWalletDialog} disabled={walletOperationBusy}><Icon name="close" size={18} /></button>
+              </header>
+              {walletDialog === 'checkout' ? (
+                <div className="wallet-demo-checkout">
+                  <div><span>مبلغ پرداخت</span><strong>{new Intl.NumberFormat('fa-IR').format(walletAmountValue)} <small>ریال</small></strong></div>
+                  <p>برای اتصال به درگاه واقعی و تأیید تراکنش، پیاده‌سازی امن سمت سرور و اطلاعات پذیرنده لازم است. دکمهٔ زیر فقط پرداخت آزمایشی را شبیه‌سازی می‌کند.</p>
+                  {walletError && <p className="wallet-operation-error" role="alert">{walletError}</p>}
+                  <div className="wallet-operation-actions">
+                    <button type="button" className="wallet-withdrawal-reject" onClick={() => setWalletDialog('topup')} disabled={walletOperationBusy}>بازگشت</button>
+                    <button type="button" className="primary-button" onClick={completeDemoTopUp} disabled={walletOperationBusy}>پرداخت آزمایشی</button>
+                  </div>
+                </div>
+              ) : (
+                <form className="wallet-operation-form" onSubmit={walletDialog === 'topup' ? continueToDemoPayment : submitWithdrawalRequest}>
+                  {walletDialog === 'withdrawal' && (withdrawalAccounts.length > 0 ? (
+                    <label className="wallet-operation-field"><span>حساب مقصد</span>
+                      <select value={withdrawalAccountId} onChange={(event) => setWithdrawalAccountId(event.target.value)} required>
+                        {withdrawalAccounts.map((account) => <option key={account.id} value={account.id}>{account.bankName} · {formatWalletCardNumber(account.cardNumber)} · {account.accountName}</option>)}
+                      </select>
+                    </label>
+                  ) : <p className="wallet-operation-error" role="alert">برای ثبت درخواست، ابتدا حساب بانکی خود را در بخش «حساب‌ها» اضافه کنید.</p>)}
+                  <label className="wallet-operation-field"><span>مبلغ (ریال)</span>
+                    <GroupedMoneyInput value={walletAmount} onValueChange={setWalletAmount} placeholder="مثلاً ۵۰۰٬۰۰۰" required />
+                  </label>
+                  {walletDialog === 'topup' && <p className="wallet-topup-limits">حداقل مبلغ برای شارژ ۶۰۰٬۰۰۰ ریال و حداکثر ۵۰٬۰۰۰٬۰۰۰ ریال می‌باشد.</p>}
+                  {walletDialog === 'withdrawal' && <>
+                    <p className="wallet-operation-balance">موجودی قابل درخواست: {new Intl.NumberFormat('fa-IR').format(availableWalletBalance)} ریال</p>
+                    <p className="wallet-withdrawal-processing-note">توجه: بررسی و واریز مبلغ برداشت ممکن است بین ۲۴ تا ۷۲ ساعت زمان ببرد.</p>
+                  </>}
+                  {walletError && <p className="wallet-operation-error" role="alert">{walletError}</p>}
+                  <div className="wallet-operation-actions">
+                    <button type="button" className="wallet-withdrawal-reject" onClick={closeWalletDialog} disabled={walletOperationBusy}>انصراف</button>
+                    <button type="submit" className="primary-button" disabled={walletOperationBusy || (walletDialog === 'topup' ? !isTopUpAmountValid : withdrawalAccounts.length === 0)}>{walletDialog === 'topup' ? 'پرداخت' : 'ارسال درخواست به مدیر'}</button>
+                  </div>
+                </form>
+              )}
+            </section>
+          </div>}
         </div>
       ) : isEvents ? (
         <div className="event-grid" id="events-list">
@@ -5121,6 +5764,313 @@ function SectionPage({
           ['گفتگو با پشتیبانی', 'پاسخ‌گویی سریع، همیشه کنار تو', 'chat', 'blue'],
           [`پنل ${roleLabels[role]}`, 'مدیریت حساب و تنظیمات', 'user', 'mint'],
         ] as [string, string, IconName, string][]).map(([name, text, icon, tone]) => <article className="feature-card" key={name}><span className={`feature-icon ${tone}`}><Icon name={icon} size={22} /></span><h2>{name}</h2><p>{text}</p><button>مشاهده جزئیات <Icon name="arrow" size={15} /></button></article>)}</div>
+      )}
+    </>
+  )
+}
+
+function WalletAccountsManager({ role }: { role: Role }) {
+  const [accounts, setAccounts] = useState(() => loadWalletBankAccounts(role))
+  const [dialog, setDialog] = useState<'list' | 'form' | null>(null)
+  const [formReturnTo, setFormReturnTo] = useState<'list' | 'closed'>('closed')
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null)
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [bankName, setBankName] = useState('')
+  const [cardParts, setCardParts] = useState(['', '', '', ''])
+  const [accountName, setAccountName] = useState('')
+  const [formError, setFormError] = useState('')
+  const [listNotice, setListNotice] = useState('')
+  const cardPartRefs = useRef<Array<HTMLInputElement | null>>([])
+  const selectedBank = iranianBanks.find((bank) => bank.name === bankName)
+
+  useEffect(() => {
+    if (!dialog) return
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpenMenuId(null)
+      setDialog((current) => current === 'form' && formReturnTo === 'list' ? 'list' : null)
+    }
+
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [dialog, formReturnTo])
+
+  useEffect(() => {
+    if (!openMenuId) return
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest('.wallet-account-card-menu-wrap')) return
+      setOpenMenuId(null)
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick)
+  }, [openMenuId])
+
+  const persistAccounts = (nextAccounts: WalletBankAccount[]) => {
+    try {
+      localStorage.setItem(getWalletBankAccountsStorageKey(role), JSON.stringify(nextAccounts))
+    } catch (error) {
+      console.error('Could not save wallet bank accounts.', error)
+      return false
+    }
+
+    setAccounts(nextAccounts)
+    return true
+  }
+
+  const resetForm = () => {
+    setEditingAccountId(null)
+    setBankName('')
+    setCardParts(['', '', '', ''])
+    setAccountName('')
+    setFormError('')
+  }
+
+  const openAccountList = () => {
+    setListNotice('')
+    setOpenMenuId(null)
+    setDialog('list')
+  }
+
+  const openAddAccountForm = (returnTo: 'list' | 'closed') => {
+    resetForm()
+    setFormReturnTo(returnTo)
+    setDialog('form')
+  }
+
+  const openEditAccountForm = (account: WalletBankAccount) => {
+    setEditingAccountId(account.id)
+    setBankName(account.bankName)
+    setCardParts([0, 1, 2, 3].map((index) => account.cardNumber.slice(index * 4, (index + 1) * 4)))
+    setAccountName(account.accountName)
+    setFormError('')
+    setFormReturnTo('list')
+    setListNotice('')
+    setOpenMenuId(null)
+    setDialog('form')
+  }
+
+  const cancelAccountForm = () => {
+    setDialog(formReturnTo === 'list' ? 'list' : null)
+    resetForm()
+  }
+
+  const handleCardPartChange = (index: number, value: string) => {
+    const digits = normalizeDigits(value).replace(/\D/g, '').slice(0, 4)
+    setCardParts((current) => current.map((part, partIndex) => partIndex === index ? digits : part))
+    setFormError('')
+    if (digits.length === 4 && index < 3) cardPartRefs.current[index + 1]?.focus()
+  }
+
+  const handleCardPartKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>, index: number) => {
+    if (event.key === 'Backspace' && !event.currentTarget.value && index > 0) {
+      const previousPart = cardPartRefs.current[index - 1]
+      previousPart?.focus()
+      previousPart?.setSelectionRange(previousPart.value.length, previousPart.value.length)
+    }
+  }
+
+  const handleCardPaste = (event: ReactClipboardEvent<HTMLInputElement>) => {
+    const digits = normalizeDigits(event.clipboardData.getData('text')).replace(/\D/g, '').slice(0, 16)
+    if (!digits) return
+
+    event.preventDefault()
+    const nextParts = [0, 1, 2, 3].map((index) => digits.slice(index * 4, (index + 1) * 4))
+    setCardParts(nextParts)
+    setFormError('')
+    cardPartRefs.current[Math.min(Math.floor(digits.length / 4), 3)]?.focus()
+  }
+
+  const saveAccount = () => {
+    const cardNumber = cardParts.join('')
+    const normalizedName = accountName.trim()
+    const bank = iranianBanks.find((item) => item.name === bankName)
+
+    if (!bank) {
+      setFormError('ابتدا بانک را انتخاب کنید.')
+      return
+    }
+    if (!/^\d{16}$/.test(cardNumber)) {
+      setFormError('شماره کارت باید دقیقاً ۱۶ رقم باشد.')
+      return
+    }
+    if (bank.prefixes.length > 0 && !bank.prefixes.some((prefix) => cardNumber.startsWith(prefix))) {
+      setFormError('شماره کارت با بانک انتخاب‌شده مطابقت ندارد. لطفاً بانک صحیح را انتخاب کنید.')
+      return
+    }
+    if (!normalizedName) {
+      setFormError('نام و نام خانوادگی صاحب کارت را وارد کنید.')
+      return
+    }
+    if (accounts.some((account) => account.cardNumber === cardNumber && account.id !== editingAccountId)) {
+      setFormError('این شماره کارت قبلاً ثبت شده است.')
+      return
+    }
+
+    const nextAccounts = editingAccountId
+      ? accounts.map((account) => account.id === editingAccountId
+        ? { ...account, bankName, cardNumber, accountName: normalizedName }
+        : account)
+      : [{
+          id: `wallet-account-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          bankName,
+          cardNumber,
+          accountName: normalizedName,
+        }, ...accounts]
+
+    if (!persistAccounts(nextAccounts)) {
+      setFormError('ذخیرهٔ حساب انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+      return
+    }
+
+    setListNotice(editingAccountId ? 'اطلاعات کارت بانکی ویرایش شد.' : 'کارت بانکی با موفقیت اضافه شد.')
+    resetForm()
+    setDialog('list')
+  }
+
+  const deleteAccount = (account: WalletBankAccount) => {
+    setOpenMenuId(null)
+    if (!window.confirm(`آیا از حذف کارت «${account.bankName}» با شمارهٔ ${formatWalletCardNumber(account.cardNumber)} مطمئن هستید؟`)) return
+
+    const nextAccounts = accounts.filter((item) => item.id !== account.id)
+    if (!persistAccounts(nextAccounts)) {
+      setListNotice('حذف حساب انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+      return
+    }
+    setListNotice('کارت بانکی حذف شد.')
+  }
+
+  return (
+    <>
+      <div className="wallet-account-actions">
+        <button className="wallet-account-button" type="button" onClick={openAccountList}><Icon name="receipt" size={16} /> حساب‌ها</button>
+        <button className="wallet-account-button wallet-account-button-primary" type="button" onClick={() => openAddAccountForm('closed')}><Icon name="plus" size={16} /> افزودن حساب</button>
+      </div>
+      {dialog && (
+        <div className="wallet-account-dialog-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setDialog(null)
+        }}>
+          {dialog === 'list' ? (
+            <section className="wallet-account-dialog wallet-account-list-dialog" role="dialog" aria-modal="true" aria-labelledby="wallet-account-list-title" onMouseDown={(event) => event.stopPropagation()}>
+              <header className="wallet-account-dialog-header">
+                <div>
+                  <h2 id="wallet-account-list-title">حساب‌های بانکی من</h2>
+                  <p>کارت‌های بانکی را برای حساب {role === 'admin' ? 'مدیریت' : 'کاربری'} خود مدیریت کنید.</p>
+                </div>
+                <button type="button" className="wallet-account-dialog-close" aria-label="بستن" onClick={() => setDialog(null)}><Icon name="close" size={18} /></button>
+              </header>
+              {listNotice && <p className="wallet-account-list-notice" role="status">{listNotice}</p>}
+              {accounts.length === 0 ? (
+                <div className="wallet-account-empty">
+                  <span><Icon name="wallet" size={22} /></span>
+                  <strong>هنوز حساب بانکی ثبت نکرده‌اید</strong>
+                  <p>برای مدیریت کارت‌های بانکی، اولین حساب خود را اضافه کنید.</p>
+                  <button type="button" className="primary-button" onClick={() => openAddAccountForm('list')}><Icon name="plus" size={16} /> افزودن حساب</button>
+                </div>
+              ) : (
+                <>
+                  <div className="wallet-account-list">
+                    {accounts.map((account) => {
+                      const bank = iranianBanks.find((item) => item.name === account.bankName)
+                      return (
+                        <article className="wallet-bank-account-card" key={account.id}>
+                          {bank && (
+                            <div className="wallet-bank-account-watermark" aria-hidden="true">
+                              <img src={`${iranianBankLogoBase}${bank.logo}`} alt="" onError={(event) => { event.currentTarget.hidden = true }} />
+                            </div>
+                          )}
+                          <div className="wallet-bank-account-card-top">
+                            <div className="wallet-bank-account-brand">
+                              <span className="wallet-bank-account-logo">
+                                {bank && <img src={`${iranianBankLogoBase}${bank.logo}`} alt="" onError={(event) => { event.currentTarget.hidden = true }} />}
+                                <span aria-hidden="true">🏦</span>
+                              </span>
+                              <strong>{account.bankName}</strong>
+                            </div>
+                            <div className="wallet-account-card-menu-wrap">
+                              <button type="button" className="wallet-account-card-menu-trigger" aria-label={`عملیات کارت ${account.bankName}`} aria-haspopup="menu" aria-expanded={openMenuId === account.id} onClick={() => setOpenMenuId((openId) => openId === account.id ? null : account.id)}><Icon name="more" size={18} /></button>
+                              {openMenuId === account.id && (
+                                <div className="wallet-account-card-menu" role="menu">
+                                  <button type="button" role="menuitem" onClick={() => openEditAccountForm(account)}><Icon name="settings" size={15} /> ویرایش کارت</button>
+                                  <button type="button" role="menuitem" className="delete" onClick={() => deleteAccount(account)}><Icon name="trash" size={15} /> حذف کارت</button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <span className="wallet-bank-account-label">شماره کارت</span>
+                          <strong className="wallet-bank-account-number" dir="ltr">{formatWalletCardNumber(account.cardNumber)}</strong>
+                          <div className="wallet-bank-account-fields">
+                            <div><small>نام و نام خانوادگی</small><strong>{account.accountName}</strong></div>
+                            <div><small>بانک</small><strong>{account.bankName}</strong></div>
+                          </div>
+                        </article>
+                      )
+                    })}
+                  </div>
+                  <button type="button" className="wallet-account-add-another" onClick={() => openAddAccountForm('list')}><Icon name="plus" size={16} /> افزودن حساب جدید</button>
+                </>
+              )}
+              <p className="wallet-account-storage-note">حساب‌ها در این نمونه به‌صورت محلی در همین مرورگر ذخیره می‌شوند.</p>
+            </section>
+          ) : (
+            <section className="wallet-account-dialog wallet-account-form-dialog" role="dialog" aria-modal="true" aria-labelledby="wallet-account-form-title" onMouseDown={(event) => event.stopPropagation()}>
+              <header className="wallet-account-dialog-header">
+                <div>
+                  <h2 id="wallet-account-form-title">{editingAccountId ? 'ویرایش کارت بانکی' : 'افزودن کارت بانکی'}</h2>
+                  <p>بانک را انتخاب کنید و مشخصات کارت بانکی را وارد کنید.</p>
+                </div>
+                <button type="button" className="wallet-account-dialog-close" aria-label="بستن" onClick={cancelAccountForm}><Icon name="close" size={18} /></button>
+              </header>
+              <div className="wallet-bank-preview">
+                <span className="wallet-bank-preview-logo">
+                  {selectedBank && <img src={`${iranianBankLogoBase}${selectedBank.logo}`} alt="" onError={(event) => { event.currentTarget.hidden = true }} />}
+                  <span aria-hidden="true">🏦</span>
+                </span>
+                <div>
+                  <strong>{selectedBank?.name ?? 'انتخاب بانک'}</strong>
+                  <small>{selectedBank ? 'لوگوی بانک انتخاب‌شده' : 'پس از انتخاب بانک، لوگوی آن نمایش داده می‌شود'}</small>
+                </div>
+              </div>
+              <form className="wallet-bank-account-form" onSubmit={(event) => { event.preventDefault(); saveAccount() }}>
+                <label htmlFor="wallet-bank-select">بانک</label>
+                <select id="wallet-bank-select" value={bankName} onChange={(event) => { setBankName(event.currentTarget.value); setFormError('') }}>
+                  <option value="">انتخاب بانک</option>
+                  {iranianBanks.map((bank) => <option value={bank.name} key={bank.name}>{bank.name}</option>)}
+                </select>
+                <label id="wallet-card-number-label">شماره کارت</label>
+                <div className="wallet-card-number-inputs" dir="ltr" role="group" aria-labelledby="wallet-card-number-label">
+                  {cardParts.map((part, index) => (
+                    <Fragment key={index}>
+                      {index > 0 && <span className="wallet-card-part-separator" aria-hidden="true">-</span>}
+                      <input
+                        ref={(element) => { cardPartRefs.current[index] = element }}
+                        className="wallet-card-part"
+                        inputMode="numeric"
+                        autoComplete={index === 0 ? 'cc-number' : 'off'}
+                        maxLength={4}
+                        value={part}
+                        placeholder="----"
+                        aria-label={`چهار رقم ${index + 1} شماره کارت`}
+                        onChange={(event) => handleCardPartChange(index, event.currentTarget.value)}
+                        onKeyDown={(event) => handleCardPartKeyDown(event, index)}
+                        onPaste={handleCardPaste}
+                      />
+                    </Fragment>
+                  ))}
+                </div>
+                <label htmlFor="wallet-account-owner">نام و نام خانوادگی صاحب کارت</label>
+                <input id="wallet-account-owner" type="text" maxLength={100} value={accountName} placeholder="نام و نام خانوادگی صاحب کارت" onChange={(event) => { setAccountName(event.currentTarget.value); setFormError('') }} />
+                {formError && <p className="wallet-account-form-error" role="alert">{formError}</p>}
+                <div className="wallet-account-form-actions">
+                  <button type="submit" className="primary-button"><Icon name="check" size={16} /> {editingAccountId ? 'ذخیره تغییرات' : 'ذخیره کارت'}</button>
+                  <button type="button" className="wallet-account-cancel-button" onClick={cancelAccountForm}>انصراف</button>
+                </div>
+              </form>
+            </section>
+          )}
+        </div>
       )}
     </>
   )
@@ -5317,7 +6267,7 @@ function HomeLandingPage({
     <main className="home-landing page-wrap">
       <section className="home-hero" aria-labelledby="home-hero-title">
         <div className="home-hero-copy">
-          <span className="home-eyebrow"><Icon name="sparkle" size={15} /> کافی‌نت ایکس، همراه کارهای دیجیتال شما</span>
+          <span className="home-eyebrow"><Icon name="sparkle" size={15} /> کافی‌نت ایکس؛ دنیایی از خدمات، فقط با چند کلیک</span>
           <h1 id="home-hero-title">ثبت‌نام‌های خود را <span>با خیال راحت</span> به کافی‌نت ایکس بسپارید</h1>
           <p>از ثبت درخواست تا انجام و پیگیری نهایی، همه‌چیز داخل همین سایت پیش می‌رود. اپراتور از طریق گفت‌وگوی اختصاصی همراه شماست؛ نیازی به تماس تلفنی یا پیام‌رسان‌های دیگر ندارید.</p>
           <div className="home-hero-actions">
@@ -5515,6 +6465,8 @@ function DemoConversationPage({
   search,
   orders: demoOrders,
   activeOrder,
+  operatorAlertOrderId,
+  onStopOperatorAlert,
   onOpenOrder,
   onSendMessage,
   onEditMessage,
@@ -5523,12 +6475,16 @@ function DemoConversationPage({
   onStartAdditionalServicePayment,
   onCompleteAdditionalServicePayment,
   onCloseDemoConversation,
+  onDeferDemoConversation,
+  onRateDemoConversation,
   onCancelDemoOrder,
 }: {
   role: Role
   search: string
   orders: DemoOrder[]
   activeOrder: DemoOrder | null
+  operatorAlertOrderId: string | null
+  onStopOperatorAlert: () => boolean
   onOpenOrder: (orderId: string | null) => void
   onSendMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment, replyTo?: DemoMessageReply) => boolean
   onEditMessage: (orderId: string, messageId: string, text: string, senderRole: 'user' | 'operator') => boolean
@@ -5537,57 +6493,154 @@ function DemoConversationPage({
   onStartAdditionalServicePayment: (orderId: string, serviceId: string) => boolean
   onCompleteAdditionalServicePayment: (orderId: string, serviceId: string, successful: boolean) => boolean
   onCloseDemoConversation: (orderId: string) => boolean
+  onDeferDemoConversation: (orderId: string, deferred: boolean) => boolean
+  onRateDemoConversation: (orderId: string, rating: Omit<DemoOperatorRating, 'createdAt'>) => boolean
   onCancelDemoOrder: (orderId: string) => number | null
 }) {
   const isOperatorView = role !== 'user'
+  const isOperator = role === 'operator'
+  const [operatorConversationFilter, setOperatorConversationFilter] = useState<'open' | 'deferred' | 'closed'>('open')
+  const [openConversationMenuId, setOpenConversationMenuId] = useState<string | null>(null)
   const filteredOrders = demoOrders.filter((order) => {
+    if (order.parentOrderId) return false
+    if (isOperator && (order.conversationStatus ?? 'open') !== operatorConversationFilter) return false
     const searchable = `${order.userName} ${order.operatorName} ${order.items.map((item) => item.name).join(' ')}`
     return searchable.includes(search.trim())
   })
+  const operatorConversationFilters = [
+    { status: 'open', label: 'گفتگوهای جاری', icon: 'chat' },
+    { status: 'deferred', label: 'گفتگوهای موکول‌شده', icon: 'clock' },
+    { status: 'closed', label: 'گفتگوهای بسته‌شده', icon: 'check' },
+  ] as const
+  const operatorConversationCounts = {
+    open: demoOrders.filter((order) => !order.parentOrderId && (order.conversationStatus ?? 'open') === 'open').length,
+    deferred: demoOrders.filter((order) => !order.parentOrderId && order.conversationStatus === 'deferred').length,
+    closed: demoOrders.filter((order) => !order.parentOrderId && order.conversationStatus === 'closed').length,
+  }
+
+  useEffect(() => {
+    if (!openConversationMenuId) return
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest('.demo-conversation-actions')) return
+      setOpenConversationMenuId(null)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenConversationMenuId(null)
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [openConversationMenuId])
 
   return (
     <>
-      <section className="panel demo-conversation-list">
-        {filteredOrders.length === 0 ? (
-          <div className="downloads-empty">
-            <span className="downloads-empty-icon"><Icon name="chat" size={24} /></span>
-            <h3>{search ? 'گفتگویی پیدا نشد' : 'هنوز گفتگویی نداری'}</h3>
-            <p>{search ? 'عبارت جست‌وجو را تغییر بده.' : 'بعد از ثبت آزمایشی یک سفارش، نام شخص و خدمات اینجا نمایش داده می‌شوند.'}</p>
-          </div>
-        ) : (
-          <div className="demo-conversation-rows">
-            {filteredOrders.map((order) => {
-              const isClosed = order.conversationStatus === 'closed'
-              const isDisabled = !isOperatorView && isClosed
-              return (
-              <button type="button" className={`demo-conversation-row ${isDisabled ? 'disabled' : ''}`} key={order.id} disabled={isDisabled} onClick={() => {
-                if (!isDisabled) onOpenOrder(order.id)
-              }}>
-                <span className="demo-conversation-copy">
-                  <strong>{isOperatorView ? order.userName : order.operatorName}</strong>
-                  <span>{order.items.map((item) => `${item.name} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</span>
-                  {isClosed && <small className="demo-conversation-closed">گفتگو بسته شده</small>}
-                </span>
-                <Icon name="arrow" size={16} />
-              </button>
-              )
-            })}
-          </div>
+      <div className={`demo-conversation-page ${isOperator ? 'operator-conversation-page' : ''}`}>
+        {isOperator && (
+          <aside className="panel operator-conversation-sidebar" aria-label="دسته‌بندی گفتگوها">
+            <h2>گفتگوها</h2>
+            <nav aria-label="وضعیت گفتگوها">
+              {operatorConversationFilters.map(({ status, label, icon }) => (
+                <button
+                  type="button"
+                  key={status}
+                  aria-pressed={operatorConversationFilter === status}
+                  className={operatorConversationFilter === status ? 'active' : ''}
+                  onClick={() => setOperatorConversationFilter(status)}
+                >
+                  <Icon name={icon} size={17} />
+                  <span>{label}</span>
+                  <small>{new Intl.NumberFormat('fa-IR').format(operatorConversationCounts[status])}</small>
+                </button>
+              ))}
+            </nav>
+          </aside>
         )}
-      </section>
+        <section className="panel demo-conversation-list">
+          {filteredOrders.length === 0 ? (
+            <div className="downloads-empty">
+              <span className="downloads-empty-icon"><Icon name="chat" size={24} /></span>
+              <h3>{search ? 'گفتگویی پیدا نشد' : isOperator ? `گفتگویی در ${operatorConversationFilters.find((item) => item.status === operatorConversationFilter)?.label ?? 'این بخش'} نیست` : 'هنوز گفتگویی نداری'}</h3>
+              <p>{search ? 'عبارت جست‌وجو را تغییر بده.' : 'بعد از ثبت آزمایشی یک سفارش، نام شخص و خدمات اینجا نمایش داده می‌شوند.'}</p>
+            </div>
+          ) : (
+            <div className="demo-conversation-rows">
+              {filteredOrders.map((order) => {
+                const isClosed = order.conversationStatus === 'closed'
+                return (
+                  isOperatorView || !isClosed ? (
+                    <button type="button" className="demo-conversation-row" key={order.id} onClick={() => onOpenOrder(order.id)}>
+                      <span className="demo-conversation-copy">
+                        <strong>{isOperatorView
+                          ? order.userName
+                          : order.operatorConnectionStatus === 'connecting'
+                            ? 'در حال اتصال به اپراتور'
+                            : order.operatorName}</strong>
+                        {!isOperatorView && order.operatorConnectionStatus === 'connecting' && <small className="demo-operator-connecting-label">لطفاً منتظر بمانید</small>}
+                        <span>{order.items.map((item) => `${item.name} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</span>
+                        {isClosed && <small className="demo-conversation-closed">گفتگو بسته شده</small>}
+                        {order.conversationStatus === 'deferred' && <small className="demo-conversation-deferred">گفتگو موکول شده</small>}
+                      </span>
+                      <Icon name="arrow" size={16} />
+                    </button>
+                  ) : (
+                    <div className="demo-conversation-row demo-conversation-row-readonly" key={order.id}>
+                      <span className="demo-conversation-copy">
+                        <strong>{order.operatorName}</strong>
+                        <span>{order.items.map((item) => `${item.name} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</span>
+                        {isClosed && <small className="demo-conversation-closed">گفتگو بسته شده</small>}
+                      </span>
+                      <div className="demo-conversation-actions">
+                        <button
+                          type="button"
+                          className="demo-conversation-menu-trigger"
+                          aria-label={`گزینه‌های گفتگوی ${order.operatorName}`}
+                          aria-haspopup="menu"
+                          aria-expanded={openConversationMenuId === order.id}
+                          onClick={() => setOpenConversationMenuId((openId) => openId === order.id ? null : order.id)}
+                        ><Icon name="more" size={18} /></button>
+                        {openConversationMenuId === order.id && (
+                          <div className="demo-conversation-actions-menu" role="menu" aria-label="گزینه‌های گفتگو">
+                            <button type="button" role="menuitem" onClick={() => {
+                              setOpenConversationMenuId(null)
+                              onOpenOrder(order.id)
+                            }}>نمایش گفتگو</button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                )
+              })}
+            </div>
+          )}
+        </section>
+      </div>
       {activeOrder && (
         <DemoChatDialog
           key={activeOrder.id}
           order={activeOrder}
           role={role}
+          incomingAlert={operatorAlertOrderId === activeOrder.id}
+          onStopIncomingAlert={onStopOperatorAlert}
+          readOnly={role === 'user' && activeOrder.conversationStatus === 'closed'}
           catalog={catalog}
-          onClose={() => onOpenOrder(null)}
+          onClose={() => {
+            if (operatorAlertOrderId === activeOrder.id) return
+            onOpenOrder(null)
+          }}
           onSendMessage={onSendMessage}
           onEditMessage={onEditMessage}
           onOfferAdditionalService={onOfferAdditionalService}
           onStartAdditionalServicePayment={onStartAdditionalServicePayment}
           onCompleteAdditionalServicePayment={onCompleteAdditionalServicePayment}
           onCloseDemoConversation={onCloseDemoConversation}
+          onDeferDemoConversation={onDeferDemoConversation}
+          onRateDemoConversation={onRateDemoConversation}
           onCancelDemoOrder={onCancelDemoOrder}
         />
       )}
@@ -6032,9 +7085,106 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
   )
 }
 
+function DemoIncomingOrderAlert({ customerName, onStop }: { customerName: string; onStop: () => boolean }) {
+  const audioContextRef = useRef<AudioContext | null>(null)
+  const [audioPlaying, setAudioPlaying] = useState(false)
+  const [stopError, setStopError] = useState('')
+
+  const activateAudio = () => {
+    let audioContext = audioContextRef.current
+    try {
+      if (!audioContext || audioContext.state === 'closed') {
+        audioContext = new AudioContext()
+        audioContextRef.current = audioContext
+      }
+    } catch (error) {
+      console.error('Could not initialize the operator alert sound.', error)
+      return
+    }
+
+    void audioContext.resume().then(() => {
+      setAudioPlaying(true)
+    }).catch((error: unknown) => {
+      console.error('Could not play the operator alert sound.', error)
+      setAudioPlaying(false)
+    })
+  }
+
+  useEffect(() => {
+    let isMounted = true
+    try {
+      const audioContext = new AudioContext()
+      audioContextRef.current = audioContext
+      audioContext.addEventListener('statechange', () => {
+        if (isMounted) setAudioPlaying(audioContext.state === 'running')
+      })
+      void audioContext.resume().then(() => {
+        if (isMounted) setAudioPlaying(true)
+      }).catch((error: unknown) => {
+        console.error('Could not play the operator alert sound.', error)
+      })
+    } catch (error) {
+      console.error('Could not initialize the operator alert sound.', error)
+    }
+
+    return () => {
+      isMounted = false
+      if (audioContextRef.current?.state !== 'closed' && audioContextRef.current) {
+        void audioContextRef.current.close().catch((error: unknown) => {
+          console.error('Could not close the operator alert audio context.', error)
+        })
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!audioPlaying) return
+    const audioContext = audioContextRef.current
+    if (!audioContext || audioContext.state !== 'running') return
+
+    const playTone = () => {
+      const now = audioContext.currentTime
+      const oscillator = audioContext.createOscillator()
+      const gain = audioContext.createGain()
+      oscillator.type = 'sine'
+      oscillator.frequency.setValueAtTime(880, now)
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.exponentialRampToValueAtTime(0.16, now + 0.025)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32)
+      oscillator.connect(gain)
+      gain.connect(audioContext.destination)
+      oscillator.start(now)
+      oscillator.stop(now + 0.33)
+    }
+
+    playTone()
+    const intervalId = window.setInterval(playTone, 950)
+    return () => window.clearInterval(intervalId)
+  }, [audioPlaying])
+
+  return (
+    <div className="demo-incoming-order-alert-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="demo-incoming-order-title" aria-live="assertive">
+      <section className="demo-incoming-order-alert">
+        <span className="demo-incoming-order-icon"><Icon name="chat" size={24} /></span>
+        <h2 id="demo-incoming-order-title">گفتگوی جدید؛ کاربر منتظر شماست</h2>
+        <p>{customerName} پس از پرداخت، منتظر پاسخ اپراتور است.</p>
+        {!audioPlaying && <><p className="demo-incoming-order-audio-hint">اگر صدا خودکار پخش نشد، اجازهٔ مرورگر را فعال کنید.</p><button type="button" className="demo-incoming-order-enable" onClick={activateAudio}>فعال‌کردن صدای هشدار</button></>}
+        {stopError && <p className="demo-incoming-order-error" role="alert">{stopError}</p>}
+        <button type="button" className="demo-incoming-order-stop" autoFocus onClick={() => {
+          setStopError('')
+          if (!onStop()) setStopError('ثبت اتصال اپراتور انجام نشد. دوباره تلاش کنید.')
+        }}>قطع هشدار</button>
+      </section>
+    </div>
+  )
+}
+
 function DemoChatDialog({
   order,
   role,
+  incomingAlert,
+  onStopIncomingAlert,
+  readOnly,
   catalog,
   onClose,
   onSendMessage,
@@ -6043,10 +7193,15 @@ function DemoChatDialog({
   onStartAdditionalServicePayment,
   onCompleteAdditionalServicePayment,
   onCloseDemoConversation,
+  onDeferDemoConversation,
+  onRateDemoConversation,
   onCancelDemoOrder,
 }: {
   order: DemoOrder
   role: Role
+  incomingAlert: boolean
+  onStopIncomingAlert: () => boolean
+  readOnly: boolean
   catalog: ServiceCatalogData
   onClose: () => void
   onSendMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment, replyTo?: DemoMessageReply) => boolean
@@ -6055,6 +7210,8 @@ function DemoChatDialog({
   onStartAdditionalServicePayment: (orderId: string, serviceId: string) => boolean
   onCompleteAdditionalServicePayment: (orderId: string, serviceId: string, successful: boolean) => boolean
   onCloseDemoConversation: (orderId: string) => boolean
+  onDeferDemoConversation: (orderId: string, deferred: boolean) => boolean
+  onRateDemoConversation: (orderId: string, rating: Omit<DemoOperatorRating, 'createdAt'>) => boolean
   onCancelDemoOrder: (orderId: string) => number | null
 }) {
   const [draft, setDraft] = useState('')
@@ -6072,12 +7229,28 @@ function DemoChatDialog({
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [openMessageMenuId, setOpenMessageMenuId] = useState<string | null>(null)
   const [messageActionNotice, setMessageActionNotice] = useState('')
+  const [ratingStars, setRatingStars] = useState(0)
+  const [ratingReasons, setRatingReasons] = useState<string[]>([])
+  const [ratingComment, setRatingComment] = useState('')
+  const [ratingError, setRatingError] = useState('')
+  const [connectionNoticeDismissed, setConnectionNoticeDismissed] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const operatorDocumentInputRef = useRef<HTMLInputElement>(null)
   const messageInputRef = useRef<HTMLInputElement>(null)
+  const isReadOnly = readOnly
+  const canInteract = !isReadOnly
   const isOperatorView = role !== 'user'
+  const isConnectingToOperator = role === 'user' && order.operatorConnectionStatus === 'connecting'
+  const showConnectionNotice = role === 'user'
+    && (order.operatorConnectionStatus === 'connecting' || order.operatorConnectionStatus === 'connected')
+    && !connectionNoticeDismissed
   const senderRole = isOperatorView ? 'operator' : 'user'
   const formatPrice = (price: number) => new Intl.NumberFormat('fa-IR').format(price)
+  const paymentMethodLabel = order.paymentMethod === 'wallet'
+    ? 'کیف پول (آزمایشی)'
+    : order.paymentMethod === 'bankCard'
+      ? 'کارت بانکی (آزمایشی)'
+      : 'آزمایشی'
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -6256,6 +7429,32 @@ function DemoChatDialog({
     }
   }
 
+  const handleToggleDemoConversationDeferred = () => {
+    const deferred = order.conversationStatus !== 'deferred'
+    setOperatorActionError('')
+    if (onDeferDemoConversation(order.id, deferred)) {
+      onClose()
+    } else {
+      setComposerError(deferred ? 'موکول کردن گفتگو ثبت نشد. دوباره تلاش کنید.' : 'بازگرداندن گفتگو انجام نشد. دوباره تلاش کنید.')
+    }
+  }
+
+  const handleSubmitOperatorRating = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setRatingError('')
+    if (ratingStars < 1 || ratingStars > 5) {
+      setRatingError('لطفاً امتیاز خود را از ۱ تا ۵ ستاره انتخاب کنید.')
+      return
+    }
+    if (!onRateDemoConversation(order.id, {
+      stars: ratingStars,
+      reasons: ratingReasons,
+      comment: ratingComment.trim(),
+    })) {
+      setRatingError('ثبت امتیاز انجام نشد. گفتگو قبلاً امتیازدهی شده یا ذخیره‌سازی در دسترس نیست.')
+    }
+  }
+
   const handleConfirmDemoOrderCancellation = () => {
     setCancellationError('')
     const refundAmount = onCancelDemoOrder(order.id)
@@ -6268,8 +7467,18 @@ function DemoChatDialog({
     setCancellationNotice(`انصراف ثبت شد؛ ${formatPrice(refundAmount)} ریال به کیف پول آزمایشی شما برگشت داده شد.`)
   }
 
-  const displayName = isOperatorView ? order.userName : order.operatorName
+  const displayName = isOperatorView
+    ? order.userName
+    : isConnectingToOperator
+      ? 'در حال اتصال به اپراتور'
+      : order.operatorName
   const displayInitial = displayName.trim().charAt(0)
+  const completedServices = [
+    ...order.items.map((item, index) => ({ id: `order-${item.serviceId}-${index}`, item })),
+    ...(order.additionalServices ?? [])
+      .filter((service) => service.status === 'paid')
+      .map((service) => ({ id: service.id, item: service.item })),
+  ]
 
   return (
     <div className="demo-chat-backdrop" onMouseDown={(event) => {
@@ -6316,8 +7525,8 @@ function DemoChatDialog({
                   <div><dt>وضعیت</dt><dd>{order.status}</dd></div>
                   <div><dt>وضعیت گفتگو</dt><dd>{order.conversationStatus === 'closed' ? 'بسته شده' : 'باز'}</dd></div>
                   <div><dt>مبلغ</dt><dd>{formatPrice(order.totalPrice)} ریال</dd></div>
-                  <div><dt>پرداخت</dt><dd>آزمایشی</dd></div>
-                  {order.status === 'لغو شده' && (
+                  <div><dt>پرداخت</dt><dd>{paymentMethodLabel}</dd></div>
+                  {(order.status === 'انصراف توسط کاربر' || order.status === 'لغو شده') && (
                     <>
                       <div><dt>خسارت کسرشده</dt><dd>{formatPrice(order.cancellationFee ?? 0)} ریال</dd></div>
                       <div><dt>بازگشت به کیف پول</dt><dd>{formatPrice(order.refundAmount ?? 0)} ریال</dd></div>
@@ -6327,14 +7536,32 @@ function DemoChatDialog({
               )}
             </dl>
           </section>
-          {role === 'user' && order.status === 'در حال انجام' && (
-            <button type="button" className="demo-sidebar-cancel" onClick={() => {
-              setCancellationError('')
-              setCancellationWarningOpen(true)
-            }}>انصراف از خدمت</button>
+          {!isOperatorView && order.conversationStatus === 'closed' && (
+            <section className="demo-sidebar-section demo-sidebar-completed-services">
+              <h3>خدمت‌های انجام‌شده</h3>
+              <ul className="demo-sidebar-services">
+                {completedServices.map(({ id, item }) => (
+                  <li key={id}>
+                    <span>{item.name}</span>
+                    <small>تعداد: {new Intl.NumberFormat('fa-IR').format(item.quantity)}</small>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
+            {canInteract && role === 'user' && order.status === 'در حال انجام' && (
+              <button type="button" className="demo-sidebar-cancel" onClick={() => {
+                setCancellationError('')
+                setCancellationWarningOpen(true)
+              }}>انصراف از خدمت</button>
+            )}
           {role === 'operator' && order.conversationStatus !== 'closed' && (
-            <button type="button" className="demo-sidebar-complete" onClick={handleCloseDemoConversation}>اتمام خدمت و بستن</button>
+            <div className="demo-sidebar-conversation-actions">
+              <button type="button" className="demo-sidebar-defer" onClick={handleToggleDemoConversationDeferred}>
+                {order.conversationStatus === 'deferred' ? 'بازگرداندن به گفتگوهای جاری' : 'موکول کردن گفتگو'}
+              </button>
+              {order.conversationStatus !== 'deferred' && <button type="button" className="demo-sidebar-complete" onClick={handleCloseDemoConversation}>اتمام خدمت و بستن</button>}
+            </div>
           )}
           {isOperatorView && order.conversationStatus === 'closed' && (
             <p className="demo-sidebar-closed">گفتگو بسته شده</p>
@@ -6346,81 +7573,98 @@ function DemoChatDialog({
           <header className="demo-chat-header">
             <div className="demo-chat-header-person">
               <span className="demo-chat-avatar">{displayInitial}</span>
-              <div><h2 id="demo-chat-title">{displayName}</h2><p>{isOperatorView ? 'گفتگوی کاربر' : 'اپراتور خدمات'}</p></div>
+              <div><h2 id="demo-chat-title">{displayName}</h2><p>{isOperatorView ? 'گفتگوی کاربر' : isConnectingToOperator ? 'در حال برقراری ارتباط' : 'اپراتور خدمات'}</p></div>
             </div>
             <button type="button" className="demo-chat-close" aria-label="بستن گفتگو" onClick={onClose}><Icon name="close" size={19} /></button>
           </header>
-          {isOperatorView && order.conversationStatus !== 'closed' && (
-            <button type="button" className="demo-chat-mobile-complete" onClick={handleCloseDemoConversation}>اتمام خدمت و بستن</button>
-          )}
-          {!isOperatorView && (
-            <div className="demo-chat-mobile-actions">
-              <button
-                type="button"
-                aria-expanded={mobileOrderDetailsOpen}
-                aria-controls="demo-mobile-order-details"
-                onClick={() => setMobileOrderDetailsOpen((open) => !open)}
-              >
-                {mobileOrderDetailsOpen ? 'بستن جزئیات' : 'جزئیات سفارش'}
-              </button>
-              {order.status === 'در حال انجام' && (
-                <button type="button" className="cancel" onClick={() => {
-                  setMobileOrderDetailsOpen(false)
-                  setCancellationError('')
-                  setCancellationWarningOpen(true)
-                }}>انصراف از خدمت</button>
+          {isReadOnly && (
+            <>
+              <div className="demo-chat-mobile-actions readonly">
+                <button
+                  type="button"
+                  aria-expanded={mobileOrderDetailsOpen}
+                  aria-controls="demo-mobile-order-details"
+                  onClick={() => setMobileOrderDetailsOpen((open) => !open)}
+                >{mobileOrderDetailsOpen ? 'بستن جزئیات سفارش' : 'جزئیات سفارش'}</button>
+              </div>
+              {mobileOrderDetailsOpen && (
+                <section className="demo-chat-mobile-details" id="demo-mobile-order-details" aria-label="جزئیات سفارش">
+                  <dl className="demo-sidebar-details">
+                    <div><dt>کد سفارش</dt><dd>{order.id}</dd></div>
+                    <div><dt>وضعیت</dt><dd>{order.status}</dd></div>
+                    <div><dt>وضعیت گفتگو</dt><dd>{order.conversationStatus === 'closed' ? 'بسته شده' : 'باز'}</dd></div>
+                    <div><dt>مبلغ</dt><dd>{formatPrice(order.totalPrice)} ریال</dd></div>
+                    <div><dt>پرداخت</dt><dd>{paymentMethodLabel}</dd></div>
+                    {(order.status === 'انصراف توسط کاربر' || order.status === 'لغو شده') && (
+                      <>
+                        <div><dt>خسارت کسرشده</dt><dd>{formatPrice(order.cancellationFee ?? 0)} ریال</dd></div>
+                        <div><dt>بازگشت به کیف پول</dt><dd>{formatPrice(order.refundAmount ?? 0)} ریال</dd></div>
+                      </>
+                    )}
+                  </dl>
+                  {order.conversationStatus === 'closed' && (
+                    <section className="demo-sidebar-section demo-sidebar-completed-services">
+                      <h3>خدمت‌های انجام‌شده</h3>
+                      <ul className="demo-sidebar-services">
+                        {completedServices.map(({ id, item }) => (
+                          <li key={id}>
+                            <span>{item.name}</span>
+                            <small>تعداد: {new Intl.NumberFormat('fa-IR').format(item.quantity)}</small>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                </section>
               )}
+            </>
+          )}
+          {role === 'operator' && order.conversationStatus !== 'closed' && (
+            <div className="demo-chat-mobile-operator-actions">
+              <button type="button" className="demo-chat-mobile-defer" onClick={handleToggleDemoConversationDeferred}>
+                {order.conversationStatus === 'deferred' ? 'بازگرداندن' : 'موکول کردن'}
+              </button>
+              {order.conversationStatus !== 'deferred' && <button type="button" className="demo-chat-mobile-complete" onClick={handleCloseDemoConversation}>اتمام خدمت و بستن</button>}
             </div>
           )}
-          {!isOperatorView && mobileOrderDetailsOpen && (
-            <section className="demo-chat-mobile-details" id="demo-mobile-order-details" aria-label="جزئیات سفارش">
-              <ul className="demo-sidebar-services">
-                {order.items.map((item) => (
-                  <li key={item.serviceId}>
-                    <span>{item.name}</span>
-                    <small>تعداد: {new Intl.NumberFormat('fa-IR').format(item.quantity)}</small>
-                  </li>
-                ))}
-              </ul>
-              <dl className="demo-sidebar-details">
-                <div><dt>کد سفارش</dt><dd>{order.id}</dd></div>
-                <div><dt>وضعیت</dt><dd>{order.status}</dd></div>
-                <div><dt>وضعیت گفتگو</dt><dd>{order.conversationStatus === 'closed' ? 'بسته شده' : 'باز'}</dd></div>
-                <div><dt>مبلغ</dt><dd>{formatPrice(order.totalPrice)} ریال</dd></div>
-                <div><dt>پرداخت</dt><dd>آزمایشی</dd></div>
-                {order.status === 'لغو شده' && (
-                  <>
-                    <div><dt>خسارت کسرشده</dt><dd>{formatPrice(order.cancellationFee ?? 0)} ریال</dd></div>
-                    <div><dt>بازگشت به کیف پول</dt><dd>{formatPrice(order.refundAmount ?? 0)} ریال</dd></div>
-                  </>
-                )}
-              </dl>
-            </section>
+          {canInteract && role === 'user' && order.status === 'در حال انجام' && (
+            <div className="demo-chat-mobile-actions">
+              <button type="button" className="cancel" onClick={() => {
+                setCancellationError('')
+                setCancellationWarningOpen(true)
+              }}>انصراف از خدمت</button>
+            </div>
           )}
           <div className="demo-chat-message-area" aria-live="polite" onClick={(event) => {
             if (event.target === event.currentTarget) setOpenMessageMenuId(null)
           }}>
             <div className="demo-chat-day-separator"><span>گفتگوی سفارش</span></div>
             {order.messages.length === 0 ? (
-              <p className="demo-chat-empty">گفتگوی شما با {order.operatorName} آماده است. برای شروع پیام یا مدرک بفرستید.</p>
+              <p className="demo-chat-empty">{isReadOnly
+                ? 'هنوز پیامی در این گفتگو ثبت نشده است.'
+                : isConnectingToOperator
+                  ? 'پس از اتصال اپراتور، می‌توانید گفتگو را شروع کنید.'
+                  : `گفتگوی شما با ${order.operatorName} آماده است. برای شروع پیام یا مدرک بفرستید.`}</p>
             ) : order.messages.map((message) => (
               <article
                 className={`demo-chat-bubble ${message.senderRole === senderRole ? 'mine' : ''} ${openMessageMenuId === message.id ? 'menu-open' : ''}`}
                 key={message.id}
                 aria-label={`پیام ${message.senderName}`}
-                onClick={() => setOpenMessageMenuId((openId) => openId === message.id ? null : message.id)}
+                onClick={isOperatorView ? () => setOpenMessageMenuId((openId) => openId === message.id ? null : message.id) : undefined}
               >
-                <button
-                  type="button"
-                  className="demo-chat-message-menu-trigger"
-                  aria-label={`گزینه‌های پیام ${message.senderName}`}
-                  aria-haspopup="menu"
-                  aria-expanded={openMessageMenuId === message.id}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    setOpenMessageMenuId((openId) => openId === message.id ? null : message.id)
-                  }}
-                ><Icon name="more" size={16} /></button>
+                {isOperatorView && (
+                  <button
+                    type="button"
+                    className="demo-chat-message-menu-trigger"
+                    aria-label={`گزینه‌های پیام ${message.senderName}`}
+                    aria-haspopup="menu"
+                    aria-expanded={openMessageMenuId === message.id}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setOpenMessageMenuId((openId) => openId === message.id ? null : message.id)
+                    }}
+                  ><Icon name="more" size={16} /></button>
+                )}
                 <strong>{message.senderName}</strong>
                 {message.replyTo && (
                   <div className="demo-chat-reply-quote">
@@ -6436,7 +7680,7 @@ function DemoChatDialog({
                 )}
                 {message.text && <p>{message.text}</p>}
                 <time dateTime={message.createdAt}>{new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.createdAt))}</time>
-                {openMessageMenuId === message.id && (
+                {isOperatorView && openMessageMenuId === message.id && (
                   <div className="demo-chat-message-menu" role="menu" aria-label="گزینه‌های پیام" onClick={(event) => event.stopPropagation()}>
                     <button type="button" role="menuitem" onClick={() => handleReplyToMessage(message)}>پاسخ</button>
                     {message.text && <button type="button" role="menuitem" onClick={() => { void handleCopyMessage(message) }}>کپی متن</button>}
@@ -6460,36 +7704,34 @@ function DemoChatDialog({
                     <strong>{service.item.name}</strong>
                     <span>{service.item.categoryName} · {formatPrice(service.item.price * service.item.quantity)} ریال</span>
                   </div>
-                  {(isOperatorView || (order.status === 'در حال انجام' && service.status !== 'paid')) && (
-                    <div className="demo-chat-service-controls">
-                      {isOperatorView && (
-                        <span className={`demo-chat-service-status ${service.status}`}>وضعیت: {service.status === 'pending'
-                          ? 'منتظر پرداخت'
-                          : service.status === 'processing'
-                            ? 'در حال انجام'
-                            : service.status === 'paid'
-                              ? 'پرداخت شد'
-                              : 'پرداخت ناموفق'}</span>
-                      )}
-                      {!isOperatorView && service.status === 'pending' && (
-                        <button type="button" onClick={() => handleStartAdditionalServicePayment(service.id)}>پرداخت</button>
-                      )}
-                      {!isOperatorView && service.status === 'processing' && (
-                        <div className="demo-chat-payment-actions">
-                          <button type="button" onClick={() => handleCompleteAdditionalServicePayment(service.id, true)}>پرداخت موفق (آزمایشی)</button>
-                          <button type="button" className="failed" onClick={() => handleCompleteAdditionalServicePayment(service.id, false)}>پرداخت ناموفق (آزمایشی)</button>
-                        </div>
-                      )}
-                      {!isOperatorView && service.status === 'failed' && (
-                        <button type="button" onClick={() => handleStartAdditionalServicePayment(service.id)}>تلاش مجدد</button>
-                      )}
-                    </div>
-                  )}
+                  <div className="demo-chat-service-controls">
+                    <span className={`demo-chat-service-status ${service.status}`}>وضعیت: {service.status === 'pending'
+                      ? 'منتظر پرداخت'
+                      : service.status === 'processing'
+                        ? 'در حال انجام'
+                        : service.status === 'paid'
+                          ? 'پرداخت شد'
+                          : service.status === 'failed'
+                            ? 'پرداخت ناموفق'
+                            : 'لغو شده'}</span>
+                    {canInteract && role === 'user' && order.status === 'در حال انجام' && service.status === 'pending' && (
+                      <button type="button" onClick={() => handleStartAdditionalServicePayment(service.id)}>پرداخت</button>
+                    )}
+                    {canInteract && role === 'user' && order.status === 'در حال انجام' && service.status === 'processing' && (
+                      <div className="demo-chat-payment-actions">
+                        <button type="button" onClick={() => handleCompleteAdditionalServicePayment(service.id, true)}>پرداخت موفق (آزمایشی)</button>
+                        <button type="button" className="failed" onClick={() => handleCompleteAdditionalServicePayment(service.id, false)}>پرداخت ناموفق (آزمایشی)</button>
+                      </div>
+                    )}
+                    {canInteract && role === 'user' && order.status === 'در حال انجام' && service.status === 'failed' && (
+                      <button type="button" onClick={() => handleStartAdditionalServicePayment(service.id)}>تلاش مجدد</button>
+                    )}
+                  </div>
                 </article>
               ))}
             </section>
           )}
-          {(replyingTo || editingMessageId) && (
+          {isOperatorView && (replyingTo || editingMessageId) && (
             <div className="demo-chat-composer-context">
               <div>
                 <strong>{editingMessageId ? 'در حال ویرایش پیام' : `پاسخ به ${replyingTo?.senderName ?? ''}`}</strong>
@@ -6505,7 +7747,53 @@ function DemoChatDialog({
               }}><Icon name="close" size={16} /></button>
             </div>
           )}
-          <form className="demo-chat-composer" onSubmit={handleSubmit}>
+          {role === 'user' && order.conversationStatus === 'closed' && (
+            <section className="demo-chat-rating" aria-labelledby="demo-chat-rating-title">
+              {order.operatorRating ? (
+                <div className="demo-chat-rating-saved" role="status">
+                  <div>
+                    <strong id="demo-chat-rating-title">ممنون از ثبت امتیاز شما</strong>
+                    <span>امتیاز شما برای {order.operatorName}</span>
+                  </div>
+                  <div className="demo-chat-rating-stars saved" aria-label={`امتیاز شما ${order.operatorRating.stars} از ۵`}>
+                    {[1, 2, 3, 4, 5].map((star) => <span key={star} className={star <= (order.operatorRating?.stars ?? 0) ? 'selected' : ''}>★</span>)}
+                  </div>
+                  {order.operatorRating.reasons.length > 0 && <p>{order.operatorRating.reasons.join('، ')}</p>}
+                  {order.operatorRating.comment && <blockquote>{order.operatorRating.comment}</blockquote>}
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitOperatorRating}>
+                  <div className="demo-chat-rating-heading">
+                    <strong id="demo-chat-rating-title">از گفتگوی خود با {order.operatorName} راضی بودید؟</strong>
+                    <span>امتیاز شما به بهبود کیفیت پشتیبانی کمک می‌کند.</span>
+                  </div>
+                  <div className="demo-chat-rating-stars" role="radiogroup" aria-label="امتیاز از یک تا پنج ستاره">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button key={star} type="button" role="radio" aria-checked={ratingStars === star} aria-label={`${star} از ۵ ستاره`} className={star <= ratingStars ? 'selected' : ''} onClick={() => {
+                        setRatingStars(star)
+                        setRatingError('')
+                      }}>★</button>
+                    ))}
+                  </div>
+                  <div className="demo-chat-rating-reasons" aria-label="دلیل امتیاز">
+                    {operatorRatingReasonOptions.map((reason) => {
+                      const selected = ratingReasons.includes(reason)
+                      return <button key={reason} type="button" role="checkbox" aria-checked={selected} className={selected ? 'selected' : ''} onClick={() => setRatingReasons((current) => selected ? current.filter((item) => item !== reason) : [...current, reason])}>{reason}</button>
+                    })}
+                  </div>
+                  <label className="demo-chat-rating-comment">
+                    <span>نظر شما (اختیاری)</span>
+                    <textarea value={ratingComment} maxLength={500} onChange={(event) => setRatingComment(event.currentTarget.value)} placeholder="اگر نکته‌ای دارید برای ما بنویسید..." />
+                  </label>
+                  {ratingError && <p className="demo-chat-rating-error" role="alert">{ratingError}</p>}
+                  <button type="submit" className="demo-chat-rating-submit" disabled={ratingStars === 0}>ثبت امتیاز</button>
+                </form>
+              )}
+            </section>
+          )}
+          {isReadOnly ? (
+            <div className="demo-chat-readonly-notice" role="note">این گفتگو فقط برای نمایش است.</div>
+          ) : <form className="demo-chat-composer" onSubmit={handleSubmit}>
             <input ref={fileInputRef} className="demo-chat-file-input" type="file" aria-label="انتخاب مدرک" onChange={handleFileChange} />
             {isOperatorView && <input ref={operatorDocumentInputRef} className="demo-chat-file-input" type="file" aria-label="انتخاب مدرک برای مشتری" onChange={handleOperatorDocumentChange} />}
             {isOperatorView ? (
@@ -6536,7 +7824,7 @@ function DemoChatDialog({
             )}
             <input ref={messageInputRef} aria-label="پیام شما" value={draft} onChange={(event) => setDraft(event.currentTarget.value)} placeholder={editingMessageId ? 'متن پیام را ویرایش کنید...' : replyingTo ? 'پاسخ خود را بنویس...' : 'پیام بنویس...'} />
             <button className="demo-chat-send" type="submit" disabled={!draft.trim()} aria-label={editingMessageId ? 'ذخیرهٔ ویرایش پیام' : 'ارسال پیام'}><Icon name="arrow" size={17} /></button>
-          </form>
+          </form>}
         </div>
         {servicePickerOpen && (
           <div className="demo-service-picker-backdrop" onMouseDown={(event) => {
@@ -6575,6 +7863,25 @@ function DemoChatDialog({
                 <button type="button" className="demo-cancel-continue" autoFocus onClick={() => setCancellationWarningOpen(false)}>ادامه می‌دم</button>
                 <button type="button" className="demo-cancel-confirm" onClick={handleConfirmDemoOrderCancellation}>انصراف از انجام</button>
               </div>
+            </section>
+          </div>
+        )}
+        {incomingAlert && role === 'operator' && (
+          <DemoIncomingOrderAlert customerName={order.userName} onStop={onStopIncomingAlert} />
+        )}
+        {showConnectionNotice && (
+          <div className="demo-operator-connection-backdrop" role="dialog" aria-modal="true" aria-labelledby="demo-operator-connection-title" aria-live="polite">
+            <section className="demo-operator-connection-notice">
+              <span className={`demo-operator-connection-icon ${isConnectingToOperator ? 'connecting' : 'connected'}`}>
+                {isConnectingToOperator ? <i aria-hidden="true" /> : <Icon name="check" size={24} />}
+              </span>
+              <h2 id="demo-operator-connection-title">{isConnectingToOperator ? 'در حال اتصال به اپراتور' : 'اپراتور به گفتگو پیوست'}</h2>
+              <p>{isConnectingToOperator
+                ? 'لطفاً تا پاسخ‌گویی اپراتور منتظر بمانید.'
+                : `${order.operatorName} اکنون آمادهٔ پاسخ‌گویی است.`}</p>
+              {!isConnectingToOperator && (
+                <button type="button" className="demo-operator-connection-start" autoFocus onClick={() => setConnectionNoticeDismissed(true)}>شروع گفتگو</button>
+              )}
             </section>
           </div>
         )}
@@ -6620,6 +7927,8 @@ function PanelPage({
   onGetDemoPrintOrderFile,
   onUpdateDemoPrintOrderStatus,
   activeDemoOrderId,
+  operatorAlertOrderId,
+  onStopOperatorAlert,
   onOpenDemoOrder,
   onSendDemoMessage,
   onEditDemoMessage,
@@ -6627,6 +7936,8 @@ function PanelPage({
   onStartAdditionalServicePayment,
   onCompleteAdditionalServicePayment,
   onCloseDemoConversation,
+  onDeferDemoConversation,
+  onRateDemoConversation,
   onCancelDemoOrder,
   walletBalance,
   operatorIds,
@@ -6671,6 +7982,8 @@ function PanelPage({
   onGetDemoPrintOrderFile: (orderId: string) => Promise<Blob[] | null>
   onUpdateDemoPrintOrderStatus: (orderId: string, status: DemoPrintOrderStatus) => string | null
   activeDemoOrderId: string | null
+  operatorAlertOrderId: string | null
+  onStopOperatorAlert: () => boolean
   onOpenDemoOrder: (orderId: string | null) => void
   onSendDemoMessage: (orderId: string, text: string, senderRole: 'user' | 'operator', attachment?: DemoAttachment, replyTo?: DemoMessageReply) => boolean
   onEditDemoMessage: (orderId: string, messageId: string, text: string, senderRole: 'user' | 'operator') => boolean
@@ -6678,6 +7991,8 @@ function PanelPage({
   onStartAdditionalServicePayment: (orderId: string, serviceId: string) => boolean
   onCompleteAdditionalServicePayment: (orderId: string, serviceId: string, successful: boolean) => boolean
   onCloseDemoConversation: (orderId: string) => boolean
+  onDeferDemoConversation: (orderId: string, deferred: boolean) => boolean
+  onRateDemoConversation: (orderId: string, rating: Omit<DemoOperatorRating, 'createdAt'>) => boolean
   onCancelDemoOrder: (orderId: string) => number | null
   walletBalance: number
   operatorIds: string[]
@@ -6695,6 +8010,10 @@ function PanelPage({
   const [pendingDeleteAdminPerson, setPendingDeleteAdminPerson] = useState<AdminUser | null>(null)
   const [reportingAdminPerson, setReportingAdminPerson] = useState<AdminUser | null>(null)
   const [adminPeopleActionError, setAdminPeopleActionError] = useState('')
+  const [openAdminUserMenuId, setOpenAdminUserMenuId] = useState<string | null>(null)
+  const adminUserMenuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const [adminUserMenuPosition, setAdminUserMenuPosition] = useState<{ top: number; left: number; maxHeight: number } | null>(null)
+  const [selectedAdminPersonDetails, setSelectedAdminPersonDetails] = useState<AdminUser | null>(null)
   const [openDemoPrintOrderMenuId, setOpenDemoPrintOrderMenuId] = useState<string | null>(null)
   const demoPrintOrderMenuButtonRef = useRef<HTMLButtonElement | null>(null)
   const [demoPrintOrderMenuPosition, setDemoPrintOrderMenuPosition] = useState<{ top: number; left: number; maxHeight: number } | null>(null)
@@ -6731,6 +8050,64 @@ function PanelPage({
     setSelectedDemoPrintOrderStatusOrder(null)
     setDemoPrintOrderStatusError('')
   }
+
+  useEffect(() => {
+    if (!openAdminUserMenuId) return
+
+    const closeMenuOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest('.admin-user-actions, .admin-user-menu')) return
+      setOpenAdminUserMenuId(null)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenAdminUserMenuId(null)
+    }
+    document.addEventListener('pointerdown', closeMenuOnOutsideClick)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeMenuOnOutsideClick)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [openAdminUserMenuId])
+
+  useLayoutEffect(() => {
+    if (!openAdminUserMenuId) return
+
+    const updateMenuPosition = () => {
+      const button = adminUserMenuButtonRef.current
+      if (!button) return
+      const actions = button.parentElement
+      if (!actions) throw new Error('Could not find the admin user actions container.')
+      const buttonRect = button.getBoundingClientRect()
+      const actionsRect = actions.getBoundingClientRect()
+      const menuHeight = 144
+      const top = window.innerHeight - buttonRect.bottom < menuHeight + 8
+        ? Math.max(8, buttonRect.top - menuHeight - 6)
+        : buttonRect.bottom + 6
+      setAdminUserMenuPosition({
+        top,
+        left: Math.max(8, Math.min(actionsRect.left, window.innerWidth - 162)),
+        maxHeight: Math.max(80, window.innerHeight - top - 8),
+      })
+    }
+
+    updateMenuPosition()
+    window.addEventListener('resize', updateMenuPosition)
+    window.addEventListener('scroll', updateMenuPosition, true)
+    return () => {
+      window.removeEventListener('resize', updateMenuPosition)
+      window.removeEventListener('scroll', updateMenuPosition, true)
+    }
+  }, [openAdminUserMenuId])
+
+  useEffect(() => {
+    if (!selectedAdminPersonDetails) return
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedAdminPersonDetails(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedAdminPersonDetails])
 
   useEffect(() => {
     if (!openDemoPrintOrderMenuId) return
@@ -6935,8 +8312,14 @@ function PanelPage({
     'تنظیمات ظاهری': 'ظاهر سایت را مطابق سلیقهٔ خود انتخاب کنید.',
   }
   const list = orders
-  const matching = list.filter((item) => `${item.id} ${item.service} ${item.status}`.includes(search.trim()))
   const searchQuery = search.trim().toLocaleLowerCase()
+  const matching = list.filter((item) => `${item.id} ${item.service} ${item.status}`.includes(search.trim()))
+  const userDemoOrders = demoOrders.filter((order) => role === 'user' && order.userId === demoUserId)
+  const matchingUserDemoOrders = userDemoOrders.filter((order) => (
+    `${order.id} ${order.status} ${order.items.map((item) => item.name).join(' ')}`
+      .toLocaleLowerCase()
+      .includes(searchQuery)
+  ))
   const matchingAdminServiceOrders = demoOrders.filter((order) => (
     `${order.id} ${order.userName} ${order.items.map((item) => item.name).join(' ')} ${order.status}`
       .toLocaleLowerCase()
@@ -6957,11 +8340,11 @@ function PanelPage({
   const selectedDemoPrintTrackingStep = selectedDemoPrintTrackingOrder
     ? demoPrintOrderTrackingStepByStatus[selectedDemoPrintTrackingOrder.status]
     : undefined
-  const visibleDemoOrders = demoOrders.filter((order) => role === 'operator'
+  const visibleDemoOrders = demoOrders.filter((order) => !order.parentOrderId && (role === 'operator'
     ? operatorIds.includes(order.operatorId)
     : role === 'user'
       ? order.userId === demoUserId
-      : true)
+      : true))
   const downloadableDemoFiles = role === 'user'
     ? demoOrders.flatMap((order) => order.userId === demoUserId
       ? order.messages.flatMap((message) => {
@@ -6973,10 +8356,8 @@ function PanelPage({
       : [])
     : []
   const selectedDemoOrder = visibleDemoOrders.find((order) => order.id === activeDemoOrderId) ?? null
-  const activeDemoOrder = role === 'user' && selectedDemoOrder?.conversationStatus === 'closed'
-    ? null
-    : selectedDemoOrder
-  const matchingAdminPeople = adminPeople.filter((person) => `${person.fullName} ${person.phone} ${person.nationalCode}`.includes(search.trim()))
+  const activeDemoOrder = selectedDemoOrder
+  const matchingAdminPeople = adminPeople.filter((person) => `${person.fullName} ${person.phone} ${person.nationalCode} ${person.email ?? ''} ${person.address ?? ''} ${person.postalCode ?? ''}`.includes(search.trim()))
   const persistAdminPeople = (nextPeople: AdminUser[], errorMessage: string): boolean => {
     try {
       localStorage.setItem(adminPeopleStorageKey, JSON.stringify(nextPeople))
@@ -7054,7 +8435,7 @@ function PanelPage({
             )}
             {page !== 'دانلودها' && page !== 'تنظیمات' && page !== 'تنظیمات ظاهری' && page !== 'گفتگوها' && page !== 'چت همکاران' && page !== 'گزارشات' && page !== 'فیش حقوقی' && page !== 'درخواست مرخصی' && page !== 'قرارداد' && page !== 'سفارشات' && page !== 'سفارشات چاپ' && (
               <button className="primary-button" type="button" onClick={isAdminPeoplePage ? () => { setAdminPeopleActionError(''); setAddAdminPersonDialogOpen(true) } : undefined}>
-                <Icon name="plus" size={17} />افزودن مورد جدید
+                <Icon name="plus" size={17} />{isAdminPeoplePage ? `افزودن ${adminPersonLabel} جدید` : 'افزودن مورد جدید'}
               </button>
             )}
           </div>
@@ -7108,6 +8489,8 @@ function PanelPage({
           search={search}
           orders={visibleDemoOrders}
           activeOrder={activeDemoOrder}
+          operatorAlertOrderId={operatorAlertOrderId}
+          onStopOperatorAlert={onStopOperatorAlert}
           onOpenOrder={onOpenDemoOrder}
           onSendMessage={onSendDemoMessage}
           onEditMessage={onEditDemoMessage}
@@ -7116,6 +8499,8 @@ function PanelPage({
           onStartAdditionalServicePayment={onStartAdditionalServicePayment}
           onCompleteAdditionalServicePayment={onCompleteAdditionalServicePayment}
           onCloseDemoConversation={onCloseDemoConversation}
+          onDeferDemoConversation={onDeferDemoConversation}
+          onRateDemoConversation={onRateDemoConversation}
           onCancelDemoOrder={onCancelDemoOrder}
         />
       ) : page === 'چت همکاران' ? colleagueChatSettings.enabled ? (
@@ -7377,33 +8762,124 @@ function PanelPage({
                     <td>{person.gender === 'female' ? 'زن' : person.gender === 'male' ? 'مرد' : person.gender === 'undisclosed' ? 'ترجیح می‌دهد نگوید' : '—'}</td>
                     <td><span className="status-pill admin-user-offline"><i />آفلاین</span></td>
                     <td>
-                      <div className="admin-user-actions">
-                        {!isAdminManagersPage && <button
-                          type="button"
-                          className="admin-user-action report-user-action"
-                          onClick={() => setReportingAdminPerson(person)}
-                        ><Icon name="receipt" size={14} /><span>گزارش کار</span></button>}
-                        <button
-                          type="button"
-                          className="admin-user-action"
-                          onClick={() => {
-                            setAdminPeopleActionError('')
-                            setEditingAdminPerson(person)
-                          }}
-                        >ویرایش</button>
-                        <button
-                          type="button"
-                          className="admin-user-action delete-user-action"
-                          aria-label={`حذف ${person.fullName}`}
-                          onClick={() => {
-                            setAdminPeopleActionError('')
-                            setPendingDeleteAdminPerson(person)
-                          }}
-                        ><Icon name="trash" size={14} /><span>حذف</span></button>
-                      </div>
+                      {isAdminPeoplePage ? (
+                        <div className="admin-user-actions">
+                          <button
+                            ref={adminUserMenuButtonRef}
+                            type="button"
+                            className="row-more"
+                            aria-label={`عملیات ${person.fullName}`}
+                            aria-haspopup="menu"
+                            aria-expanded={openAdminUserMenuId === person.id}
+                            onClick={(event) => {
+                              if (openAdminUserMenuId === person.id) {
+                                adminUserMenuButtonRef.current = null
+                                setOpenAdminUserMenuId(null)
+                                return
+                              }
+                              adminUserMenuButtonRef.current = event.currentTarget
+                              setOpenAdminUserMenuId(person.id)
+                            }}
+                          ><Icon name="more" size={18} /></button>
+                          {openAdminUserMenuId === person.id && adminUserMenuPosition && createPortal(
+                            <div
+                              className="dashboard-order-menu demo-print-order-menu admin-user-menu"
+                              role="menu"
+                              style={{
+                                top: adminUserMenuPosition.top,
+                                left: adminUserMenuPosition.left,
+                                maxHeight: adminUserMenuPosition.maxHeight,
+                              }}
+                            >
+                              <button type="button" role="menuitem" onClick={() => {
+                                setOpenAdminUserMenuId(null)
+                                setSelectedAdminPersonDetails(person)
+                              }}><Icon name="receipt" size={15} /> جزئیات</button>
+                              {!isAdminManagersPage && <button type="button" role="menuitem" onClick={() => {
+                                setOpenAdminUserMenuId(null)
+                                setReportingAdminPerson(person)
+                              }}><Icon name="chart" size={15} /> گزارش کار</button>}
+                              <button type="button" role="menuitem" onClick={() => {
+                                setOpenAdminUserMenuId(null)
+                                setAdminPeopleActionError('')
+                                setEditingAdminPerson(person)
+                              }}><Icon name="settings" size={15} /> ویرایش</button>
+                              <button type="button" role="menuitem" className="delete-user-action" onClick={() => {
+                                setOpenAdminUserMenuId(null)
+                                setAdminPeopleActionError('')
+                                setPendingDeleteAdminPerson(person)
+                              }}><Icon name="trash" size={15} /> حذف</button>
+                            </div>,
+                            getDemoPrintOrderMenuPortalTarget(),
+                          )}
+                        </div>
+                      ) : (
+                        <div className="admin-user-actions">
+                          {!isAdminManagersPage && <button
+                            type="button"
+                            className="admin-user-action report-user-action"
+                            onClick={() => setReportingAdminPerson(person)}
+                          ><Icon name="receipt" size={14} /><span>گزارش کار</span></button>}
+                          <button
+                            type="button"
+                            className="admin-user-action"
+                            onClick={() => {
+                              setAdminPeopleActionError('')
+                              setEditingAdminPerson(person)
+                            }}
+                          >ویرایش</button>
+                          <button
+                            type="button"
+                            className="admin-user-action delete-user-action"
+                            aria-label={`حذف ${person.fullName}`}
+                            onClick={() => {
+                              setAdminPeopleActionError('')
+                              setPendingDeleteAdminPerson(person)
+                            }}
+                          ><Icon name="trash" size={14} /><span>حذف</span></button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 )) : <tr><td className="empty-row" colSpan={7}>{adminPersonLabel}ی با این عبارت پیدا نشد.</td></tr>}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : page === 'سفارشات' && role === 'user' ? (
+        <section className="panel orders-panel panel-list">
+          <div className="panel-heading">
+            <div><h2>سفارش‌های من</h2><p>{new Intl.NumberFormat('fa-IR').format(userDemoOrders.length)} سفارش ثبت‌شده</p></div>
+          </div>
+          {matchingUserDemoOrders.length === 0 ? (
+            <div className="downloads-empty">
+              <span className="downloads-empty-icon"><Icon name="receipt" size={24} /></span>
+              <h3>{userDemoOrders.length === 0 ? 'هنوز سفارشی ثبت نکرده‌ای' : 'سفارشی با این جست‌وجو پیدا نشد'}</h3>
+              <p>{userDemoOrders.length === 0
+                ? 'پس از ثبت سفارش و پرداخت خدمت‌های پیشنهادی در گفتگو، سفارش‌هایت اینجا نمایش داده می‌شوند.'
+                : 'عبارت جست‌وجو را تغییر بده و دوباره تلاش کن.'}</p>
+            </div>
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead><tr><th>خدمات سفارش</th><th>شماره سفارش</th><th>تاریخ ثبت</th><th>مبلغ کل</th><th>وضعیت</th></tr></thead>
+                <tbody>{matchingUserDemoOrders.map((order) => {
+                  const serviceNames = order.items.map((item) => `${item.name} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')
+                  const statusTone = order.status === 'تکمیل شده'
+                    ? 'complete'
+                    : order.status === 'انصراف توسط کاربر' || order.status === 'لغو شده'
+                      ? 'cancelled'
+                      : 'in-progress'
+                  return (
+                    <tr key={order.id}>
+                      <td><div className="service-cell"><span className="service-icon purple"><Icon name="receipt" size={15} /></span><strong>{serviceNames}<small>{order.operatorName ? `اپراتور: ${order.operatorName}` : 'کافی‌نت ایکس'}</small></strong></div></td>
+                      <td className="order-id">{order.id}</td>
+                      <td>{formatPersianDateTime(order.createdAt)}</td>
+                      <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(order.totalPrice)} ریال</td>
+                      <td><span className={`status-pill ${statusTone}`}><i />{order.status}</span></td>
+                    </tr>
+                  )
+                })}</tbody>
               </table>
             </div>
           )}
@@ -7635,6 +9111,34 @@ function PanelPage({
           </section>
         </div>
       )}
+      {isAdminPeoplePage && selectedAdminPersonDetails && (
+        <div className="category-dialog-backdrop user-dialog-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setSelectedAdminPersonDetails(null)
+        }}>
+          <section className="create-user-dialog user-details-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-user-details-title">
+            <div className="create-user-dialog-heading">
+              <div>
+                <span className="feature-icon violet"><Icon name="user" size={21} /></span>
+                <div>
+                  <h2 id="admin-user-details-title">جزئیات {adminPersonLabel}</h2>
+                  <p>{selectedAdminPersonDetails.fullName}</p>
+                </div>
+              </div>
+              <button type="button" className="close-category-dialog" aria-label={`بستن جزئیات ${adminPersonLabel}`} onClick={() => setSelectedAdminPersonDetails(null)}>×</button>
+            </div>
+            <dl className="dashboard-order-details-list">
+              <div><dt>نام و نام خانوادگی</dt><dd>{selectedAdminPersonDetails.fullName}</dd></div>
+              <div><dt>شماره همراه</dt><dd dir="ltr">{selectedAdminPersonDetails.phone}</dd></div>
+              <div><dt>ایمیل</dt><dd dir="ltr">{selectedAdminPersonDetails.email || 'ثبت نشده'}</dd></div>
+              <div><dt>کد ملی</dt><dd>{selectedAdminPersonDetails.nationalCode}</dd></div>
+              <div><dt>نشانی</dt><dd>{selectedAdminPersonDetails.address || 'ثبت نشده'}</dd></div>
+              <div><dt>کد پستی</dt><dd>{selectedAdminPersonDetails.postalCode || 'ثبت نشده'}</dd></div>
+              <div><dt>تاریخ تولد</dt><dd>{selectedAdminPersonDetails.birthDate ? formatPersianDate(selectedAdminPersonDetails.birthDate) : 'ثبت نشده'}</dd></div>
+              <div><dt>جنسیت</dt><dd>{selectedAdminPersonDetails.gender === 'female' ? 'زن' : selectedAdminPersonDetails.gender === 'male' ? 'مرد' : selectedAdminPersonDetails.gender === 'undisclosed' ? 'ترجیح می‌دهد نگوید' : 'ثبت نشده'}</dd></div>
+            </dl>
+          </section>
+        </div>
+      )}
       {isAdminPeoplePage && reportingAdminPerson && (
         <div className="category-dialog-backdrop user-dialog-backdrop" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setReportingAdminPerson(null)
@@ -7776,6 +9280,9 @@ function AdminUserDialog({ onClose, onSave, initialUser, entityLabel }: {
   const [nationalCode, setNationalCode] = useState(initialUser?.nationalCode ?? '')
   const [birthDate, setBirthDate] = useState(initialUser?.birthDate ?? '')
   const [gender, setGender] = useState<AdminUserGender | ''>(initialUser?.gender ?? '')
+  const [email, setEmail] = useState(initialUser?.email ?? '')
+  const [address, setAddress] = useState(initialUser?.address ?? '')
+  const [postalCode, setPostalCode] = useState(initialUser?.postalCode ?? '')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -7792,6 +9299,8 @@ function AdminUserDialog({ onClose, onSave, initialUser, entityLabel }: {
     const cleanName = fullName.trim()
     const cleanPhone = phone.trim()
     const cleanNationalCode = normalizeDigits(nationalCode.trim())
+    const cleanEmail = email.trim()
+    const cleanPostalCode = normalizeDigits(postalCode.trim())
 
     if (!cleanName || !cleanPhone || !cleanNationalCode) {
       setError('نام، شماره همراه و کد ملی را وارد کنید.')
@@ -7801,6 +9310,10 @@ function AdminUserDialog({ onClose, onSave, initialUser, entityLabel }: {
       setError('کد ملی باید ۱۰ رقم باشد.')
       return
     }
+    if (cleanPostalCode && !/^\d{10}$/.test(cleanPostalCode)) {
+      setError('کد پستی باید ۱۰ رقم باشد.')
+      return
+    }
 
     const saveError = onSave({
       fullName: cleanName,
@@ -7808,6 +9321,9 @@ function AdminUserDialog({ onClose, onSave, initialUser, entityLabel }: {
       nationalCode: cleanNationalCode,
       birthDate: birthDate || undefined,
       gender: gender || undefined,
+      email: cleanEmail || undefined,
+      address: address.trim() || undefined,
+      postalCode: cleanPostalCode ? toPersianDigits(cleanPostalCode) : undefined,
     })
     if (saveError) {
       setError(saveError)
@@ -7881,6 +9397,18 @@ function AdminUserDialog({ onClose, onSave, initialUser, entityLabel }: {
               <option value="male">مرد</option>
               <option value="undisclosed">ترجیح می‌دهم نگویم</option>
             </select>
+          </label>
+          <label className="settings-field">
+            <span>ایمیل <small>(اختیاری)</small></span>
+            <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} />
+          </label>
+          <label className="settings-field">
+            <span>کد پستی <small>(اختیاری، ۱۰ رقم)</small></span>
+            <input inputMode="numeric" autoComplete="postal-code" value={postalCode} onChange={(event) => setPostalCode(event.target.value)} maxLength={10} />
+          </label>
+          <label className="settings-field create-user-address-field">
+            <span>نشانی <small>(اختیاری)</small></span>
+            <textarea autoComplete="street-address" value={address} onChange={(event) => setAddress(event.target.value)} maxLength={300} rows={3} />
           </label>
           {error && <p className="user-form-error" role="alert">{error}</p>}
           <div className="user-form-actions">
@@ -8630,32 +10158,32 @@ function PrintSettingsPage({ settings, onSave }: {
           <div className="print-price-grid">
             <label className="settings-field">
               قیمت چاپ متن یک‌رو (ریال)
-              <input type="number" min="1" step="1" inputMode="numeric" value={draft.oneSidedTextPrice} onChange={(event) => setDraft((current) => ({ ...current, oneSidedTextPrice: event.target.value }))} required />
+              <GroupedMoneyInput min="1" step="1" value={draft.oneSidedTextPrice} onValueChange={(value) => setDraft((current) => ({ ...current, oneSidedTextPrice: value }))} required />
               <small>فعلی: {formatPrice(selectedPaper.oneSidedTextPrice)}</small>
             </label>
             <label className="settings-field">
               قیمت چاپ متن دورو (ریال)
-              <input type="number" min="1" step="1" inputMode="numeric" value={draft.twoSidedTextPrice} onChange={(event) => setDraft((current) => ({ ...current, twoSidedTextPrice: event.target.value }))} required />
+              <GroupedMoneyInput min="1" step="1" value={draft.twoSidedTextPrice} onValueChange={(value) => setDraft((current) => ({ ...current, twoSidedTextPrice: value }))} required />
               <small>فعلی: {formatPrice(selectedPaper.twoSidedTextPrice)}</small>
             </label>
             <label className="settings-field">
               قیمت چاپ تصویر یک‌رو (ریال)
-              <input type="number" min="1" step="1" inputMode="numeric" value={draft.oneSidedImagePrice} onChange={(event) => setDraft((current) => ({ ...current, oneSidedImagePrice: event.target.value }))} required />
+              <GroupedMoneyInput min="1" step="1" value={draft.oneSidedImagePrice} onValueChange={(value) => setDraft((current) => ({ ...current, oneSidedImagePrice: value }))} required />
               <small>فعلی: {formatPrice(selectedPaper.oneSidedImagePrice)}</small>
             </label>
             <label className="settings-field">
               قیمت چاپ تصویر دورو (ریال)
-              <input type="number" min="1" step="1" inputMode="numeric" value={draft.twoSidedImagePrice} onChange={(event) => setDraft((current) => ({ ...current, twoSidedImagePrice: event.target.value }))} required />
+              <GroupedMoneyInput min="1" step="1" value={draft.twoSidedImagePrice} onValueChange={(value) => setDraft((current) => ({ ...current, twoSidedImagePrice: value }))} required />
               <small>فعلی: {formatPrice(selectedPaper.twoSidedImagePrice)}</small>
             </label>
             <label className="settings-field">
               قیمت چاپ متن و تصویر ترکیبی یک‌رو (ریال)
-              <input type="number" min="1" step="1" inputMode="numeric" value={draft.oneSidedTextAndImagePrice} onChange={(event) => setDraft((current) => ({ ...current, oneSidedTextAndImagePrice: event.target.value }))} required />
+              <GroupedMoneyInput min="1" step="1" value={draft.oneSidedTextAndImagePrice} onValueChange={(value) => setDraft((current) => ({ ...current, oneSidedTextAndImagePrice: value }))} required />
               <small>فعلی: {formatPrice(selectedPaper.oneSidedTextAndImagePrice)}</small>
             </label>
             <label className="settings-field">
               قیمت چاپ متن و تصویر ترکیبی دورو (ریال)
-              <input type="number" min="1" step="1" inputMode="numeric" value={draft.twoSidedTextAndImagePrice} onChange={(event) => setDraft((current) => ({ ...current, twoSidedTextAndImagePrice: event.target.value }))} required />
+              <GroupedMoneyInput min="1" step="1" value={draft.twoSidedTextAndImagePrice} onValueChange={(value) => setDraft((current) => ({ ...current, twoSidedTextAndImagePrice: value }))} required />
               <small>فعلی: {formatPrice(selectedPaper.twoSidedTextAndImagePrice)}</small>
             </label>
           </div>
@@ -9943,11 +11471,11 @@ function PaymentGatewaySettingsPage() {
               </label>
               <label className="payment-field">
                 <span>حداقل مبلغ ({currencyLabel})</span>
-                <input type="number" min={1} step={1} value={settings.minimumAmount / (settings.currency === 'IRT' ? 10 : 1)} onChange={(event) => updateSettings({ minimumAmount: Number(event.target.value) * (settings.currency === 'IRT' ? 10 : 1) })} />
+                <GroupedMoneyInput min={1} step={1} value={settings.minimumAmount / (settings.currency === 'IRT' ? 10 : 1)} onValueChange={(value) => updateSettings({ minimumAmount: Number(value) * (settings.currency === 'IRT' ? 10 : 1) })} />
               </label>
               <label className="payment-field">
                 <span>حداکثر مبلغ ({currencyLabel})</span>
-                <input type="number" min={1} step={1} value={settings.maximumAmount / (settings.currency === 'IRT' ? 10 : 1)} onChange={(event) => updateSettings({ maximumAmount: Number(event.target.value) * (settings.currency === 'IRT' ? 10 : 1) })} />
+                <GroupedMoneyInput min={1} step={1} value={settings.maximumAmount / (settings.currency === 'IRT' ? 10 : 1)} onValueChange={(value) => updateSettings({ maximumAmount: Number(value) * (settings.currency === 'IRT' ? 10 : 1) })} />
               </label>
               <label className="payment-field">
                 <span>نشانی بازگشت نمونه (Callback)</span>
