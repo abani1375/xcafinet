@@ -188,6 +188,50 @@ export function registerUserRoutes(app: FastifyInstance) {
     return { serviceIds: blocks.map((block) => block.serviceId) }
   })
 
+  app.get('/api/admin/operators/:id/service-blocks', {
+    preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
+  }, async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const operator = await app.prisma.user.findFirst({
+      where: { id, role: UserRole.OPERATOR },
+      select: { id: true },
+    })
+    if (!operator) throw notFound('اپراتور پیدا نشد.')
+    const blocks = await app.prisma.operatorServiceBlock.findMany({
+      where: { operatorId: id },
+      select: { serviceId: true },
+    })
+    return { serviceIds: blocks.map((block) => block.serviceId) }
+  })
+
+  app.put('/api/admin/operators/:id/service-blocks', {
+    preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
+  }, async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const { serviceIds } = z.object({
+      serviceIds: z.array(z.string().uuid()).max(500),
+    }).strict().parse(request.body)
+    const operator = await app.prisma.user.findFirst({
+      where: { id, role: UserRole.OPERATOR, isActive: true },
+      select: { id: true },
+    })
+    if (!operator) throw notFound('اپراتور فعال پیدا نشد.')
+    const uniqueIds = [...new Set(serviceIds)]
+    if (uniqueIds.length !== serviceIds.length) throw badRequest('شناسهٔ یک خدمت بیش از یک بار ارسال شده است.')
+    const services = await app.prisma.service.findMany({
+      where: { id: { in: uniqueIds }, isActive: true },
+      select: { id: true },
+    })
+    if (services.length !== uniqueIds.length) throw badRequest('یک یا چند خدمت فعال پیدا نشد.')
+    await app.prisma.$transaction([
+      app.prisma.operatorServiceBlock.deleteMany({ where: { operatorId: id } }),
+      ...(uniqueIds.length
+        ? [app.prisma.operatorServiceBlock.createMany({ data: uniqueIds.map((serviceId) => ({ operatorId: id, serviceId })) })]
+        : []),
+    ])
+    return { serviceIds: uniqueIds }
+  })
+
   app.put('/api/operator/service-blocks', {
     preHandler: [app.authenticate, app.authorize([UserRole.OPERATOR])],
   }, async (request) => {

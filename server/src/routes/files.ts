@@ -97,4 +97,24 @@ export function registerFileRoutes(app: FastifyInstance, config: AppConfig) {
       .header('x-content-type-options', 'nosniff')
     return reply.send(createReadStream(join(config.uploadDir, asset.storageKey)))
   })
+
+  app.delete('/api/files/:id', { preHandler: app.authenticate }, async (request, reply) => {
+    if (!request.auth) throw unauthorized()
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const asset = await app.prisma.fileAsset.findUnique({
+      where: { id },
+      select: { ownerId: true, storageKey: true, messageId: true, printOrderId: true },
+    })
+    if (!asset) throw notFound('فایل پیدا نشد.')
+    if (asset.ownerId !== request.auth.userId) throw forbidden()
+    if (asset.messageId || asset.printOrderId) throw badRequest('فایل متصل به پیام یا سفارش قابل حذف نیست.')
+
+    await app.prisma.fileAsset.delete({ where: { id } })
+    try {
+      await unlink(join(config.uploadDir, asset.storageKey))
+    } catch (error) {
+      if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 'ENOENT') throw error
+    }
+    return reply.code(204).send()
+  })
 }

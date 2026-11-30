@@ -39,6 +39,9 @@ test('builds the API with health and catalog routes registered', async () => {
   const prisma = {
     $queryRaw: async () => 1,
     serviceCategory: { findMany: async () => [] },
+    authSession: {
+      findFirst: async () => ({ id: 'session-1', userId: 'admin-1', user: { role: 'ADMIN' } }),
+    },
   } as unknown as DatabaseClient
   const app = await buildApp({ config, prisma })
 
@@ -46,12 +49,26 @@ test('builds the API with health and catalog routes registered', async () => {
     const health = await app.inject({ method: 'GET', url: '/health/ready' })
     const catalog = await app.inject({ method: 'GET', url: '/api/catalog' })
     const protectedRoute = await app.inject({ method: 'GET', url: '/api/admin/withdrawals' })
+    const integrationStatus = await app.inject({ method: 'GET', url: '/api/admin/integration-status' })
+    const adminToken = app.jwt.sign({ sub: 'admin-1', sid: 'session-1' })
+    const adminIntegrationStatus = await app.inject({
+      method: 'GET',
+      url: '/api/admin/integration-status',
+      headers: { authorization: `Bearer ${adminToken}` },
+    })
     assert.equal(health.statusCode, 200)
     assert.deepEqual(health.json(), { status: 'ready' })
     assert.equal(catalog.statusCode, 200)
     assert.deepEqual(catalog.json(), [])
     assert.equal(protectedRoute.statusCode, 401)
     assert.equal(protectedRoute.json().error.code, 'UNAUTHORIZED')
+    assert.equal(integrationStatus.statusCode, 401)
+    assert.equal(adminIntegrationStatus.statusCode, 200)
+    assert.deepEqual(adminIntegrationStatus.json(), {
+      payment: { provider: 'zarinpal', configured: false },
+      sms: { driver: 'disabled', configured: false },
+      email: { driver: 'disabled', configured: false },
+    })
   } finally {
     await app.close()
   }

@@ -23,6 +23,14 @@ function isPrismaUniqueError(error: unknown) {
 }
 
 export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, zarinpal: ZarinpalGateway) {
+  app.get('/api/admin/integration-status', {
+    preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
+  }, async () => ({
+    payment: { provider: 'zarinpal', configured: Boolean(config.zarinpalMerchantId) },
+    sms: { driver: config.smsDriver, configured: config.smsDriver === 'melipayamak' },
+    email: { driver: config.emailDriver, configured: config.emailDriver === 'resend' },
+  }))
+
   app.post('/api/payments', { preHandler: app.authenticate }, async (request, reply) => {
     if (!request.auth) throw unauthorized()
     const body = paymentRequestSchema.parse(request.body)
@@ -176,18 +184,26 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
       Authority: z.string().min(1).max(128),
       Status: z.string().min(1).max(32),
     }).parse(request.query)
+    const browserReturn = (status: string, paymentId: string, refId?: string | null) => {
+      const result = { status, paymentId, ...(refId ? { refId } : {}) }
+      if (!request.headers.accept?.includes('text/html')) return reply.send(result)
+      const returnUrl = new URL('/', config.publicAppUrl)
+      returnUrl.searchParams.set('paymentStatus', status)
+      returnUrl.searchParams.set('paymentId', paymentId)
+      return reply.redirect(returnUrl.toString())
+    }
     const payment = await app.prisma.payment.findUnique({ where: { authority: query.Authority } })
     if (!payment) throw notFound('پرداخت پیدا نشد.')
     if (payment.status === PaymentStatus.SUCCEEDED) {
-      return { status: 'succeeded', refId: payment.refId, paymentId: payment.id }
+      return browserReturn('succeeded', payment.id, payment.refId)
     }
-    if (payment.status !== PaymentStatus.PENDING) return reply.code(200).send({ status: 'failed', paymentId: payment.id })
+    if (payment.status !== PaymentStatus.PENDING) return browserReturn('failed', payment.id)
     if (query.Status.toUpperCase() !== 'OK') {
       await app.prisma.payment.updateMany({
         where: { id: payment.id, status: PaymentStatus.PENDING },
         data: { status: PaymentStatus.FAILED, activeOrderPaymentKey: null },
       })
-      return reply.code(200).send({ status: 'cancelled', paymentId: payment.id })
+      return browserReturn('cancelled', payment.id)
     }
 
     const verification = await zarinpal.verifyPayment(payment.amountRial, payment.authority!)
@@ -196,7 +212,7 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
         where: { id: payment.id, status: PaymentStatus.PENDING },
         data: { status: PaymentStatus.FAILED, activeOrderPaymentKey: null },
       })
-      return reply.code(200).send({ status: 'failed', paymentId: payment.id })
+      return browserReturn('failed', payment.id)
     }
 
     const result = await app.prisma.$transaction(async (tx) => {
@@ -251,7 +267,7 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
 
       return { status: PaymentStatus.SUCCEEDED, refId: verification.refId }
     })
-    return { status: 'succeeded', refId: result.refId, paymentId: payment.id }
+    return browserReturn('succeeded', payment.id, result.refId)
   })
 
   app.get('/api/payments/:id', { preHandler: app.authenticate }, async (request) => {

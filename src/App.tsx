@@ -6,6 +6,7 @@ import persianFa from 'react-date-object/locales/persian_fa'
 import './App.css'
 import OtpVerification from './OtpVerification'
 import { apiRequest, logoutFromApi, refreshAuthSession, requestLoginOtp, type AccountUser, type AuthSession, type LoginContactType } from './api'
+import ApiWorkspace from './ApiWorkspace'
 
 // Vite wraps this CommonJS package's exports, so render its nested React component.
 type PersianDatePickerProps = Omit<CalendarProps, 'onChange'> & DatePickerProps
@@ -43,40 +44,9 @@ type SeoManagedPage = {
   socialDescription: string
 }
 type SeoKeyword = { term: string; position: string; volume: string; intent: string; trend: 'up' | 'down' | 'stable' }
-type PaymentProvider = 'zarinpal' | 'idpay' | 'nextpay'
-type PaymentGatewaySettings = {
-  provider: PaymentProvider
-  sandbox: boolean
-  gatewayTitle: string
-  currency: 'IRR' | 'IRT'
-  minimumAmount: number
-  maximumAmount: number
-  enabled: boolean
-}
-type DemoPaymentTransaction = {
-  id: string
-  orderId: string
-  amount: number
-  status: 'موفق' | 'ناموفق' | 'در انتظار'
-  provider: PaymentProvider
-  createdAt: string
-  trackingCode: string
-}
 type AppearanceTab = 'site' | 'header'
 type AppearanceStyleGroup = 'simple' | 'neumorphic'
 type ColleagueChatSettings = { enabled: boolean; maxFileSizeMb: 1 | 2; retentionHours: 12 | 24 }
-type SmsProvider = 'kavenegar' | 'melipayamak' | 'farazsms' | 'smsir' | 'ippanel' | 'ghasedak' | 'magfa' | 'asanak' | 'raygansms' | 'payamresan' | 'farapayamak' | 'niksms' | 'smspanel' | 'sepehr' | 'parsgreen' | 'custom'
-type SmsOtpSettings = {
-  enabled: boolean
-  provider: SmsProvider
-  accountId: string
-  senderNumber: string
-  otpTemplate: string
-  codeLength: 4 | 5 | 6
-  expiresMinutes: 1 | 2 | 5 | 10
-  resendWaitSeconds: 30 | 60 | 90
-  maxAttempts: 3 | 5
-}
 type SocialNetwork = { id: string; url: string; icon: string }
 type ContactInfo = { address: string; phone: string; mapUrl: string }
 type PrintMode = 'blackAndWhite' | 'color'
@@ -85,106 +55,6 @@ function roleFromAccountRole(role: AccountUser['role']): Role {
   if (role === 'ADMIN') return 'admin'
   if (role === 'OPERATOR') return 'operator'
   return 'user'
-}
-const smsOtpStorageKey = 'xcafinet-demo-sms-otp-settings'
-const smsProviderOptions: { id: SmsProvider; label: string }[] = [
-  { id: 'kavenegar', label: 'کاوه‌نگار' },
-  { id: 'melipayamak', label: 'ملی‌پیامک' },
-  { id: 'farazsms', label: 'فراز اس‌ام‌اس' },
-  { id: 'smsir', label: 'SMS.ir' },
-  { id: 'ippanel', label: 'IPPanel' },
-  { id: 'ghasedak', label: 'قاصدک' },
-  { id: 'magfa', label: 'مگفا' },
-  { id: 'asanak', label: 'آسانک' },
-  { id: 'raygansms', label: 'رایگان اس‌ام‌اس' },
-  { id: 'payamresan', label: 'پیام‌رسان' },
-  { id: 'farapayamak', label: 'فراپیامک' },
-  { id: 'niksms', label: 'نیک‌اس‌ام‌اس' },
-  { id: 'smspanel', label: 'اس‌ام‌اس پنل' },
-  { id: 'sepehr', label: 'سپهر' },
-  { id: 'parsgreen', label: 'پارس‌گرین' },
-  { id: 'custom', label: 'سایر پنل‌ها / اتصال اختصاصی' },
-]
-const defaultSmsOtpSettings: SmsOtpSettings = {
-  enabled: false,
-  provider: 'kavenegar',
-  accountId: '',
-  senderNumber: '',
-  otpTemplate: 'کد ورود شما به کافی‌نت ایکس: {{code}}',
-  codeLength: 6,
-  expiresMinutes: 2,
-  resendWaitSeconds: 60,
-  maxAttempts: 5,
-}
-
-function isSmsOtpSettings(value: unknown): value is SmsOtpSettings {
-  if (typeof value !== 'object' || value === null) return false
-  return 'enabled' in value && typeof value.enabled === 'boolean'
-    && 'provider' in value && typeof value.provider === 'string' && smsProviderOptions.some((provider) => provider.id === value.provider)
-    && 'accountId' in value && typeof value.accountId === 'string'
-    && 'senderNumber' in value && typeof value.senderNumber === 'string'
-    && 'otpTemplate' in value && typeof value.otpTemplate === 'string'
-    && 'codeLength' in value && (value.codeLength === 4 || value.codeLength === 5 || value.codeLength === 6)
-    && 'expiresMinutes' in value && (value.expiresMinutes === 1 || value.expiresMinutes === 2 || value.expiresMinutes === 5 || value.expiresMinutes === 10)
-    && 'resendWaitSeconds' in value && (value.resendWaitSeconds === 30 || value.resendWaitSeconds === 60 || value.resendWaitSeconds === 90)
-    && 'maxAttempts' in value && (value.maxAttempts === 3 || value.maxAttempts === 5)
-}
-
-function loadSmsOtpSettings(): SmsOtpSettings {
-  try {
-    const stored = localStorage.getItem(smsOtpStorageKey)
-    if (stored === null) return { ...defaultSmsOtpSettings }
-    const parsed: unknown = JSON.parse(stored)
-    if (isSmsOtpSettings(parsed)) return parsed
-    console.error('Stored demo SMS OTP settings have an invalid format; using the defaults.')
-  } catch (error) {
-    console.error('Could not load demo SMS OTP settings.', error)
-  }
-  return { ...defaultSmsOtpSettings }
-}
-const paymentGatewayStorageKey = 'xcafinet-demo-payment-gateway-settings'
-const defaultPaymentGatewaySettings: PaymentGatewaySettings = {
-  provider: 'zarinpal',
-  sandbox: true,
-  gatewayTitle: 'پرداخت آنلاین کافی‌نت ایکس',
-  currency: 'IRR',
-  minimumAmount: 10000,
-  maximumAmount: 500000000,
-  enabled: false,
-}
-const initialDemoPaymentTransactions: DemoPaymentTransaction[] = [
-  { id: 'TX-1405-0318', orderId: 'XC-2048', amount: 2800000, status: 'موفق', provider: 'zarinpal', createdAt: '2026-11-29T04:20:00.000Z', trackingCode: 'DEMO-735184' },
-  { id: 'TX-1405-0317', orderId: 'XC-2041', amount: 14500000, status: 'موفق', provider: 'zarinpal', createdAt: '2026-11-28T15:40:00.000Z', trackingCode: 'DEMO-284906' },
-  { id: 'TX-1405-0316', orderId: 'XC-2039', amount: 950000, status: 'ناموفق', provider: 'idpay', createdAt: '2026-11-28T10:15:00.000Z', trackingCode: 'DEMO-610327' },
-  { id: 'TX-1405-0315', orderId: 'XC-2035', amount: 38000000, status: 'در انتظار', provider: 'zarinpal', createdAt: '2026-11-27T09:05:00.000Z', trackingCode: 'DEMO-503811' },
-]
-
-function isPaymentProvider(value: unknown): value is PaymentProvider {
-  return value === 'zarinpal' || value === 'idpay' || value === 'nextpay'
-}
-
-function isPaymentGatewaySettings(value: unknown): value is PaymentGatewaySettings {
-  if (typeof value !== 'object' || value === null) return false
-  return 'provider' in value && isPaymentProvider(value.provider)
-    && 'sandbox' in value && typeof value.sandbox === 'boolean'
-    && 'gatewayTitle' in value && typeof value.gatewayTitle === 'string'
-    && 'currency' in value && (value.currency === 'IRR' || value.currency === 'IRT')
-    && 'minimumAmount' in value && typeof value.minimumAmount === 'number' && Number.isSafeInteger(value.minimumAmount) && value.minimumAmount > 0
-    && 'maximumAmount' in value && typeof value.maximumAmount === 'number' && Number.isSafeInteger(value.maximumAmount) && value.maximumAmount >= value.minimumAmount
-    && 'enabled' in value && typeof value.enabled === 'boolean'
-}
-
-function loadPaymentGatewaySettings(): PaymentGatewaySettings {
-  try {
-    const stored = localStorage.getItem(paymentGatewayStorageKey)
-    if (stored === null) return { ...defaultPaymentGatewaySettings }
-    const parsed: unknown = JSON.parse(stored)
-    if (isPaymentGatewaySettings(parsed)) return parsed
-    console.error('Stored demo payment gateway settings have an invalid format; using the defaults.')
-  } catch (error) {
-    console.error('Could not load demo payment gateway settings.', error)
-  }
-  return { ...defaultPaymentGatewaySettings }
 }
 const seoDemoPagesStorageKey = 'xcafinet-seo-demo-pages'
 const defaultSeoManagedPages: SeoManagedPage[] = [
@@ -376,8 +246,6 @@ type PrintPaperSetting = {
   twoSidedTextAndImagePrice: number
 }
 type PaymentMethod = 'wallet' | 'bankCard'
-type PreviousPrintPaperSetting = Omit<PrintPaperSetting, 'oneSidedTextAndImagePrice' | 'twoSidedTextAndImagePrice'>
-type LegacyPrintPaperSetting = { oneSidedPrice: number; twoSidedPrice: number; imagePrintPrice: number }
 type PrintSettings = Record<PrintMode, Record<PrintPaperId, PrintPaperSetting>>
 type CatalogCategory = { id: string; name: string; description: string; icon?: string }
 type CatalogService = { id: string; categoryId: string; name: string; description: string; price: number; icon?: string }
@@ -498,7 +366,6 @@ const adminManagersStorageKey = 'xcafinet-admin-managers'
 const colleagueChatMessagesStorageKey = 'xcafinet-colleague-chat-messages'
 const managerPrivateChatMessagesStorageKey = 'xcafinet-manager-private-chat-messages'
 const colleagueChatSettingsStorageKey = 'xcafinet-colleague-chat-settings'
-const printSettingsStorageKey = 'xcafinet-print-settings'
 const supportPageCodeStorageKey = 'xcafinet-support-page-code'
 const socialNetworksStorageKey = 'xcafinet-social-networks'
 const contactInfoStorageKey = 'xcafinet-contact-info'
@@ -1494,36 +1361,6 @@ function openDemoPrintFilesDatabase(): Promise<IDBDatabase> {
   })
 }
 
-async function storeDemoPrintOrderFiles(orderId: string, files: File[]): Promise<void> {
-  const database = await openDemoPrintFilesDatabase()
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction(demoPrintFilesStoreName, 'readwrite')
-      transaction.objectStore(demoPrintFilesStoreName).put({ id: orderId, files })
-      transaction.oncomplete = () => resolve()
-      transaction.onerror = () => reject(transaction.error ?? new Error('Could not save the print files.'))
-      transaction.onabort = () => reject(transaction.error ?? new Error('Saving the print files was aborted.'))
-    })
-  } finally {
-    database.close()
-  }
-}
-
-async function deleteDemoPrintOrderFile(orderId: string): Promise<void> {
-  const database = await openDemoPrintFilesDatabase()
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction(demoPrintFilesStoreName, 'readwrite')
-      transaction.objectStore(demoPrintFilesStoreName).delete(orderId)
-      transaction.oncomplete = () => resolve()
-      transaction.onerror = () => reject(transaction.error ?? new Error('Could not remove the print files.'))
-      transaction.onabort = () => reject(transaction.error ?? new Error('Removing the print files was aborted.'))
-    })
-  } finally {
-    database.close()
-  }
-}
-
 async function getDemoPrintOrderFile(orderId: string): Promise<Blob[] | null> {
   const database = await openDemoPrintFilesDatabase()
   try {
@@ -1640,117 +1477,53 @@ function createDefaultPrintSettings(): PrintSettings {
   }
 }
 
-function isPrintPaperSetting(value: unknown): value is PrintPaperSetting {
-  return typeof value === 'object'
-    && value !== null
-    && 'oneSidedTextPrice' in value
-    && 'twoSidedTextPrice' in value
-    && 'oneSidedImagePrice' in value
-    && 'twoSidedImagePrice' in value
-    && 'oneSidedTextAndImagePrice' in value
-    && 'twoSidedTextAndImagePrice' in value
-    && typeof value.oneSidedTextPrice === 'number'
-    && Number.isSafeInteger(value.oneSidedTextPrice)
-    && value.oneSidedTextPrice >= 0
-    && typeof value.twoSidedTextPrice === 'number'
-    && Number.isSafeInteger(value.twoSidedTextPrice)
-    && value.twoSidedTextPrice >= 0
-    && typeof value.oneSidedImagePrice === 'number'
-    && Number.isSafeInteger(value.oneSidedImagePrice)
-    && value.oneSidedImagePrice >= 0
-    && typeof value.twoSidedImagePrice === 'number'
-    && Number.isSafeInteger(value.twoSidedImagePrice)
-    && value.twoSidedImagePrice >= 0
-    && typeof value.oneSidedTextAndImagePrice === 'number'
-    && Number.isSafeInteger(value.oneSidedTextAndImagePrice)
-    && value.oneSidedTextAndImagePrice >= 0
-    && typeof value.twoSidedTextAndImagePrice === 'number'
-    && Number.isSafeInteger(value.twoSidedTextAndImagePrice)
-    && value.twoSidedTextAndImagePrice >= 0
-}
-
-function isPreviousPrintPaperSetting(value: unknown): value is PreviousPrintPaperSetting {
-  return typeof value === 'object'
-    && value !== null
-    && 'oneSidedTextPrice' in value
-    && 'twoSidedTextPrice' in value
-    && 'oneSidedImagePrice' in value
-    && 'twoSidedImagePrice' in value
-    && [value.oneSidedTextPrice, value.twoSidedTextPrice, value.oneSidedImagePrice, value.twoSidedImagePrice]
-      .every((price) => typeof price === 'number' && Number.isSafeInteger(price) && price >= 0)
-}
-
-function isLegacyPrintPaperSetting(value: unknown): value is LegacyPrintPaperSetting {
-  return typeof value === 'object'
-    && value !== null
-    && 'oneSidedPrice' in value
-    && 'twoSidedPrice' in value
-    && 'imagePrintPrice' in value
-    && [value.oneSidedPrice, value.twoSidedPrice, value.imagePrintPrice]
-      .every((price) => typeof price === 'number' && Number.isSafeInteger(price) && price >= 0)
-}
-
-function isPrintSettings(value: unknown): value is PrintSettings {
-  if (typeof value !== 'object' || value === null || !('blackAndWhite' in value) || !('color' in value)) return false
-
-  const isPrintModeSettings = (modeSettings: unknown): modeSettings is Record<PrintPaperId, PrintPaperSetting> => {
-    if (typeof modeSettings !== 'object' || modeSettings === null || Array.isArray(modeSettings)) return false
-    return printPaperTypes.every(({ id }) => {
-      const paper = Object.getOwnPropertyDescriptor(modeSettings, id)?.value
-      return isPrintPaperSetting(paper)
-    })
-  }
-
-  return isPrintModeSettings(value.blackAndWhite) && isPrintModeSettings(value.color)
-}
-
-function migrateLegacyPrintSettings(value: unknown): PrintSettings | null {
-  if (typeof value !== 'object' || value === null || !('blackAndWhite' in value) || !('color' in value)) return null
-
-  const migrateMode = (modeSettings: unknown): Record<PrintPaperId, PrintPaperSetting> | null => {
-    if (typeof modeSettings !== 'object' || modeSettings === null || Array.isArray(modeSettings)) return null
-    const migrated = createDefaultPrintSettings().blackAndWhite
-    for (const { id } of printPaperTypes) {
-      const legacyPaper = Object.getOwnPropertyDescriptor(modeSettings, id)?.value
-      if (isPreviousPrintPaperSetting(legacyPaper)) {
-        migrated[id] = { ...legacyPaper, oneSidedTextAndImagePrice: 0, twoSidedTextAndImagePrice: 0 }
-      } else if (isLegacyPrintPaperSetting(legacyPaper)) {
-        migrated[id] = {
-          oneSidedTextPrice: legacyPaper.oneSidedPrice,
-          twoSidedTextPrice: legacyPaper.twoSidedPrice,
-          oneSidedImagePrice: legacyPaper.imagePrintPrice,
-          twoSidedImagePrice: 0,
-          oneSidedTextAndImagePrice: 0,
-          twoSidedTextAndImagePrice: 0,
-        }
-      } else {
-        return null
-      }
+function mapApiPrintPrices(value: unknown): PrintSettings {
+  if (!Array.isArray(value)) throw new Error('ساختار قیمت‌های چاپ از سرور معتبر نیست.')
+  const settings = createDefaultPrintSettings()
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) throw new Error('یکی از قیمت‌های چاپ از سرور معتبر نیست.')
+    const price = entry as Record<string, unknown>
+    const mode = price.mode === 'BLACK_AND_WHITE' ? 'blackAndWhite' : price.mode === 'COLOR' ? 'color' : null
+    const paperId = typeof price.paperSize === 'string' ? price.paperSize.toLowerCase() : ''
+    if (!mode || !printPaperTypes.some((paper) => paper.id === paperId)) throw new Error('نوع یا اندازهٔ کاغذ در قیمت‌های سرور معتبر نیست.')
+    const values = [
+      price.oneSidedTextRial,
+      price.twoSidedTextRial,
+      price.oneSidedImageRial,
+      price.twoSidedImageRial,
+      price.oneSidedCombinedRial,
+      price.twoSidedCombinedRial,
+    ].map((item) => Number(item))
+    if (values.some((item) => !Number.isSafeInteger(item) || item < 0)) throw new Error('مبلغ یکی از قیمت‌های چاپ معتبر نیست.')
+    const id = paperId as PrintPaperId
+    settings[mode][id] = {
+      oneSidedTextPrice: values[0],
+      twoSidedTextPrice: values[1],
+      oneSidedImagePrice: values[2],
+      twoSidedImagePrice: values[3],
+      oneSidedTextAndImagePrice: values[4],
+      twoSidedTextAndImagePrice: values[5],
     }
-    return migrated
   }
-
-  const blackAndWhite = migrateMode(value.blackAndWhite)
-  const color = migrateMode(value.color)
-  return blackAndWhite && color ? { blackAndWhite, color } : null
+  return settings
 }
 
-function loadPrintSettings(): PrintSettings {
-  try {
-    const stored = localStorage.getItem(printSettingsStorageKey)
-    if (stored === null) return createDefaultPrintSettings()
-
-    const parsed: unknown = JSON.parse(stored)
-    if (isPrintSettings(parsed)) return parsed
-    const migrated = migrateLegacyPrintSettings(parsed)
-    if (migrated) return migrated
-
-    console.error('Stored print settings have an invalid format; using the defaults.')
-  } catch (error) {
-    console.error('Could not load the saved print settings.', error)
-  }
-
-  return createDefaultPrintSettings()
+function serializePrintSettings(settings: PrintSettings) {
+  return (['blackAndWhite', 'color'] as const).flatMap((mode) => (
+    printPaperTypes.map(({ id }) => {
+      const prices = settings[mode][id]
+      return {
+        mode: mode === 'blackAndWhite' ? 'BLACK_AND_WHITE' : 'COLOR',
+        paperSize: id.toUpperCase(),
+        oneSidedTextRial: String(prices.oneSidedTextPrice),
+        twoSidedTextRial: String(prices.twoSidedTextPrice),
+        oneSidedImageRial: String(prices.oneSidedImagePrice),
+        twoSidedImageRial: String(prices.twoSidedImagePrice),
+        oneSidedCombinedRial: String(prices.oneSidedTextAndImagePrice),
+        twoSidedCombinedRial: String(prices.twoSidedTextAndImagePrice),
+      }
+    })
+  ))
 }
 
 function pruneColleagueChatMessages(messages: ColleagueChatMessage[], retentionHours: 12 | 24): ColleagueChatMessage[] {
@@ -2752,11 +2525,13 @@ function getAnalyticsPagePath(activeNav: string, activePage: string) {
 function App() {
   const [role, setRole] = useState<Role>('user')
   const [accountUser, setAccountUser] = useState<AccountUser | null>(null)
-  const walletLedger = useWalletLedger()
-  const pendingWithdrawalCount = walletLedger.withdrawals.filter((request) => request.status === 'pending').length
+  const [apiWalletBalance, setApiWalletBalance] = useState(0)
+  const [pendingWithdrawalCount, setPendingWithdrawalCount] = useState(0)
+  const [paymentNotice, setPaymentNotice] = useState('')
   const [profileImages, setProfileImages] = useState<Partial<Record<Role, string>>>(loadProfileImages)
   const [loginState, setLoginState] = useState<LoginState>({ pageOpen: false })
   const [loginNotice, setLoginNotice] = useState('')
+  const paymentReturnHandled = useRef(false)
   const [collapsedSidebars, setCollapsedSidebars] = useState<Record<Role, boolean>>({
     user: false,
     operator: false,
@@ -2766,7 +2541,7 @@ function App() {
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [siteStyle, setSiteStyle] = useState<SiteStyle>(loadSiteStyle)
   const [colleagueChatSettings, setColleagueChatSettings] = useState<ColleagueChatSettings>(loadColleagueChatSettings)
-  const [printSettings, setPrintSettings] = useState<PrintSettings>(loadPrintSettings)
+  const [printSettings, setPrintSettings] = useState<PrintSettings>(createDefaultPrintSettings)
   const [supportPageCode, setSupportPageCode] = useState(loadSupportPageCode)
   const [socialNetworks, setSocialNetworks] = useState<SocialNetwork[]>(loadSocialNetworks)
   const [socialNetworksRevision, setSocialNetworksRevision] = useState(0)
@@ -2824,10 +2599,34 @@ function App() {
     void Promise.all([
       apiRequest<unknown>('/catalog').then(mapApiCatalog),
       apiRequest<unknown>('/events').then(mapApiEvents),
-    ]).then(([nextCatalog, nextEvents]) => {
+      apiRequest<unknown>('/print-prices').then(mapApiPrintPrices),
+      apiRequest<Record<string, unknown>>('/site-settings'),
+    ]).then(([nextCatalog, nextEvents, nextPrintSettings, siteSettings]) => {
       if (!active) return
       setCatalog(nextCatalog)
       setEvents(nextEvents)
+      setPrintSettings(nextPrintSettings)
+      const savedContactInfo = siteSettings['site.contactInfo']
+      if (isContactInfo(savedContactInfo)) {
+        setContactInfo(savedContactInfo)
+        setContactInfoRevision((revision) => revision + 1)
+      }
+      const savedSocialNetworks = siteSettings['site.socialNetworks']
+      if (Array.isArray(savedSocialNetworks) && savedSocialNetworks.every((network) => (
+        typeof network === 'object' && network !== null
+        && 'id' in network && typeof network.id === 'string'
+        && 'url' in network && typeof network.url === 'string'
+        && 'icon' in network && typeof network.icon === 'string'
+      ))) {
+        setSocialNetworks(savedSocialNetworks as SocialNetwork[])
+        setSocialNetworksRevision((revision) => revision + 1)
+      }
+      const savedStyle = siteSettings['site.style']
+      if (typeof savedStyle === 'string' && siteStyleOptions.some((option) => option.id === savedStyle)) setSiteStyle(savedStyle as SiteStyle)
+      const savedChatSettings = siteSettings['site.colleagueChatSettings']
+      if (isColleagueChatSettings(savedChatSettings)) setColleagueChatSettings(savedChatSettings)
+      const savedSupportCode = siteSettings['site.supportPageCode']
+      if (typeof savedSupportCode === 'string') setSupportPageCode(savedSupportCode)
       setPublicDataError('')
     }).catch((error: unknown) => {
       if (!active) return
@@ -2838,6 +2637,31 @@ function App() {
     })
     return () => { active = false }
   }, [])
+  useEffect(() => {
+    let active = true
+    if (!accountUser) {
+      setApiWalletBalance(0)
+      setPendingWithdrawalCount(0)
+      return () => { active = false }
+    }
+    void apiRequest<{ balanceRial: string }>('/wallet').then((wallet) => {
+      if (active) setApiWalletBalance(Number(wallet.balanceRial))
+    }).catch((error: unknown) => {
+      if (!active) return
+      console.error('Could not load the account wallet balance.', error)
+    })
+    if (accountUser.role === 'ADMIN') {
+      void apiRequest<{ total: number }>('/admin/withdrawals?status=PENDING&page=1&pageSize=1').then((result) => {
+        if (active) setPendingWithdrawalCount(result.total)
+      }).catch((error: unknown) => {
+        if (!active) return
+        console.error('Could not load pending withdrawal count.', error)
+      })
+    } else {
+      setPendingWithdrawalCount(0)
+    }
+    return () => { active = false }
+  }, [accountUser])
   useEffect(() => {
     let active = true
     void refreshAuthSession().then((session) => {
@@ -2852,7 +2676,28 @@ function App() {
     })
     return () => { active = false }
   }, [])
-  const operatorsForAssignment = adminOperators.length > 0 ? adminOperators : demoOperators
+  useEffect(() => {
+    if (paymentReturnHandled.current) return
+    const url = new URL(window.location.href)
+    const paymentStatus = url.searchParams.get('paymentStatus')
+    const paymentId = url.searchParams.get('paymentId')
+    if (!paymentStatus || !paymentId) return
+    paymentReturnHandled.current = true
+    url.searchParams.delete('paymentStatus')
+    url.searchParams.delete('paymentId')
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+    void apiRequest<{ status: 'PENDING' | 'SUCCEEDED' | 'FAILED'; purpose: 'ORDER' | 'WALLET_TOP_UP' }>(`/payments/${encodeURIComponent(paymentId)}`).then((payment) => {
+      const succeeded = payment.status === 'SUCCEEDED' && paymentStatus === 'succeeded'
+      setPaymentNotice(succeeded ? 'پرداخت توسط درگاه و سرور تأیید شد.' : paymentStatus === 'cancelled' || payment.status === 'FAILED'
+        ? 'پرداخت تکمیل نشد یا توسط کاربر لغو شد؛ هیچ موفقیتی ثبت نشده است.'
+        : 'وضعیت پرداخت در سرور تأیید نشده است؛ برای پیگیری دوباره تلاش کنید.')
+      setActivePage(payment.purpose === 'WALLET_TOP_UP' ? 'کیف پول' : payment.purpose === 'ORDER' ? 'سفارشات' : 'داشبورد')
+      setActiveNav('حساب کاربری')
+    }).catch((error: unknown) => {
+      console.error('Could not verify the payment return with the API.', error)
+      setPaymentNotice(error instanceof Error ? `بازگشت از درگاه دریافت شد، اما بررسی پرداخت انجام نشد: ${error.message}` : 'بررسی پرداخت از سرور انجام نشد.')
+    })
+  }, [])
   const operatorIds = useMemo(() => [...new Set([...demoOperators.map((operator) => operator.id), ...adminOperators.map((operator) => operator.id)])], [adminOperators])
 
   useEffect(() => {
@@ -2937,20 +2782,6 @@ function App() {
 
   useEffect(() => {
     const syncSettings = (event: StorageEvent) => {
-      if (event.key === colleagueChatSettingsStorageKey || event.key === null) {
-        const settings = loadColleagueChatSettings()
-        setColleagueChatSettings(settings)
-        if (!settings.enabled) setActivePage((current) => current === 'چت همکاران' ? 'داشبورد' : current)
-      }
-      if (event.key === supportPageCodeStorageKey || event.key === null) setSupportPageCode(loadSupportPageCode())
-      if (event.key === socialNetworksStorageKey || event.key === null) {
-        setSocialNetworks(loadSocialNetworks())
-        setSocialNetworksRevision((revision) => revision + 1)
-      }
-      if (event.key === contactInfoStorageKey || event.key === null) {
-        setContactInfo(loadContactInfo())
-        setContactInfoRevision((revision) => revision + 1)
-      }
       if (event.key === demoPrintOrdersStorageKey || event.key === null) setDemoPrintOrders(loadDemoPrintOrders())
       if (event.key === demoPrintOrdersSeenStorageKey || event.key === null) setSeenDemoPrintOrderIds(loadSeenDemoPrintOrderIds())
     }
@@ -2983,11 +2814,20 @@ function App() {
     return () => window.clearInterval(cleanupInterval)
   }, [colleagueChatSettings.retentionHours])
 
-  const saveColleagueChatSettings = (settings: ColleagueChatSettings): boolean => {
+  const saveAdminSetting = async (key: string, value: unknown) => {
+    if (accountUser?.role !== 'ADMIN') throw new Error('ذخیرهٔ تنظیمات فقط برای مدیر مجاز است.')
+    await apiRequest(`/admin/settings/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ value }),
+    })
+  }
+
+  const saveColleagueChatSettings = async (settings: ColleagueChatSettings): Promise<boolean> => {
     try {
-      localStorage.setItem(colleagueChatSettingsStorageKey, JSON.stringify(settings))
+      await saveAdminSetting('site.colleagueChatSettings', settings)
     } catch (error) {
-      console.error('Could not save colleague chat settings.', error)
+      console.error('Could not save colleague chat settings to the server.', error)
+      setPaymentNotice(error instanceof Error ? error.message : 'ذخیرهٔ تنظیمات چت همکاران انجام نشد.')
       return false
     }
 
@@ -2996,11 +2836,14 @@ function App() {
     return true
   }
 
-  const savePrintSettings = (settings: PrintSettings): boolean => {
+  const savePrintSettings = async (settings: PrintSettings): Promise<boolean> => {
     try {
-      localStorage.setItem(printSettingsStorageKey, JSON.stringify(settings))
+      await apiRequest('/admin/print-prices', {
+        method: 'PUT',
+        body: JSON.stringify(serializePrintSettings(settings)),
+      })
     } catch (error) {
-      console.error('Could not save print settings.', error)
+      console.error('Could not save print prices to the server.', error)
       return false
     }
 
@@ -3028,38 +2871,67 @@ function App() {
   }
 
   const saveDemoPrintOrder = async (draft: DemoPrintOrderDraft, files: File[]): Promise<string | null> => {
+    if (!accountUser) {
+      openLoginPage()
+      throw new Error('برای ثبت سفارش چاپ ابتدا وارد حساب کاربری شوید.')
+    }
     if (!Number.isSafeInteger(draft.quantity) || draft.quantity < minimumPrintOrderQuantity || draft.quantity > maximumPrintOrderQuantity) {
-      console.error(`Could not save a print order outside the supported quantity range of ${minimumPrintOrderQuantity} to ${maximumPrintOrderQuantity} sheets.`)
-      return null
+      throw new Error(`تعداد سفارش باید بین ${minimumPrintOrderQuantity} تا ${maximumPrintOrderQuantity} برگ باشد.`)
     }
-
-    const order: DemoPrintOrder = {
-      ...draft,
-      id: `XP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
-      status: 'در انتظار بررسی',
-      createdAt: new Date().toISOString(),
-    }
-    const nextOrders = [order, ...demoPrintOrders]
-
-    let fileStored = false
+    const uploadedFileIds: string[] = []
+    let order: { id: string; orderNumber: string } | null = null
     try {
-      await storeDemoPrintOrderFiles(order.id, files)
-      fileStored = true
-      localStorage.setItem(demoPrintOrdersStorageKey, JSON.stringify(nextOrders))
-    } catch (error) {
-      console.error('Could not save the demo print order and its files.', error)
-      if (fileStored) {
-        try {
-          await deleteDemoPrintOrderFile(order.id)
-        } catch (cleanupError) {
-          console.error('Could not remove the print file after the order failed to save.', cleanupError)
-        }
+      for (const file of files) {
+        const formData = new FormData()
+        formData.append('file', file)
+        const uploaded = await apiRequest<{ id: string }>('/files', { method: 'POST', body: formData })
+        uploadedFileIds.push(uploaded.id)
       }
-      return null
+      const created = await apiRequest<{ id: string; orderNumber: string }>('/print-orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: draft.printType === 'bw' ? 'BLACK_AND_WHITE' : 'COLOR',
+          paperSize: draft.paperSize,
+          sides: draft.printSides === 'single' ? 'SINGLE' : 'DOUBLE',
+          content: draft.printContent === 'text' ? 'TEXT' : draft.printContent === 'image' ? 'IMAGE' : 'COMBINED',
+          quantity: draft.quantity,
+          deliveryMethod: draft.deliveryMethod === 'post' ? 'POST' : 'COURIER',
+          paymentMethod: draft.paymentMethod === 'wallet' ? 'WALLET' : 'CARD',
+          notes: draft.notes,
+          fileIds: uploadedFileIds,
+        }),
+      })
+      order = created
+    } catch (error) {
+      console.error('Could not create the print order through the API.', error)
+      if (!order) {
+        await Promise.all(uploadedFileIds.map((id) => apiRequest<void>(`/files/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((cleanupError: unknown) => {
+          console.error('Could not remove an unused print-order upload.', cleanupError)
+        })))
+      }
+      throw error
     }
 
-    setDemoPrintOrders(nextOrders)
-    return order.id
+    if (draft.paymentMethod === 'bankCard') {
+      try {
+        const payment = await apiRequest<{ startUrl?: string }>('/payments', {
+          method: 'POST',
+          body: JSON.stringify({ purpose: 'ORDER', orderId: order.id, idempotencyKey: crypto.randomUUID() }),
+        })
+        if (!payment.startUrl) throw new Error('درگاه پرداخت نشانی شروع پرداخت را برنگرداند.')
+        window.location.assign(payment.startUrl)
+      } catch (error) {
+        console.error('The print order was created, but its card payment could not be started.', error)
+        setPaymentNotice(`سفارش ${order.orderNumber} ثبت شد؛ پرداخت آغاز نشد. از صفحهٔ سفارش‌های چاپ پرداخت را ادامه دهید. ${error instanceof Error ? error.message : ''}`)
+        setActivePage('سفارشات چاپ')
+        setActiveNav('حساب کاربری')
+      }
+    } else {
+      void apiRequest<{ balanceRial: string }>('/wallet').then((wallet) => setApiWalletBalance(Number(wallet.balanceRial))).catch((error: unknown) => {
+        console.error('Could not refresh wallet after a print order.', error)
+      })
+    }
+    return order.orderNumber
   }
 
   const markPendingDemoPrintOrdersAsSeen = () => {
@@ -3079,11 +2951,12 @@ function App() {
     setSeenDemoPrintOrderIds(nextSeenIds)
   }
 
-  const saveSupportPageCode = (code: string): boolean => {
+  const saveSupportPageCode = async (code: string): Promise<boolean> => {
     try {
-      localStorage.setItem(supportPageCodeStorageKey, code)
+      await saveAdminSetting('site.supportPageCode', code)
     } catch (error) {
-      console.error('Could not save the support page code.', error)
+      console.error('Could not save the support page code to the server.', error)
+      setPaymentNotice(error instanceof Error ? error.message : 'ذخیرهٔ کد پشتیبانی انجام نشد.')
       return false
     }
 
@@ -3091,11 +2964,12 @@ function App() {
     return true
   }
 
-  const saveSocialNetworks = (networks: SocialNetwork[]): boolean => {
+  const saveSocialNetworks = async (networks: SocialNetwork[]): Promise<boolean> => {
     try {
-      localStorage.setItem(socialNetworksStorageKey, JSON.stringify(networks))
+      await saveAdminSetting('site.socialNetworks', networks)
     } catch (error) {
-      console.error('Could not save social network settings.', error)
+      console.error('Could not save social network settings to the server.', error)
+      setPaymentNotice(error instanceof Error ? error.message : 'ذخیرهٔ شبکه‌های اجتماعی انجام نشد.')
       return false
     }
 
@@ -3103,16 +2977,27 @@ function App() {
     return true
   }
 
-  const saveContactInfo = (info: ContactInfo): boolean => {
+  const saveContactInfo = async (info: ContactInfo): Promise<boolean> => {
     try {
-      localStorage.setItem(contactInfoStorageKey, JSON.stringify(info))
+      await saveAdminSetting('site.contactInfo', info)
     } catch (error) {
-      console.error('Could not save contact information.', error)
+      console.error('Could not save contact information to the server.', error)
+      setPaymentNotice(error instanceof Error ? error.message : 'ذخیرهٔ اطلاعات تماس انجام نشد.')
       return false
     }
 
     setContactInfo(info)
+    setContactInfoRevision((revision) => revision + 1)
     return true
+  }
+
+  const updateSiteStyle = (style: SiteStyle) => {
+    setSiteStyle(style)
+    if (accountUser?.role !== 'ADMIN') return
+    void saveAdminSetting('site.style', style).catch((error: unknown) => {
+      console.error('Could not save site appearance to the server.', error)
+      setPaymentNotice(error instanceof Error ? error.message : 'ذخیرهٔ ظاهر سایت انجام نشد.')
+    })
   }
 
   const updateProfileImage = (image: string | null): boolean => {
@@ -3365,49 +3250,46 @@ function App() {
     return true
   }
 
-  const completeDemoPayment = (paymentMethod: PaymentMethod) => {
-    if (cart.length === 0) return false
-    const assignedOperator = operatorsForAssignment.find((operator) => (
-      cart.every((item) => !blockedServicesByOperator[operator.id]?.includes(item.serviceId))
-    ))
-    if (!assignedOperator) {
-      setCartNotice('برای همهٔ خدمات این سفارش اپراتور دارای دسترسی وجود ندارد. لطفاً بعداً دوباره تلاش کنید.')
-      return false
+  const completeDemoPayment = async (paymentMethod: PaymentMethod): Promise<void> => {
+    if (!accountUser) {
+      openLoginPage()
+      throw new Error('برای ثبت سفارش ابتدا وارد حساب کاربری شوید.')
     }
-
-    const now = new Date().toISOString()
-    const order: DemoOrder = {
-      id: `XC-${Date.now().toString(36).toUpperCase()}`,
-      userId: demoUserId,
-      userName: demoUserName,
-      operatorId: assignedOperator.id,
-      operatorName: assignedOperator.fullName,
-      items: cart.map((item) => ({ ...item })),
-      totalPrice: cart.reduce((total, item) => total + item.price * item.quantity, 0),
-      status: 'در حال انجام',
-      paymentMethod,
-      conversationStatus: 'open',
-      operatorConnectionStatus: 'connecting',
-      createdAt: now,
-      messages: [],
-      additionalServices: [],
-    }
-    const nextOrders = [order, ...demoOrders]
+    if (cart.length === 0) throw new Error('سبد خرید خالی است.')
     try {
-      localStorage.setItem(demoOrdersStorageKey, JSON.stringify(nextOrders))
+      const order = await apiRequest<{ id: string; orderNumber: string }>('/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          paymentMethod: paymentMethod === 'wallet' ? 'WALLET' : 'CARD',
+          items: cart.map((item) => ({ serviceId: item.serviceId, quantity: item.quantity })),
+        }),
+      })
+      setCart([])
+      if (paymentMethod === 'bankCard') {
+        try {
+          const payment = await apiRequest<{ startUrl?: string }>('/payments', {
+            method: 'POST',
+            body: JSON.stringify({ purpose: 'ORDER', orderId: order.id, idempotencyKey: crypto.randomUUID() }),
+          })
+          if (!payment.startUrl) throw new Error('درگاه پرداخت نشانی شروع پرداخت را برنگرداند.')
+          window.location.assign(payment.startUrl)
+        } catch (error) {
+          console.error('The service order was created, but its card payment could not be started.', error)
+          setPaymentNotice(`سفارش ${order.orderNumber} ثبت شد؛ پرداخت آغاز نشد. از صفحهٔ سفارش‌ها پرداخت را ادامه دهید. ${error instanceof Error ? error.message : ''}`)
+          setActivePage('سفارشات')
+          setActiveNav('حساب کاربری')
+        }
+      } else {
+        setActivePage('سفارشات')
+        setActiveNav('حساب کاربری')
+        void apiRequest<{ balanceRial: string }>('/wallet').then((wallet) => setApiWalletBalance(Number(wallet.balanceRial))).catch((error: unknown) => {
+          console.error('Could not refresh wallet after a service order.', error)
+        })
+      }
     } catch (error) {
-      console.error('Could not save the demo order.', error)
-      setCartNotice('ثبت سفارش آزمایشی انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.')
-      return false
+      console.error('Could not create the service order through the API.', error)
+      throw error
     }
-
-    setDemoOrders(nextOrders)
-    setCart([])
-    setRole('user')
-    setActiveDemoOrderId(order.id)
-    setActivePage('گفتگوها')
-    setActiveNav('حساب کاربری')
-    return true
   }
 
   const updateDemoOrder = (orderId: string, update: (order: DemoOrder) => DemoOrder): boolean => {
@@ -3861,6 +3743,7 @@ function App() {
         </div>
       </header>
 
+      {paymentNotice && <p className="catalog-feedback" role="status">{paymentNotice}<button type="button" className="text-button" onClick={() => setPaymentNotice('')}>بستن</button></p>}
       {publicDataLoading && <p className="catalog-feedback" role="status">در حال دریافت خدمات و رویدادها از سرور…</p>}
       {publicDataError && <p className="catalog-feedback error" role="alert">{publicDataError}</p>}
 
@@ -3886,7 +3769,7 @@ function App() {
       ) : isCart ? (
         <main className="cart-main page-wrap">
           <div className="breadcrumb"><span>کافی‌نت ایکس</span><b>/</b><strong>سبد خرید</strong></div>
-          <CartPage items={cart} walletBalance={demoWalletBalance + walletLedger.balanceAdjustment} onChangeQuantity={changeCartQuantity} onRemove={removeFromCart} onBrowse={() => { setCartNotice(''); setActiveNav('خدمات') }} onDemoPayment={completeDemoPayment} />
+          <CartPage items={cart} walletBalance={apiWalletBalance} onChangeQuantity={changeCartQuantity} onRemove={removeFromCart} onBrowse={() => { setCartNotice(''); setActiveNav('خدمات') }} onCheckout={completeDemoPayment} />
         </main>
       ) : activeNav === 'خانه' ? (
         <HomeLandingPage catalog={catalog} onNavigate={setActiveNav} />
@@ -3969,10 +3852,16 @@ function App() {
           <section className="dashboard">
             {activeNav !== 'خانه' && activeNav !== 'حساب کاربری' ? (
               <SectionPage section={activeNav} role={role} events={events} catalog={catalog} onOpenService={openEventService} onOpenContact={openSupportConversations} contactInfo={contactInfo} walletBalance={demoWalletBalance} />
+            ) : displayedActivePage === 'داشبورد' && accountUser ? (
+              <ApiWorkspace page="داشبورد" accountUser={accountUser!} catalog={catalog} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} />
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} demoOrders={demoOrders} />
+            ) : ['سفارشات', 'سفارشات چاپ', 'کیف پول', 'گفتگوها', 'حساب من', 'کاربران', 'اپراتورها', 'مدیران'].includes(displayedActivePage)
+              || (displayedActivePage === 'تنظیمات' && role !== 'admin')
+              || displayedActivePage === 'چت همکاران' ? (
+              <ApiWorkspace page={displayedActivePage} accountUser={accountUser!} catalog={catalog} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} />
             ) : (
-              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={setSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} operatorAlertOrderId={operatorAlertOrderId} onStopOperatorAlert={acknowledgeOperatorAlert} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onDeferDemoConversation={deferDemoConversation} onRateDemoConversation={submitDemoOperatorRating} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
+              <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={updateSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} operatorAlertOrderId={operatorAlertOrderId} onStopOperatorAlert={acknowledgeOperatorAlert} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onDeferDemoConversation={deferDemoConversation} onRateDemoConversation={submitDemoOperatorRating} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
             )}
           </section>
         </div>
@@ -4292,6 +4181,16 @@ function PrintCopyPage({
     const selectedFiles = Array.from(event.currentTarget.files ?? [])
     if (selectedFiles.length === 0) return
 
+    if (files.length + selectedFiles.length > 5) {
+      setFileError('حداکثر ۵ فایل برای هر سفارش قابل ارسال است.')
+      event.currentTarget.value = ''
+      return
+    }
+    if (selectedFiles.some((selectedFile) => selectedFile.size > 10 * 1024 * 1024)) {
+      setFileError('حجم هر فایل نباید بیشتر از ۱۰ مگابایت باشد.')
+      event.currentTarget.value = ''
+      return
+    }
     const invalidFiles = selectedFiles.filter((selectedFile) => {
       const extension = selectedFile.name.split('.').pop()?.toLocaleLowerCase('en-US')
       return !extension || !['pdf', 'jpg', 'jpeg', 'png'].includes(extension)
@@ -4349,15 +4248,17 @@ function PrintCopyPage({
         totalPrice: orderTotal,
       }, files)
       if (!orderId) {
-        setOrderNotice('ثبت سفارش آزمایشی انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کن.')
+        setOrderNotice('ثبت سفارش از سرور انجام نشد؛ دوباره تلاش کن.')
         return
       }
 
       setSubmittedOrderId(orderId)
-      setOrderNotice(`سفارش آزمایشی ${orderId} ثبت شد؛ پرداخت واقعی انجام نشده است.`)
+      setOrderNotice(paymentMethod === 'wallet'
+        ? `سفارش ${orderId} ثبت شد و پرداخت آن از کیف پول انجام شد.`
+        : `سفارش ${orderId} ثبت شد؛ در صورت تکمیل‌نشدن پرداخت، از صفحهٔ سفارش‌های چاپ ادامه دهید.`)
     } catch (error) {
-      console.error('Could not submit the demo print order.', error)
-      setOrderNotice('ثبت سفارش آزمایشی انجام نشد؛ دوباره تلاش کن.')
+      console.error('Could not submit the print order.', error)
+      setOrderNotice(error instanceof Error ? error.message : 'ثبت سفارش از سرور انجام نشد؛ دوباره تلاش کن.')
     } finally {
       setIsSubmitting(false)
     }
@@ -4657,9 +4558,9 @@ function PrintCopyPage({
             </div>
             <button className="primary-button print-submit-button" type="submit" form="print-copy-order-form" disabled={submittedOrderId !== null || isSubmitting}>
               <Icon name={submittedOrderId ? 'check' : 'arrow'} size={16} />
-              {submittedOrderId ? 'سفارش ثبت شد' : isSubmitting ? 'در حال ثبت سفارش...' : 'ثبت سفارش آزمایشی'}
+              {submittedOrderId ? 'سفارش ثبت شد' : isSubmitting ? 'در حال ثبت سفارش...' : 'ثبت و پرداخت سفارش'}
             </button>
-            <p><Icon name="lock" size={13} /> این ثبت آزمایشی است؛ پرداخت واقعی انجام نمی‌شود.</p>
+            <p><Icon name="lock" size={13} /> فایل‌ها به‌صورت امن بارگذاری و قیمت نهایی توسط سرور محاسبه می‌شود.</p>
           </section>
         </aside>
       </div>
@@ -4941,19 +4842,20 @@ function CartPage({
   onChangeQuantity,
   onRemove,
   onBrowse,
-  onDemoPayment,
+  onCheckout,
 }: {
   items: CartItem[]
   walletBalance: number
   onChangeQuantity: (serviceId: string, change: number) => void
   onRemove: (serviceId: string) => void
   onBrowse: () => void
-  onDemoPayment: (paymentMethod: PaymentMethod) => boolean
+  onCheckout: (paymentMethod: PaymentMethod) => Promise<void>
 }) {
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
   const [paymentError, setPaymentError] = useState('')
   const [paymentChoiceError, setPaymentChoiceError] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const totalQuantity = items.reduce((total, item) => total + item.quantity, 0)
   const totalPrice = items.reduce((total, item) => total + item.price * item.quantity, 0)
   const formatPrice = (price: number) => new Intl.NumberFormat('fa-IR').format(price)
@@ -5026,7 +4928,7 @@ function CartPage({
                 {paymentChoiceError && <p className="user-form-error" role="alert">{paymentChoiceError}</p>}
               </div>
               <div className="cart-total"><span>مبلغ کل</span><strong>{formatPrice(totalPrice)} <small>ریال</small></strong></div>
-              <p>این پرداخت فقط برای آزمایش مسیر سفارش است و هیچ پولی جابه‌جا نمی‌شود.</p>
+              <p>مبلغ نهایی از قیمت‌های سرور محاسبه می‌شود. پرداخت کارتی پس از تأیید شما به درگاه زرین‌پال منتقل خواهد شد.</p>
               <button className="primary-button cart-pay-button" type="button" onClick={() => {
                 if (!paymentMethod) {
                   setPaymentChoiceError('لطفاً روش پرداخت را انتخاب کنید.')
@@ -5045,20 +4947,26 @@ function CartPage({
         }}>
           <section className="category-delete-dialog payment-unavailable-dialog" role="dialog" aria-modal="true" aria-labelledby="payment-unavailable-title">
             <span className="feature-icon violet payment-unavailable-icon"><Icon name="wallet" size={21} /></span>
-            <h3 id="payment-unavailable-title">پرداخت آزمایشی</h3>
-            <p>با تأیید این مرحله، سفارش به‌صورت آزمایشی ثبت می‌شود و یک گفت‌وگوی اختصاصی با اپراتور برای کل سبد باز می‌شود. هیچ پرداخت واقعی انجام نمی‌شود.</p>
+            <h3 id="payment-unavailable-title">تأیید سفارش و پرداخت</h3>
+            <p>با تأیید، سفارش در سرور ثبت می‌شود. پرداخت کیف پول از موجودی واقعی شما کسر می‌شود و پرداخت کارتی به درگاه زرین‌پال منتقل خواهد شد.</p>
             <p>روش انتخاب‌شده: {paymentMethod === 'wallet' ? 'کیف پول' : 'کارت بانکی'}</p>
             {paymentError && <p className="user-form-error" role="alert">{paymentError}</p>}
             <div className="category-dialog-actions">
-              <button type="button" className="cancel-delete-button" onClick={() => { setPaymentError(''); setPaymentDialogOpen(false) }}>انصراف</button>
-              <button type="button" className="confirm-delete-button demo-payment-confirm" onClick={() => {
+              <button type="button" className="cancel-delete-button" disabled={isSubmitting} onClick={() => { setPaymentError(''); setPaymentDialogOpen(false) }}>انصراف</button>
+              <button type="button" className="confirm-delete-button demo-payment-confirm" disabled={isSubmitting} onClick={() => {
                 setPaymentError('')
                 if (!paymentMethod) {
                   setPaymentError('لطفاً روش پرداخت را انتخاب کنید.')
                   return
                 }
-                if (!onDemoPayment(paymentMethod)) setPaymentError('ثبت سفارش آزمایشی انجام نشد. دوباره تلاش کنید.')
-              }}>شبیه‌سازی پرداخت موفق</button>
+                setIsSubmitting(true)
+                void onCheckout(paymentMethod).then(() => {
+                  setPaymentDialogOpen(false)
+                }).catch((error: unknown) => {
+                  console.error('Could not complete the order checkout.', error)
+                  setPaymentError(error instanceof Error ? error.message : 'ثبت سفارش انجام نشد؛ دوباره تلاش کنید.')
+                }).finally(() => setIsSubmitting(false))
+              }}>{isSubmitting ? 'در حال ثبت…' : paymentMethod === 'bankCard' ? 'تأیید و رفتن به درگاه' : 'تأیید و پرداخت از کیف پول'}</button>
             </div>
           </section>
         </div>
@@ -8124,19 +8032,19 @@ function PanelPage({
   siteStyle: SiteStyle
   setSiteStyle: (siteStyle: SiteStyle) => void
   colleagueChatSettings: ColleagueChatSettings
-  onSaveColleagueChatSettings: (settings: ColleagueChatSettings) => boolean
+  onSaveColleagueChatSettings: (settings: ColleagueChatSettings) => boolean | Promise<boolean>
   supportPageCode: string
-  onSaveSupportPageCode: (code: string) => boolean
+  onSaveSupportPageCode: (code: string) => boolean | Promise<boolean>
   onPreviewSupport: () => void
   onOpenGoftinoSupport: () => void
   socialNetworks: SocialNetwork[]
   socialNetworksRevision: number
-  onSaveSocialNetworks: (networks: SocialNetwork[]) => boolean
+  onSaveSocialNetworks: (networks: SocialNetwork[]) => boolean | Promise<boolean>
   contactInfo: ContactInfo
   contactInfoRevision: number
-  onSaveContactInfo: (info: ContactInfo) => boolean
+  onSaveContactInfo: (info: ContactInfo) => boolean | Promise<boolean>
   printSettings: PrintSettings
-  onSavePrintSettings: (settings: PrintSettings) => boolean
+  onSavePrintSettings: (settings: PrintSettings) => boolean | Promise<boolean>
   addCategory: (category: CatalogCategory) => Promise<CatalogCategory>
   addService: (service: CatalogService) => Promise<void>
   updateCategory: (category: CatalogCategory) => Promise<void>
@@ -9589,16 +9497,40 @@ function AdminUserDialog({ onClose, onSave, initialUser, entityLabel }: {
   )
 }
 
+type EditableAccountProfile = {
+  fullName: string | null
+  phone: string
+  email: string | null
+  nationalCode: string | null
+  birthDate: string | null
+  gender: 'FEMALE' | 'MALE' | 'UNDISCLOSED' | null
+  address: string | null
+  postalCode: string | null
+  createdAt?: string
+}
+
 function ProfileSettings({ role, avatarImage, onAvatarChange }: {
   role: Role
   avatarImage: string
   onAvatarChange: (image: string | null) => boolean
 }) {
-  const displayName = role === 'admin' ? 'آرمان رضایی' : role === 'operator' ? 'سارا احمدی' : 'نگار محمدی'
-  const [birthDate, setBirthDate] = useState('')
-  const [gender, setGender] = useState<AdminUserGender | ''>('')
+  const [profile, setProfile] = useState<EditableAccountProfile | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const [feedback, setFeedback] = useState<{ message: string; isError: boolean } | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
   const [avatarError, setAvatarError] = useState('')
   const profileImageInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let active = true
+    void apiRequest<EditableAccountProfile>('/me').then((result) => {
+      if (active) setProfile(result)
+    }).catch((cause: unknown) => {
+      console.error('Could not load the account profile.', cause)
+      if (active) setLoadError(cause instanceof Error ? cause.message : '?????? ??????? ???? ????? ???.')
+    })
+    return () => { active = false }
+  }, [])
 
   const handleProfileImageChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0]
@@ -9608,43 +9540,83 @@ function ProfileSettings({ role, avatarImage, onAvatarChange }: {
     setAvatarError('')
     try {
       const image = await createProfileImage(file)
-      if (!onAvatarChange(image)) setAvatarError('ذخیرهٔ عکس ناموفق بود. فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+      if (!onAvatarChange(image)) setAvatarError('?????? ??? ?????? ???. ???? ?????????? ?????? ?? ????? ????.')
     } catch (error) {
       console.error('Could not process the selected profile image.', error)
-      setAvatarError(error instanceof Error ? error.message : 'آماده‌سازی عکس ناموفق بود.')
+      setAvatarError(error instanceof Error ? error.message : '?????????? ??? ?????? ???.')
     }
   }
 
+  const updateProfile = <K extends keyof EditableAccountProfile>(key: K, value: EditableAccountProfile[K]) => {
+    setProfile((current) => current ? { ...current, [key]: value } : current)
+    setFeedback(null)
+  }
+
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!profile) return
+    setIsSaving(true)
+    setFeedback(null)
+    try {
+      const updated = await apiRequest<EditableAccountProfile>('/me', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fullName: profile.fullName?.trim(),
+          email: profile.email?.trim() || null,
+          nationalCode: profile.nationalCode?.trim() || null,
+          birthDate: profile.birthDate ? profile.birthDate.slice(0, 10) : null,
+          gender: profile.gender,
+          address: profile.address?.trim() || null,
+          postalCode: profile.postalCode?.trim() || null,
+        }),
+      })
+      setProfile(updated)
+      setFeedback({ message: '??????? ???? ?? ???? ????? ??.', isError: false })
+    } catch (cause) {
+      console.error('Could not save the account profile.', cause)
+      setFeedback({ message: cause instanceof Error ? cause.message : '?????? ??????? ???? ????? ???.', isError: true })
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  if (loadError) return <p className="catalog-feedback error" role="alert">{loadError}</p>
+  if (!profile) return <p role="status">?? ??? ?????? ??????? ?????</p>
+
+  const initials = profile.fullName?.trim().charAt(0) || (role === 'admin' ? '?' : role === 'operator' ? '?' : '?')
+  const joinedLabel = profile.createdAt ? formatPersianDate(profile.createdAt) : '?'
+
   return (
-    <div className="panel settings-panel">
+    <form className="panel settings-panel" onSubmit={(event) => void saveProfile(event)}>
       <div className="settings-avatar">
-        <span className={`avatar avatar-${role}`}>{avatarImage ? <img src={avatarImage} alt="" /> : role === 'admin' ? 'ا' : role === 'operator' ? 'س' : 'ن'}</span>
-        <div><strong>{displayName}</strong><small>عضو از آبان ۱۴۰۳</small></div>
+        <span className={`avatar avatar-${role}`}>{avatarImage ? <img src={avatarImage} alt="" /> : initials}</span>
+        <div><strong>{profile.fullName || '??? ??? ????'}</strong><small>????? ?? {joinedLabel}</small></div>
         <div className="profile-avatar-actions">
-          <input ref={profileImageInputRef} type="file" accept="image/jpeg,image/png,image/webp" aria-label="انتخاب عکس پروفایل" hidden onChange={handleProfileImageChange} />
-          <button type="button" className="text-button" onClick={() => profileImageInputRef.current?.click()}>{avatarImage ? 'تغییر تصویر' : 'افزودن تصویر'}</button>
+          <input ref={profileImageInputRef} type="file" accept="image/jpeg,image/png,image/webp" aria-label="?????? ??? ???????" hidden onChange={handleProfileImageChange} />
+          <button type="button" className="text-button" onClick={() => profileImageInputRef.current?.click()}>{avatarImage ? '????? ?????' : '?????? ?????'}</button>
           {avatarImage && <button type="button" className="text-button" onClick={() => {
             setAvatarError('')
-            if (!onAvatarChange(null)) setAvatarError('حذف عکس ذخیره نشد. دوباره تلاش کنید.')
-          }}>حذف تصویر</button>}
+            if (!onAvatarChange(null)) setAvatarError('??? ??? ????? ???. ?????? ???? ????.')
+          }}>??? ?????</button>}
         </div>
       </div>
       {avatarError && <p className="user-form-error" role="alert">{avatarError}</p>}
+      <p className="colleague-chat-settings-note">??????? ???? ???? ?? ???? ????? ??????? ????? ??????? ????? ??? ?? ???? ?????? ??????? ??????.</p>
       <div className="profile-fields-grid">
         <label className="settings-field">
-          <span>نام و نام خانوادگی</span>
-          <input autoComplete="name" defaultValue={displayName} required maxLength={100} />
+          <span>??? ? ??? ????????</span>
+          <input autoComplete="name" value={profile.fullName ?? ''} onChange={(event) => updateProfile('fullName', event.target.value)} required maxLength={120} />
         </label>
         <label className="settings-field">
-          <span>شماره همراه</span>
-          <input type="tel" inputMode="tel" autoComplete="tel" defaultValue={role === 'user' ? demoUserPhone : ''} required maxLength={20} />
+          <span>????? ?????</span>
+          <input type="tel" inputMode="tel" autoComplete="tel" value={profile.phone} disabled />
         </label>
         <label className="settings-field">
-          <span>کد ملی</span>
-          <input inputMode="numeric" autoComplete="off" placeholder="۱۰ رقم" required maxLength={10} />
+          <span>?? ???</span>
+          <input inputMode="numeric" autoComplete="off" placeholder="?? ???" value={profile.nationalCode ?? ''} onChange={(event) => updateProfile('nationalCode', event.target.value || null)} maxLength={10} />
         </label>
         <label className="settings-field">
-          <span>تاریخ تولد <small>(اختیاری)</small></span>
+          <span>????? ???? <small>(???????)</small></span>
           <DatePicker
             containerClassName="event-date-picker"
             calendar={persian}
@@ -9653,15 +9625,15 @@ function ProfileSettings({ role, avatarImage, onAvatarChange }: {
             calendarPosition="bottom-right"
             maxDate={maxBirthDate}
             onOpenPickNewDate={false}
-            value={birthDate ? dateFromIso(birthDate) : ''}
-            onChange={(date) => setBirthDate(date ? dateToIso(date.toDate()) : '')}
+            value={profile.birthDate ? dateFromIso(profile.birthDate) : ''}
+            onChange={(date) => updateProfile('birthDate', date ? dateToIso(date.toDate()) : null)}
             render={(_, openCalendar) => (
               <input
                 type="text"
                 className="event-date-input"
-                aria-label="تاریخ تولد (شمسی، اختیاری)"
-                value={birthDate ? formatPersianDateInput(birthDate) : ''}
-                placeholder="انتخاب تاریخ شمسی"
+                aria-label="????? ???? (????? ???????)"
+                value={profile.birthDate ? formatPersianDateInput(profile.birthDate) : ''}
+                placeholder="?????? ????? ????"
                 onClick={openCalendar}
                 onFocus={openCalendar}
                 readOnly
@@ -9670,32 +9642,35 @@ function ProfileSettings({ role, avatarImage, onAvatarChange }: {
           />
         </label>
         <label className="settings-field">
-          <span>جنسیت <small>(اختیاری)</small></span>
-          <select value={gender} onChange={(event) => {
+          <span>????? <small>(???????)</small></span>
+          <select value={profile.gender ?? ''} onChange={(event) => {
             const value = event.target.value
-            setGender(value === 'female' || value === 'male' || value === 'undisclosed' ? value : '')
+            updateProfile('gender', value === 'FEMALE' || value === 'MALE' || value === 'UNDISCLOSED' ? value : null)
           }}>
-            <option value="">انتخاب نشده</option>
-            <option value="female">زن</option>
-            <option value="male">مرد</option>
-            <option value="undisclosed">ترجیح می‌دهم نگویم</option>
+            <option value="">?????? ????</option>
+            <option value="FEMALE">??</option>
+            <option value="MALE">???</option>
+            <option value="UNDISCLOSED">????? ?????? ?????</option>
           </select>
         </label>
         <label className="settings-field">
-          <span>ایمیل <small>(اختیاری)</small></span>
-          <input type="email" autoComplete="email" defaultValue={role === 'user' ? 'negar@email.com' : ''} maxLength={254} />
+          <span>????? <small>(???????)</small></span>
+          <input type="email" autoComplete="email" value={profile.email ?? ''} onChange={(event) => updateProfile('email', event.target.value || null)} maxLength={254} />
         </label>
         <label className="settings-field profile-address-field">
-          <span>نشانی</span>
-          <textarea autoComplete="street-address" rows={3} required maxLength={500} placeholder="نشانی کامل محل سکونت" />
+          <span>?????</span>
+          <textarea autoComplete="street-address" rows={3} value={profile.address ?? ''} onChange={(event) => updateProfile('address', event.target.value || null)} maxLength={1000} />
         </label>
         <label className="settings-field">
-          <span>کد پستی</span>
-          <input inputMode="numeric" autoComplete="postal-code" placeholder="۱۰ رقم" required maxLength={10} />
+          <span>?? ????</span>
+          <input inputMode="numeric" autoComplete="postal-code" value={profile.postalCode ?? ''} onChange={(event) => updateProfile('postalCode', event.target.value || null)} maxLength={10} />
         </label>
       </div>
-      <button className="primary-button settings-save">ذخیره تغییرات</button>
-    </div>
+      <div className="sms-settings-actions">
+        <button className="primary-button settings-save" type="submit" disabled={isSaving}><Icon name="check" size={16} />{isSaving ? '?? ??? ??????' : '????? ???????'}</button>
+        {feedback && <p className={`catalog-feedback ${feedback.isError ? 'error' : 'success'}`} role={feedback.isError ? 'alert' : 'status'}>{feedback.message}</p>}
+      </div>
+    </form>
   )
 }
 
@@ -9902,7 +9877,7 @@ function EventManager({
 
 function SocialNetworksSettingsPage({ networks, onSave }: {
   networks: SocialNetwork[]
-  onSave: (networks: SocialNetwork[]) => boolean
+  onSave: (networks: SocialNetwork[]) => boolean | Promise<boolean>
 }) {
   const [drafts, setDrafts] = useState<SocialNetwork[]>(networks)
   const [error, setError] = useState('')
@@ -9921,7 +9896,7 @@ function SocialNetworksSettingsPage({ networks, onSave }: {
     setSuccess('')
   }
 
-  const save = () => {
+  const save = async () => {
     const normalized = drafts.map((network) => ({ ...network, url: network.url.trim() }))
     if (normalized.some((network) => !isHttpUrl(network.url))) {
       setError('برای هر شبکه، لینک معتبر با شروع http:// یا https:// وارد کنید.')
@@ -9933,8 +9908,8 @@ function SocialNetworksSettingsPage({ networks, onSave }: {
       setSuccess('')
       return
     }
-    if (!onSave(normalized)) {
-      setError('ذخیره‌سازی انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+    if (!await onSave(normalized)) {
+      setError('ذخیره‌سازی روی سرور انجام نشد؛ دوباره تلاش کنید.')
       setSuccess('')
       return
     }
@@ -9994,13 +9969,13 @@ function SocialNetworksSettingsPage({ networks, onSave }: {
 
 function ContactInfoSettingsPage({ info, onSave }: {
   info: ContactInfo
-  onSave: (info: ContactInfo) => boolean
+  onSave: (info: ContactInfo) => boolean | Promise<boolean>
 }) {
   const [draft, setDraft] = useState<ContactInfo>(info)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  const save = () => {
+  const save = async () => {
     const normalized = {
       address: draft.address.trim(),
       phone: draft.phone.trim(),
@@ -10022,8 +9997,8 @@ function ContactInfoSettingsPage({ info, onSave }: {
       setSuccess('')
       return
     }
-    if (!onSave(normalized)) {
-      setError('ذخیرهٔ اطلاعات تماس انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
+    if (!await onSave(normalized)) {
+      setError('ذخیرهٔ اطلاعات تماس روی سرور انجام نشد؛ دوباره تلاش کنید.')
       setSuccess('')
       return
     }
@@ -10102,19 +10077,19 @@ function AdminSettingsPage({
   siteStyle: SiteStyle
   setSiteStyle: (siteStyle: SiteStyle) => void
   colleagueChatSettings: ColleagueChatSettings
-  onSaveColleagueChatSettings: (settings: ColleagueChatSettings) => boolean
+  onSaveColleagueChatSettings: (settings: ColleagueChatSettings) => boolean | Promise<boolean>
   supportPageCode: string
-  onSaveSupportPageCode: (code: string) => boolean
+  onSaveSupportPageCode: (code: string) => boolean | Promise<boolean>
   onPreviewSupport: () => void
   onOpenGoftinoSupport: () => void
   socialNetworks: SocialNetwork[]
   socialNetworksRevision: number
-  onSaveSocialNetworks: (networks: SocialNetwork[]) => boolean
+  onSaveSocialNetworks: (networks: SocialNetwork[]) => boolean | Promise<boolean>
   contactInfo: ContactInfo
   contactInfoRevision: number
-  onSaveContactInfo: (info: ContactInfo) => boolean
+  onSaveContactInfo: (info: ContactInfo) => boolean | Promise<boolean>
   printSettings: PrintSettings
-  onSavePrintSettings: (settings: PrintSettings) => boolean
+  onSavePrintSettings: (settings: PrintSettings) => boolean | Promise<boolean>
   role: Role
   profileImage: string
   onProfileImageChange: (image: string | null) => boolean
@@ -10193,7 +10168,7 @@ function AdminSettingsPage({
 
 function PrintSettingsPage({ settings, onSave }: {
   settings: PrintSettings
-  onSave: (settings: PrintSettings) => boolean
+  onSave: (settings: PrintSettings) => boolean | Promise<boolean>
 }) {
   const [mode, setMode] = useState<PrintMode>('blackAndWhite')
   const [selectedPaperId, setSelectedPaperId] = useState<PrintPaperId | null>(null)
@@ -10240,7 +10215,7 @@ function PrintSettingsPage({ settings, onSave }: {
     setFeedback(null)
   }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!selectedPaperId) return
 
@@ -10274,7 +10249,13 @@ function PrintSettingsPage({ settings, onSave }: {
         },
       },
     }
-    if (!onSave(nextSettings)) {
+    let saved = false
+    try {
+      saved = await onSave(nextSettings)
+    } catch (error) {
+      console.error('Could not persist print prices.', error)
+    }
+    if (!saved) {
       setFeedback({ message: 'ذخیره تنظیمات انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.', isError: true })
       return
     }
@@ -10380,15 +10361,15 @@ function PrintSettingsPage({ settings, onSave }: {
 
 function ColleagueChatSettingsPage({ settings, onSave }: {
   settings: ColleagueChatSettings
-  onSave: (settings: ColleagueChatSettings) => boolean
+  onSave: (settings: ColleagueChatSettings) => boolean | Promise<boolean>
 }) {
   const [draft, setDraft] = useState(settings)
   const [feedback, setFeedback] = useState<{ message: string; isError: boolean } | null>(null)
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!onSave(draft)) {
-      setFeedback({ message: 'ذخیره تنظیمات انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.', isError: true })
+    if (!await onSave(draft)) {
+      setFeedback({ message: 'ذخیرهٔ تنظیمات روی سرور انجام نشد.', isError: true })
       return
     }
 
@@ -10462,7 +10443,7 @@ function ColleagueChatSettingsPage({ settings, onSave }: {
 
 function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
   code: string
-  onSave: (code: string) => boolean
+  onSave: (code: string) => boolean | Promise<boolean>
   onPreview: () => void
   onOpenGoftino: () => void
 }) {
@@ -10470,9 +10451,9 @@ function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
   const [draft, setDraft] = useState(code)
   const [feedback, setFeedback] = useState<{ message: string; isError: boolean } | null>(null)
 
-  const saveDraft = (): boolean => {
-    if (!onSave(draft)) {
-      setFeedback({ message: 'ذخیرهٔ کد انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.', isError: true })
+  const saveDraft = async (): Promise<boolean> => {
+    if (!await onSave(draft)) {
+      setFeedback({ message: 'ذخیرهٔ کد روی سرور انجام نشد.', isError: true })
       return false
     }
 
@@ -10480,13 +10461,13 @@ function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
     return true
   }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    saveDraft()
+    await saveDraft()
   }
 
-  const handlePreview = () => {
-    if (saveDraft()) onPreview()
+  const handlePreview = async () => {
+    if (await saveDraft()) onPreview()
   }
 
   return (
@@ -10540,200 +10521,60 @@ function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
   )
 }
 
-function SmsOtpSettingsPage() {
-  const [draft, setDraft] = useState<SmsOtpSettings>(loadSmsOtpSettings)
-  const [feedback, setFeedback] = useState<{ message: string; isError: boolean } | null>(null)
-  const previewCode = new Intl.NumberFormat('fa-IR', { useGrouping: false }).format(Number('123456'.slice(0, draft.codeLength)))
+function ServerIntegrationSettingsPage({ kind }: { kind: 'payment' | 'sms' }) {
+  const [status, setStatus] = useState<{
+    payment: { provider: string; configured: boolean }
+    sms: { driver: string; configured: boolean }
+    email: { driver: string; configured: boolean }
+  } | null>(null)
+  const [error, setError] = useState('')
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!draft.otpTemplate.includes('{{code}}')) {
-      setFeedback({ message: 'متن پیامک باید جای‌نگهدار {{code}} را داشته باشد.', isError: true })
-      return
-    }
+  useEffect(() => {
+    let active = true
+    void apiRequest<{
+      payment: { provider: string; configured: boolean }
+      sms: { driver: string; configured: boolean }
+      email: { driver: string; configured: boolean }
+    }>('/admin/integration-status').then((nextStatus) => {
+      if (active) setStatus(nextStatus)
+    }).catch((cause: unknown) => {
+      console.error('Could not load server integration status.', cause)
+      if (active) setError(cause instanceof Error ? cause.message : 'وضعیت اتصال از سرور دریافت نشد.')
+    })
+    return () => { active = false }
+  }, [])
 
-    try {
-      localStorage.setItem(smsOtpStorageKey, JSON.stringify(draft))
-      setFeedback({ message: 'تنظیمات نمایشی پیامک و OTP در این مرورگر ذخیره شد.', isError: false })
-    } catch (error) {
-      console.error('Could not save demo SMS OTP settings.', error)
-      setFeedback({ message: 'ذخیره تنظیمات انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کنید.', isError: true })
-    }
-  }
+  const configured = kind === 'payment' ? status?.payment.configured : status?.sms.configured
+  const driver = kind === 'payment' ? status?.payment.provider : status?.sms.driver
+  const title = kind === 'payment' ? 'درگاه پرداخت زرین‌پال' : 'پنل پیامکی ورود'
+  const configuredLabel = kind === 'payment' ? 'شناسهٔ پذیرنده در تنظیمات سرور ثبت شده است.' : 'درایور پیامک در تنظیمات سرور فعال است.'
 
   return (
-    <section className="panel appearance-panel print-settings-panel sms-settings-panel">
-      <div className="panel-heading sms-settings-heading">
+    <section className="panel appearance-panel print-settings-panel">
+      <div className="panel-heading">
         <div className="catalog-manager-heading">
-          <span className="metric-icon purple"><Icon name="phone" size={19} /></span>
-          <div><h2>تنظیمات پنل پیامکی</h2><p>ارائه‌دهندهٔ پیامک و سیاست کد یک‌بارمصرف ورود را مدیریت کنید.</p></div>
+          <span className="metric-icon purple"><Icon name={kind === 'payment' ? 'wallet' : 'phone'} size={19} /></span>
+          <div><h2>{title}</h2><p>وضعیت اتصال از پیکربندی امن سرور خوانده می‌شود؛ کلید یا رمز محرمانه در مرورگر ذخیره نمی‌شود.</p></div>
         </div>
-        <span className={`sms-connection-status ${draft.enabled ? 'enabled' : ''}`}>
-          <i />
-          {draft.enabled ? 'فعال در حالت نمایشی' : 'غیرفعال'}
-        </span>
       </div>
-
-      <div className="sms-security-note" role="note">
-        <Icon name="lock" size={18} />
-        <p><strong>اطلاعات محرمانه امن می‌ماند</strong><span>اتصال ارسال پیامک هنوز به بک‌اند وصل نیست. کلید API را در این صفحه وارد نکنید؛ پس از آماده‌شدن سرور، آن را در متغیر محیطی امن ثبت کنید.</span></p>
-      </div>
-
-      <form className="sms-settings-form" onSubmit={handleSubmit}>
-        <label className="colleague-chat-setting-toggle sms-enabled-toggle">
-          <input
-            type="checkbox"
-            checked={draft.enabled}
-            onChange={(event) => {
-              const enabled = event.currentTarget.checked
-              setDraft((current) => ({ ...current, enabled }))
-              setFeedback(null)
-            }}
-          />
-          <span className="colleague-chat-setting-switch" aria-hidden="true"><i /></span>
-          <span className="colleague-chat-setting-copy">
-            <strong>فعال‌سازی ورود با رمز یک‌بارمصرف پیامکی</strong>
-            <small>این گزینه فقط تنظیمات ورود را ذخیره می‌کند و تا اتصال بک‌اند پیامک واقعی نمی‌فرستد.</small>
-          </span>
-        </label>
-
-        <div className="sms-settings-grid">
-          <label className="settings-field">
-            پنل پیامکی
-            <select
-              value={draft.provider}
-              onChange={(event) => {
-                const provider = smsProviderOptions.find((item) => item.id === event.currentTarget.value)
-                if (!provider) return
-                setDraft((current) => ({ ...current, provider: provider.id }))
-                setFeedback(null)
-              }}
-            >
-              {smsProviderOptions.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
-            </select>
-            <small>برای پنل‌های دیگر، «سایر پنل‌ها / اتصال اختصاصی» را انتخاب کنید.</small>
-          </label>
-          <label className="settings-field">
-            شناسه یا نام کاربری پنل (اختیاری)
-            <input
-              type="text"
-              autoComplete="off"
-              value={draft.accountId}
-              maxLength={100}
-              onChange={(event) => { setDraft((current) => ({ ...current, accountId: event.target.value })); setFeedback(null) }}
-              placeholder="شناسهٔ حساب یا نام کاربری"
-            />
-          </label>
-          <label className="settings-field">
-            شمارهٔ فرستنده (اختیاری)
-            <input
-              type="text"
-              inputMode="tel"
-              dir="ltr"
-              autoComplete="off"
-              value={draft.senderNumber}
-              maxLength={30}
-              onChange={(event) => { setDraft((current) => ({ ...current, senderNumber: event.target.value })); setFeedback(null) }}
-              placeholder="مثلاً ۱۰۰۰xxxx"
-            />
-          </label>
-        </div>
-
-        <div className="sms-otp-section-heading">
-          <span className="metric-icon blue"><Icon name="lock" size={17} /></span>
-          <div><h3>ورود با رمز یک‌بارمصرف (OTP)</h3><p>طول کد، اعتبار و محدودیت درخواست را تنظیم کنید.</p></div>
-        </div>
-        <div className="sms-settings-grid sms-otp-options">
-          <label className="settings-field">
-            طول کد ورود
-            <select
-              value={draft.codeLength}
-              onChange={(event) => {
-                const value = Number(event.currentTarget.value)
-                if (value === 4 || value === 5 || value === 6) setDraft((current) => ({ ...current, codeLength: value }))
-                setFeedback(null)
-              }}
-            >
-              <option value={4}>۴ رقم</option>
-              <option value={5}>۵ رقم</option>
-              <option value={6}>۶ رقم</option>
-            </select>
-          </label>
-          <label className="settings-field">
-            اعتبار کد
-            <select
-              value={draft.expiresMinutes}
-              onChange={(event) => {
-                const value = Number(event.currentTarget.value)
-                if (value === 1 || value === 2 || value === 5 || value === 10) setDraft((current) => ({ ...current, expiresMinutes: value }))
-                setFeedback(null)
-              }}
-            >
-              <option value={1}>۱ دقیقه</option>
-              <option value={2}>۲ دقیقه</option>
-              <option value={5}>۵ دقیقه</option>
-              <option value={10}>۱۰ دقیقه</option>
-            </select>
-          </label>
-          <label className="settings-field">
-            فاصلهٔ ارسال مجدد
-            <select
-              value={draft.resendWaitSeconds}
-              onChange={(event) => {
-                const value = Number(event.currentTarget.value)
-                if (value === 30 || value === 60 || value === 90) setDraft((current) => ({ ...current, resendWaitSeconds: value }))
-                setFeedback(null)
-              }}
-            >
-              <option value={30}>۳۰ ثانیه</option>
-              <option value={60}>۶۰ ثانیه</option>
-              <option value={90}>۹۰ ثانیه</option>
-            </select>
-          </label>
-          <label className="settings-field">
-            حداکثر تلاش برای ورود
-            <select
-              value={draft.maxAttempts}
-              onChange={(event) => {
-                const value = Number(event.currentTarget.value)
-                if (value === 3 || value === 5) setDraft((current) => ({ ...current, maxAttempts: value }))
-                setFeedback(null)
-              }}
-            >
-              <option value={3}>۳ بار</option>
-              <option value={5}>۵ بار</option>
-            </select>
-          </label>
-        </div>
-
-        <label className="settings-field sms-template-field">
-          متن پیامک ورود
-          <textarea
-            value={draft.otpTemplate}
-            maxLength={160}
-            rows={3}
-            onChange={(event) => { setDraft((current) => ({ ...current, otpTemplate: event.target.value })); setFeedback(null) }}
-            placeholder="کد ورود شما: {{code}}"
-            required
-          />
-          <small>برای جایگزینی خودکار کد، عبارت {'{{code}}'} را در متن نگه دارید.</small>
-        </label>
-
-        <div className="sms-template-preview">
-          <span className="sms-preview-label">پیش‌نمایش پیام</span>
-          <p>{draft.otpTemplate.replace(/\{\{code\}\}/g, previewCode)}</p>
-          <small>نمونهٔ کد {previewCode}</small>
-        </div>
-
-        <div className="sms-settings-actions">
-          <button className="primary-button settings-save" type="submit"><Icon name="check" size={16} />ذخیره تنظیمات</button>
-          {feedback && <p className={`catalog-feedback ${feedback.isError ? 'error' : 'success'}`} role={feedback.isError ? 'alert' : 'status'}>{feedback.message}</p>}
-        </div>
-      </form>
-
-      <p className="colleague-chat-settings-note">تنظیمات غیرمحرمانه فقط در همین مرورگر ذخیره می‌شوند. ارسال واقعی OTP به اتصال سرور، نگهداری امن کلید API و محدودسازی درخواست‌ها نیاز دارد.</p>
+      {error && <p className="catalog-feedback error" role="alert">{error}</p>}
+      {!status && !error && <p role="status">در حال بررسی وضعیت اتصال…</p>}
+      {status && configured !== undefined && <div className="api-integration-status">
+        <strong className={configured ? 'configured' : 'not-configured'}>{configured ? 'پیکربندی شده' : 'پیکربندی نشده'}</strong>
+        <p>{configured ? configuredLabel : kind === 'payment'
+          ? 'برای فعال‌شدن پرداخت، شناسهٔ پذیرندهٔ زرین‌پال را در متغیر ZARINPAL_MERCHANT_ID سرور تنظیم و سرویس API را راه‌اندازی مجدد کنید.'
+          : 'برای ارسال پیامک، SMS_DRIVER و متغیرهای محرمانهٔ سرویس پیامکی را در محیط سرور تنظیم کنید.'}</p>
+        <small>درایور سرور: {driver}</small>
+        {kind === 'payment' && <p>بازپرداخت کارت بانکی باید ابتدا در پنل درگاه انجام شود؛ سپس مدیر می‌تواند شناسهٔ مرجع را در سفارش ثبت کند.</p>}
+        {kind === 'sms' && <p>تنظیمات OTP و کلیدهای ارائه‌دهنده فقط از متغیرهای امن سرور مدیریت می‌شوند. وضعیت پیکربندی، موفقیت تحویل پیام را تضمین نمی‌کند.</p>}
+        {kind === 'sms' && <p>ایمیل OTP: {status.email.configured ? 'پیکربندی شده' : 'پیکربندی نشده'} (درایور: {status.email.driver})</p>}
+      </div>}
     </section>
   )
+}
+
+function SmsOtpSettingsPage() {
+  return <ServerIntegrationSettingsPage kind='sms' />
 }
 
 function OperatorPayslipPage() {
@@ -11439,299 +11280,9 @@ function AdminReportsPage() {
 }
 
 function PaymentGatewaySettingsPage() {
-  const [settings, setSettings] = useState<PaymentGatewaySettings>(loadPaymentGatewaySettings)
-  const [isDirty, setIsDirty] = useState(false)
-  const [activeTab, setActiveTab] = useState<'overview' | 'settings' | 'transactions'>('overview')
-  const [transactions, setTransactions] = useState<DemoPaymentTransaction[]>(() => initialDemoPaymentTransactions.map((transaction) => ({ ...transaction })))
-  const [transactionFilter, setTransactionFilter] = useState<'all' | 'موفق' | 'ناموفق' | 'در انتظار'>('all')
-  const [feedback, setFeedback] = useState('')
-  const numberFormat = new Intl.NumberFormat('fa-IR')
-  const providerLabels: Record<PaymentProvider, string> = { zarinpal: 'زرین‌پال', idpay: 'آیدی‌پی', nextpay: 'نکست‌پی' }
-  const displayAmount = (amount: number) => numberFormat.format(settings.currency === 'IRT' ? Math.round(amount / 10) : amount)
-  const currencyLabel = settings.currency === 'IRR' ? 'ریال' : 'تومان'
-  const successfulTransactions = transactions.filter((transaction) => transaction.status === 'موفق')
-  const totalPaid = successfulTransactions.reduce((sum, transaction) => sum + transaction.amount, 0)
-  const filteredTransactions = transactionFilter === 'all'
-    ? transactions
-    : transactions.filter((transaction) => transaction.status === transactionFilter)
-  const callbackUrl = `https://xcafinet.ir/api/payments/${settings.provider}/callback`
-
-  const updateSettings = (updates: Partial<PaymentGatewaySettings>) => {
-    setSettings((current) => ({ ...current, ...updates }))
-    setIsDirty(true)
-    setFeedback('')
-  }
-
-  const saveSettings = () => {
-    if (!isPaymentGatewaySettings(settings)) {
-      setFeedback('محدودهٔ مبلغ‌ها معتبر نیست؛ حداقل و حداکثر را بررسی کنید.')
-      return
-    }
-
-    try {
-      localStorage.setItem(paymentGatewayStorageKey, JSON.stringify(settings))
-    } catch (error) {
-      console.error('Could not save demo payment gateway settings.', error)
-      setFeedback('ذخیرهٔ تنظیمات انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
-      return
-    }
-
-    setIsDirty(false)
-    setFeedback('تنظیمات نمایشی در همین مرورگر ذخیره شد؛ به درگاه واقعی متصل نیست.')
-  }
-
-  const simulateTransaction = (status: DemoPaymentTransaction['status']) => {
-    const now = new Date()
-    const suffix = now.getTime().toString(36).toUpperCase()
-    const transaction: DemoPaymentTransaction = {
-      id: `TX-DEMO-${suffix}-${transactions.length + 1}`,
-      orderId: `XC-DEMO-${numberFormat.format(transactions.length + 2049)}`,
-      amount: 1250000,
-      status,
-      provider: settings.provider,
-      createdAt: now.toISOString(),
-      trackingCode: `DEMO-${suffix}`,
-    }
-    setTransactions((current) => [transaction, ...current])
-    setFeedback(`تراکنش ${status === 'موفق' ? 'موفق' : status === 'ناموفق' ? 'ناموفق' : 'در انتظار'} به‌صورت آزمایشی ساخته شد؛ هیچ پولی جابه‌جا نشد.`)
-  }
-
-  const exportTransactions = () => {
-    const rows = [
-      ['شناسه', 'سفارش', 'مبلغ', 'واحد', 'وضعیت', 'درگاه', 'کد پیگیری نمایشی', 'زمان'],
-      ...filteredTransactions.map((transaction) => [
-        transaction.id,
-        transaction.orderId,
-        displayAmount(transaction.amount),
-        currencyLabel,
-        transaction.status,
-        providerLabels[transaction.provider],
-        transaction.trackingCode,
-        new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(transaction.createdAt)),
-      ]),
-    ]
-    const csv = rows.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\r\n')
-    let fileUrl = ''
-    let downloadLink: HTMLAnchorElement | null = null
-    try {
-      fileUrl = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
-      downloadLink = document.createElement('a')
-      downloadLink.href = fileUrl
-      downloadLink.download = 'xcafinet-demo-payment-transactions.csv'
-      document.body.appendChild(downloadLink)
-      downloadLink.click()
-      downloadLink.remove()
-      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000)
-      setFeedback('گزارش نمایشی تراکنش‌ها دانلود شد.')
-    } catch (error) {
-      console.error('Could not export demo payment transactions.', error)
-      downloadLink?.remove()
-      if (fileUrl) URL.revokeObjectURL(fileUrl)
-      setFeedback('دانلود گزارش انجام نشد؛ دوباره تلاش کنید.')
-    }
-  }
-
-  return (
-    <section className="payment-gateway-page" aria-labelledby="payment-gateway-heading">
-      <header className="payment-gateway-heading">
-        <div className="payment-gateway-title">
-          <span className="metric-icon purple"><Icon name="wallet" size={19} /></span>
-          <div>
-            <h2 id="payment-gateway-heading">مدیریت درگاه پرداخت</h2>
-            <p>تنظیمات، وضعیت و تراکنش‌های پرداخت سایت</p>
-          </div>
-        </div>
-        <span className={`payment-demo-badge ${settings.enabled ? 'enabled' : ''}`}><i /> {settings.enabled ? 'فعال در حالت نمایشی' : 'اتصال واقعی غیرفعال'}</span>
-      </header>
-
-      <div className="payment-demo-notice" role="note">
-        <Icon name="lock" size={17} />
-        <span>این پنل نمایشی است؛ پرداخت واقعی انجام نمی‌شود. کلید محرمانهٔ درگاه را در مرورگر وارد یا ذخیره نکنید. اتصال واقعی باید از بک‌اند امن و متغیرهای محیطی انجام شود.</span>
-      </div>
-
-      <div className="payment-provider-strip">
-        <div className="payment-provider-mark"><Icon name="wallet" size={19} /></div>
-        <div className="payment-provider-copy"><strong>درگاه انتخاب‌شده: {providerLabels[settings.provider]}</strong><small>حالت {settings.sandbox ? 'آزمایشی (Sandbox)' : 'عملیاتی (Live)'} · {settings.enabled ? 'تنظیم نمایشی فعال است' : 'پرداخت سایت غیرفعال است'}</small></div>
-        <span className={`payment-provider-status ${settings.sandbox ? 'sandbox' : 'live'}`}>{settings.sandbox ? 'SANDBOX' : 'LIVE · فقط نمایشی'}</span>
-      </div>
-
-      <div className="payment-toolbar">
-        <div className="payment-tabs" role="tablist" aria-label="مدیریت درگاه پرداخت">
-          {([
-            { id: 'overview', label: 'نمای کلی', icon: 'chart' },
-            { id: 'settings', label: 'تنظیمات اتصال', icon: 'settings' },
-            { id: 'transactions', label: 'تراکنش‌ها', icon: 'receipt' },
-          ] as const).map((tab) => (
-            <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} className={activeTab === tab.id ? 'active' : ''} onClick={() => { setActiveTab(tab.id); setFeedback('') }}>
-              <Icon name={tab.icon} size={15} /> {tab.label}
-            </button>
-          ))}
-        </div>
-        <div className="payment-toolbar-actions">
-          {activeTab === 'transactions' && <button type="button" className="payment-action-button" onClick={exportTransactions}><Icon name="download" size={15} /> خروجی CSV</button>}
-          {activeTab === 'settings' && <button type="button" className="payment-action-button primary" disabled={!isDirty} onClick={saveSettings}><Icon name="check" size={15} /> ذخیرهٔ تنظیمات</button>}
-        </div>
-      </div>
-      <div className="payment-feedback" aria-live="polite">
-        {isDirty && <span className="payment-unsaved">تغییر ذخیره‌نشده دارید</span>}
-        {feedback && <span role="status">{feedback}</span>}
-      </div>
-
-      {activeTab === 'overview' && (
-        <div className="payment-tab-content" role="tabpanel">
-          <div className="payment-summary-grid">
-            <MetricCard title="تراکنش‌های موفق نمونه" value={numberFormat.format(successfulTransactions.length)} unit=" عدد" change="DEMO" icon="check" tone="mint" note="این تراکنش‌ها واقعی نیستند" />
-            <MetricCard title="مجموع پرداخت موفق نمونه" value={displayAmount(totalPaid)} unit={` ${currencyLabel}`} change="DEMO" icon="wallet" tone="purple" note="مبلغ‌های آزمایشی، بدون جابه‌جایی پول" />
-            <MetricCard title="درگاه فعال در سایت" value="۰" unit=" درگاه" change="OFF" icon="lock" tone="orange" note="برای پرداخت واقعی بک‌اند لازم است" />
-            <MetricCard title="حالت اتصال" value="آزمایشی" unit="" change="SANDBOX" icon="settings" tone="blue" note="وضعیت فعلی این پنل نمایشی است" />
-          </div>
-
-          <div className="payment-overview-grid">
-            <section className="panel payment-status-panel">
-              <div className="payment-panel-heading"><div><h3>وضعیت اتصال</h3><p>خلاصهٔ پیکربندی نمایشی درگاه</p></div><span className="payment-status-pill">بدون اتصال واقعی</span></div>
-              <div className="payment-connection-list">
-                <div><span>درگاه انتخاب‌شده</span><strong>{providerLabels[settings.provider]}</strong></div>
-                <div><span>حالت پرداخت</span><strong>{settings.sandbox ? 'Sandbox (آزمایشی)' : 'Live (نمایشی)'}</strong></div>
-                <div><span>عنوان درگاه</span><strong>{settings.gatewayTitle}</strong></div>
-                <div><span>حداقل مبلغ</span><strong>{displayAmount(settings.minimumAmount)} {currencyLabel}</strong></div>
-                <div><span>حداکثر مبلغ</span><strong>{displayAmount(settings.maximumAmount)} {currencyLabel}</strong></div>
-                <div><span>نشانی بازگشت نمونه</span><strong dir="ltr">{callbackUrl}</strong></div>
-              </div>
-              <button type="button" className="payment-inline-link" onClick={() => setActiveTab('settings')}>رفتن به تنظیمات درگاه <Icon name="chevron" size={14} /></button>
-            </section>
-
-            <section className="panel payment-test-panel">
-              <div className="payment-panel-heading"><div><h3>ابزار تست نمایشی</h3><p>تراکنش آزمایشی به فهرست محلی اضافه می‌شود.</p></div><span className="payment-demo-chip">بدون پرداخت</span></div>
-              <div className="payment-test-icon"><Icon name="receipt" size={25} /></div>
-              <p>با شبیه‌سازی زیر فقط یک رکورد نمونه می‌سازید؛ به درگاه بانکی متصل نمی‌شویم و مبلغی دریافت نخواهد شد.</p>
-              <div className="payment-test-actions">
-                <button type="button" className="payment-action-button primary" onClick={() => simulateTransaction('موفق')}><Icon name="check" size={15} /> شبیه‌سازی موفق</button>
-                <button type="button" className="payment-action-button" onClick={() => simulateTransaction('ناموفق')}><Icon name="close" size={15} /> شبیه‌سازی ناموفق</button>
-              </div>
-            </section>
-          </div>
-
-          <section className="panel payment-transactions-preview">
-            <div className="payment-panel-heading"><div><h3>آخرین تراکنش‌های نمونه</h3><p>اطلاعات ساختگی برای پیش‌نمایش مدیریت پرداخت</p></div><button type="button" className="payment-small-button" onClick={() => setActiveTab('transactions')}>همهٔ تراکنش‌ها</button></div>
-            <PaymentTransactionsTable transactions={transactions.slice(0, 4)} providerLabels={providerLabels} displayAmount={displayAmount} currencyLabel={currencyLabel} />
-          </section>
-        </div>
-      )}
-
-      {activeTab === 'settings' && (
-        <div className="payment-tab-content" role="tabpanel">
-          <section className="panel payment-settings-panel">
-            <div className="payment-panel-heading"><div><h3>تنظیمات درگاه</h3><p>این مقادیر صرفاً برای شبیه‌سازی پنل هستند و اتصال پرداخت ایجاد نمی‌کنند.</p></div></div>
-            <div className="payment-settings-grid">
-              <label className="payment-field">
-                <span>ارائه‌دهندهٔ درگاه</span>
-                <select value={settings.provider} onChange={(event) => {
-                  const provider = event.target.value
-                  if (isPaymentProvider(provider)) updateSettings({ provider })
-                }}>
-                  <option value="zarinpal">زرین‌پال</option>
-                  <option value="idpay">آیدی‌پی</option>
-                  <option value="nextpay">نکست‌پی</option>
-                </select>
-                <small>برای اتصال واقعی باید مستندات و SDK رسمی ارائه‌دهنده در بک‌اند پیاده شود.</small>
-              </label>
-              <label className="payment-field">
-                <span>عنوان نمایشی درگاه</span>
-                <input value={settings.gatewayTitle} maxLength={70} onChange={(event) => updateSettings({ gatewayTitle: event.target.value })} />
-                <small>این عنوان در خلاصهٔ همین پنل نمایش داده می‌شود.</small>
-              </label>
-              <label className="payment-field">
-                <span>واحد پول</span>
-                <select value={settings.currency} onChange={(event) => {
-                  const currency = event.target.value
-                  if (currency === 'IRR' || currency === 'IRT') updateSettings({ currency })
-                }}>
-                  <option value="IRR">ریال (IRR)</option>
-                  <option value="IRT">تومان (IRT)</option>
-                </select>
-                <small>نمایش مبلغ؛ تبدیل آزمایشی تومان بر مبنای هر ۱۰ ریال انجام می‌شود.</small>
-              </label>
-              <label className="payment-field">
-                <span>حداقل مبلغ ({currencyLabel})</span>
-                <GroupedMoneyInput min={1} step={1} value={settings.minimumAmount / (settings.currency === 'IRT' ? 10 : 1)} onValueChange={(value) => updateSettings({ minimumAmount: Number(value) * (settings.currency === 'IRT' ? 10 : 1) })} />
-              </label>
-              <label className="payment-field">
-                <span>حداکثر مبلغ ({currencyLabel})</span>
-                <GroupedMoneyInput min={1} step={1} value={settings.maximumAmount / (settings.currency === 'IRT' ? 10 : 1)} onValueChange={(value) => updateSettings({ maximumAmount: Number(value) * (settings.currency === 'IRT' ? 10 : 1) })} />
-              </label>
-              <label className="payment-field">
-                <span>نشانی بازگشت نمونه (Callback)</span>
-                <input type="url" dir="ltr" readOnly value={callbackUrl} />
-                <small>این API در سرور ساخته نشده است؛ فقط نمونهٔ رابط کاربری است.</small>
-              </label>
-            </div>
-            <div className="payment-settings-toggles">
-              <div className="payment-toggle-row">
-                <div><strong>حالت Sandbox</strong><small>پرداخت واقعی همیشه غیرفعال است؛ این گزینه فقط حالت نمایشی پنل را مشخص می‌کند.</small></div>
-                <button type="button" role="switch" aria-checked={settings.sandbox} aria-label="حالت آزمایشی Sandbox" className={`payment-switch ${settings.sandbox ? 'on' : ''}`} onClick={() => updateSettings({ sandbox: !settings.sandbox })}><i /></button>
-              </div>
-              <div className="payment-toggle-row">
-                <div><strong>فعال‌سازی تنظیم در پنل نمایشی</strong><small>فعال بودن این گزینه پرداخت واقعی یا درگاه بانکی را فعال نمی‌کند.</small></div>
-                <button type="button" role="switch" aria-checked={settings.enabled} aria-label="فعال‌سازی تنظیم در پنل نمایشی" className={`payment-switch ${settings.enabled ? 'on' : ''}`} onClick={() => updateSettings({ enabled: !settings.enabled })}><i /></button>
-              </div>
-            </div>
-            <div className="payment-credentials-notice">
-              <Icon name="lock" size={17} />
-              <div><strong>کلید محرمانهٔ درگاه وارد این صفحه نمی‌شود.</strong><p>در نسخهٔ واقعی، شناسه و کلید محرمانه را فقط در متغیرهای محیطی سرور ذخیره کنید و درخواست ساخت/تأیید پرداخت را سمت سرور انجام دهید. هیچ credential در localStorage نگهداری نمی‌شود.</p></div>
-            </div>
-            <button type="button" className="payment-action-button primary payment-save-button" disabled={!isDirty} onClick={saveSettings}><Icon name="check" size={15} /> ذخیرهٔ تنظیمات نمایشی</button>
-          </section>
-        </div>
-      )}
-
-      {activeTab === 'transactions' && (
-        <div className="payment-tab-content" role="tabpanel">
-          <section className="panel payment-transactions-panel">
-            <div className="payment-panel-heading">
-              <div><h3>تاریخچهٔ تراکنش‌ها</h3><p>تمام ردیف‌ها ساختگی هستند و از بانک دریافت نشده‌اند.</p></div>
-              <label className="payment-filter"><span>وضعیت</span><select aria-label="فیلتر وضعیت تراکنش" value={transactionFilter} onChange={(event) => {
-                const filter = event.target.value
-                if (filter === 'all' || filter === 'موفق' || filter === 'ناموفق' || filter === 'در انتظار') setTransactionFilter(filter)
-              }}><option value="all">همه</option><option value="موفق">موفق</option><option value="ناموفق">ناموفق</option><option value="در انتظار">در انتظار</option></select></label>
-            </div>
-            <PaymentTransactionsTable transactions={filteredTransactions} providerLabels={providerLabels} displayAmount={displayAmount} currencyLabel={currencyLabel} />
-            <div className="payment-transactions-footer"><span>{numberFormat.format(filteredTransactions.length)} تراکنش نمایشی</span><button type="button" className="payment-action-button" onClick={() => simulateTransaction('در انتظار')}><Icon name="plus" size={15} /> افزودن تراکنش آزمایشی</button></div>
-          </section>
-        </div>
-      )}
-    </section>
-  )
+  return <ServerIntegrationSettingsPage kind='payment' />
 }
 
-function PaymentTransactionsTable({ transactions, providerLabels, displayAmount, currencyLabel }: {
-  transactions: DemoPaymentTransaction[]
-  providerLabels: Record<PaymentProvider, string>
-  displayAmount: (amount: number) => string
-  currencyLabel: string
-}) {
-  return (
-    <div className="table-scroll payment-transactions-table-wrap">
-      <table className="payment-transactions-table">
-        <thead><tr><th>شناسهٔ تراکنش</th><th>سفارش</th><th>مبلغ</th><th>درگاه</th><th>وضعیت</th><th>کد پیگیری</th><th>زمان</th></tr></thead>
-        <tbody>
-          {transactions.length === 0 ? (
-            <tr><td colSpan={7} className="payment-empty-row">تراکنشی با این وضعیت پیدا نشد.</td></tr>
-          ) : transactions.map((transaction) => (
-            <tr key={transaction.id}>
-              <td><strong className="payment-transaction-id">{transaction.id}</strong></td>
-              <td>{transaction.orderId}</td>
-              <td>{displayAmount(transaction.amount)} {currencyLabel}</td>
-              <td>{providerLabels[transaction.provider]}</td>
-              <td><span className={`payment-transaction-status ${transaction.status === 'موفق' ? 'success' : transaction.status === 'ناموفق' ? 'failed' : 'pending'}`}>{transaction.status}</span></td>
-              <td dir="ltr">{transaction.trackingCode}</td>
-              <td>{new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(transaction.createdAt))}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
 
 function SeoToolsPage() {
   const [pages, setPages] = useState<SeoManagedPage[]>(loadSeoDemoPages)

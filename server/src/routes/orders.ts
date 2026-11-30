@@ -206,7 +206,12 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
     const [orders, total] = await app.prisma.$transaction([
       app.prisma.order.findMany({
         where,
-        include: { items: true, printDetails: { include: { files: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } } } } },
+        include: {
+          items: true,
+          customer: { select: { id: true, fullName: true, phone: true } },
+          operator: { select: { id: true, fullName: true, phone: true } },
+          printDetails: { include: { files: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } } } },
+        },
         orderBy: { createdAt: 'desc' },
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -216,6 +221,8 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
     return {
       items: orders.map((order) => ({
         ...orderResponse(order),
+        customer: order.customer,
+        operator: order.operator,
         items: order.items.map((item) => ({ ...item, unitPriceRial: item.unitPriceRial.toString() })),
         printDetails: order.printDetails ? {
           ...order.printDetails,
@@ -270,10 +277,21 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
       },
     })
     if (!order) throw notFound('سفارش پیدا نشد.')
-    if (request.auth.role === UserRole.CUSTOMER) throw forbidden()
+    if (request.auth.role === UserRole.CUSTOMER) {
+      if (order.customerId !== request.auth.userId) throw forbidden()
+      const customerMayCancel = order.status === OrderStatus.AWAITING_PAYMENT
+        || order.status === OrderStatus.SUBMITTED
+        || order.status === OrderStatus.UNDER_REVIEW
+      if (status !== OrderStatus.CANCELLED || !customerMayCancel) {
+        throw forbidden('در این مرحله امکان لغو سفارش از سمت کاربر وجود ندارد.')
+      }
+      if (order.paymentStatus === PaymentStatus.SUCCEEDED && order.paymentMethod === PaymentMethod.CARD) {
+        throw forbidden('برای لغو سفارش پرداخت‌شده با کارت، با پشتیبانی تماس بگیرید تا بازپرداخت درگاه بررسی شود.')
+      }
+    }
     if (request.auth.role === UserRole.OPERATOR && order.operatorId !== request.auth.userId) throw forbidden()
     const transitions: Record<OrderStatus, OrderStatus[]> = {
-      AWAITING_PAYMENT: [],
+      AWAITING_PAYMENT: [OrderStatus.CANCELLED],
       SUBMITTED: [OrderStatus.UNDER_REVIEW, OrderStatus.CANCELLED],
       UNDER_REVIEW: [OrderStatus.PROCESSING, OrderStatus.CANCELLED],
       PROCESSING: [OrderStatus.READY_FOR_DELIVERY, OrderStatus.COMPLETED, OrderStatus.CANCELLED],

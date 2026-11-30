@@ -6130,6 +6130,39 @@ td:last-child {
   gap: 18px;
 }
 
+.api-integration-status {
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--nm-border);
+  border-radius: 12px;
+  background: var(--nm-surface-background);
+  color: var(--nm-text-secondary);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.api-integration-status p {
+  margin: 0;
+}
+
+.api-integration-status strong {
+  color: var(--nm-text);
+  font-size: 15px;
+}
+
+.api-integration-status .configured {
+  color: #16835d;
+}
+
+.api-integration-status .not-configured {
+  color: #b94a48;
+}
+
+.api-integration-status small {
+  color: var(--nm-text-muted);
+}
+
 .sms-settings-heading {
   align-items: center;
 }

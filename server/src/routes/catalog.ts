@@ -60,6 +60,22 @@ export function registerCatalogRoutes(app: FastifyInstance) {
     orderBy: { startAt: 'asc' },
   }))
 
+  app.get('/api/site-settings', async () => {
+    const keys = ['site.contactInfo', 'site.socialNetworks', 'site.style', 'site.supportPageCode', 'site.colleagueChatSettings']
+    const settings = await app.prisma.adminSetting.findMany({
+      where: { key: { in: keys } },
+      select: { key: true, value: true },
+    })
+    return Object.fromEntries(settings.map(({ key, value }) => [key, value]))
+  })
+
+  app.get('/api/print-prices', async () => {
+    const prices = await app.prisma.printPrice.findMany({ orderBy: [{ mode: 'asc' }, { paperSize: 'asc' }] })
+    return prices.map((price) => Object.fromEntries(
+      Object.entries(price).map(([key, value]) => [key, typeof value === 'bigint' ? value.toString() : value]),
+    ))
+  })
+
   app.post('/api/admin/service-categories', {
     preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
   }, async (request, reply) => {

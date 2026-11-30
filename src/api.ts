@@ -118,6 +118,17 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   return await response.json() as T
 }
 
+export async function apiRequestBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  let response = await send(path, init)
+  const canRefresh = path !== '/auth/refresh' && !path.startsWith('/auth/otp/')
+  if (response.status === 401 && canRefresh) {
+    const session = await refreshAuthSession()
+    if (session) response = await send(path, init)
+  }
+  if (!response.ok) throw await errorFromResponse(response)
+  return response.blob()
+}
+
 function loginContactPayload(contact: string, type: LoginContactType) {
   return type === 'email' ? { email: contact } : { phone: contact }
 }
