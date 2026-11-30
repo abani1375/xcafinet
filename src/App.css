@@ -12378,9 +12378,9 @@ html.goftino-mobile-fullscreen body {
   --type-page-title: clamp(26px, 2.4vw, 32px);
   --type-section-title: 20px;
   --type-card-title: 16px;
-  --type-body: 14px;
-  --type-control: 14px;
-  --type-caption: 12px;
+  --type-body: 16px;
+  --type-control: 16px;
+  --type-caption: 13px;
   font-size: var(--type-body);
   line-height: 1.7;
   font-weight: 400;
@@ -12433,6 +12433,13 @@ html.goftino-mobile-fullscreen body {
 
 #root .app-shell :is(.nav-link, .side-link, .service-bottom-nav button, .mobile-bottom-nav button, .admin-settings-link) {
   font-size: 12px;
+}
+
+#root .app-shell .mobile-bottom-nav-links button {
+  min-width: max-content;
+  flex: 0 0 auto;
+  padding: 0;
+  font-size: 13px;
 }
 
 .app-shell[data-theme="dark"][data-site-style="glass"] {
@@ -13227,26 +13234,10 @@ html.goftino-mobile-fullscreen body {
   margin-bottom: 16px;
 }
 
-.login-toolbar-note,
 .login-toolbar-actions,
 .login-back-button {
   display: inline-flex;
   align-items: center;
-}
-
-.login-toolbar-note {
-  gap: 9px;
-  color: var(--nm-text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.login-toolbar-note > span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #45be8c;
-  box-shadow: 0 0 0 4px rgba(69, 190, 140, .14);
 }
 
 .login-toolbar-actions {
@@ -13516,7 +13507,7 @@ html.goftino-mobile-fullscreen body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 56px clamp(34px, 6vw, 74px);
+  padding: 56px clamp(34px, 6vw, 74px) 16px;
 }
 
 .login-contact-content {
@@ -13701,7 +13692,7 @@ html.goftino-mobile-fullscreen body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 34px;
+  margin-top: auto;
   padding-top: 16px;
   border-top: 1px solid var(--nm-border);
   color: var(--nm-text-muted);
@@ -13751,11 +13742,7 @@ html.goftino-mobile-fullscreen body {
   }
 
   .login-form-panel {
-    padding: 30px 27px;
-  }
-
-  .login-form-footer {
-    margin-top: 25px;
+    padding: 30px 27px 16px;
   }
 }
 
@@ -13816,7 +13803,7 @@ html.goftino-mobile-fullscreen body {
     position: relative;
     z-index: 1;
     margin-top: calc(0px - var(--login-mobile-arc-radius));
-    padding: 250px 20px 25px;
+    padding: 250px 20px 16px;
     background: var(--nm-surface-background);
     -webkit-mask-image: radial-gradient(circle var(--login-mobile-arc-radius) at 50% 0, transparent calc(var(--login-mobile-arc-radius) - 1px), #000 var(--login-mobile-arc-radius));
     mask-image: radial-gradient(circle var(--login-mobile-arc-radius) at 50% 0, transparent calc(var(--login-mobile-arc-radius) - 1px), #000 var(--login-mobile-arc-radius));
@@ -13935,12 +13922,6 @@ html.goftino-mobile-fullscreen body {
 @media (max-width: 360px) {
   .event-date-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 380px) {
-  #root .app-shell .mobile-bottom-nav-links button {
-    font-size: 10px;
   }
 }
 
@@ -14069,7 +14050,7 @@ html.goftino-mobile-fullscreen body {
   .login-page .login-form-panel {
     z-index: 1;
     margin-top: calc(0px - var(--login-mobile-arc-radius));
-    padding: 250px 20px 25px;
+    padding: 250px 20px 16px;
     background: var(--nm-surface-background);
     -webkit-mask-image: radial-gradient(circle var(--login-mobile-arc-radius) at 50% 0, transparent calc(var(--login-mobile-arc-radius) - 1px), #000 var(--login-mobile-arc-radius));
     mask-image: radial-gradient(circle var(--login-mobile-arc-radius) at 50% 0, transparent calc(var(--login-mobile-arc-radius) - 1px), #000 var(--login-mobile-arc-radius));
@@ -16307,23 +16288,6 @@ html.goftino-mobile-fullscreen body {
   margin-top: 8px;
 }
 
-.about-intro-copy > .about-intro-flow-title {
-  margin-top: 10px;
-  color: var(--nm-text);
-  font-weight: 700;
-}
-
-.about-order-steps {
-  max-width: 720px;
-  display: grid;
-  gap: 5px;
-  margin: 0;
-  padding-inline-start: 22px;
-  color: var(--nm-text-secondary);
-  font-size: 12px;
-  line-height: 1.9;
-}
-
 .about-intro-copy > .about-intro-tagline {
   margin-top: 8px;
   color: var(--nm-accent);
@@ -17626,26 +17590,6 @@ html.goftino-mobile-fullscreen body {
   line-height: 1.8;
 }
 
-.print-delivery-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid rgba(200, 145, 54, .32);
-  border-radius: 10px;
-  color: var(--nm-text-secondary);
-  background: rgba(200, 145, 54, .08);
-  font-size: 9px;
-  line-height: 1.8;
-}
-
-.print-delivery-note svg {
-  flex: 0 0 auto;
-  margin-top: 2px;
-  color: #b57a1a;
-}
-
 .print-process {
   display: grid;
   gap: 15px;
@@ -17669,6 +17613,7 @@ html.goftino-mobile-fullscreen body {
 }
 
 .print-process-steps {
+  --print-process-cycle: 7.5s;
   position: relative;
   display: flex;
   flex-wrap: wrap;
@@ -17698,7 +17643,7 @@ html.goftino-mobile-fullscreen body {
   border-radius: 999px;
   background: radial-gradient(ellipse at left center, #fff 0, var(--nm-accent) 22%, transparent 76%);
   filter: drop-shadow(0 0 5px var(--nm-accent));
-  animation: print-process-flow 7.5s ease-in-out infinite;
+  animation: print-process-flow var(--print-process-cycle) linear infinite;
   content: '';
   pointer-events: none;
 }
@@ -17873,7 +17818,7 @@ html.goftino-mobile-fullscreen body {
   font-size: 10px;
   font-weight: 750;
   transition: color .2s ease, background .2s ease, transform .2s ease;
-  animation: print-process-marker 7.5s ease-in-out infinite;
+  animation: print-process-marker var(--print-process-cycle) linear infinite;
 }
 
 .print-process-step:nth-child(2) .print-step-number {
@@ -17894,14 +17839,14 @@ html.goftino-mobile-fullscreen body {
 
 @keyframes print-process-marker {
   0%,
-  3% {
+  15% {
     transform: scale(1.1);
     color: #fff;
     background: var(--nm-accent);
     box-shadow: 0 0 0 5px var(--nm-accent-soft);
   }
 
-  6%,
+  20%,
   100% {
     transform: scale(1);
     color: var(--nm-accent);
@@ -17947,6 +17892,10 @@ html.goftino-mobile-fullscreen body {
 
   .print-process-steps::after {
     content: none;
+  }
+
+  .print-step-number {
+    animation: none;
   }
 }
 
@@ -19132,5 +19081,16 @@ html.goftino-mobile-fullscreen body {
   .home-text-link,
   .home-faq-contact {
     transition: none;
+  }
+}
+
+@media (max-width: 340px) {
+  .mobile-bottom-nav,
+  .service-bottom-nav {
+    width: calc(100% - 12px);
+  }
+
+  #root .app-shell .mobile-bottom-nav-links button {
+    font-size: 12px;
   }
 }

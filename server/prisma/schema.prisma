@@ -1,0 +1,490 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  OPERATOR
+  ADMIN
+}
+
+enum UserGender {
+  FEMALE
+  MALE
+  UNDISCLOSED
+}
+
+enum OrderType {
+  SERVICE
+  PRINT
+  ADDITIONAL
+}
+
+enum OrderStatus {
+  AWAITING_PAYMENT
+  SUBMITTED
+  UNDER_REVIEW
+  PROCESSING
+  READY_FOR_DELIVERY
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  WALLET
+  CARD
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum PaymentPurpose {
+  ORDER
+  WALLET_TOP_UP
+}
+
+enum ConversationStatus {
+  OPEN
+  DEFERRED
+  CLOSED
+}
+
+enum ConversationType {
+  CUSTOMER_SUPPORT
+  COLLEAGUE
+  ADMIN_PRIVATE
+}
+
+enum PrintMode {
+  BLACK_AND_WHITE
+  COLOR
+}
+
+enum PaperSize {
+  A3
+  A4
+  A5
+}
+
+enum PrintSides {
+  SINGLE
+  DOUBLE
+}
+
+enum PrintContent {
+  TEXT
+  IMAGE
+  COMBINED
+}
+
+enum DeliveryMethod {
+  POST
+  COURIER
+}
+
+enum WalletTransactionType {
+  DEPOSIT
+  ORDER_PAYMENT
+  REFUND
+  WITHDRAWAL
+  ADJUSTMENT
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id            String     @id @default(uuid()) @db.Uuid
+  role          UserRole   @default(CUSTOMER)
+  fullName      String?
+  phone         String?    @unique
+  email         String?    @unique
+  nationalCode  String?    @unique
+  birthDate     DateTime?
+  gender        UserGender?
+  address       String?
+  postalCode    String?
+  isActive      Boolean    @default(true)
+  lastSeenAt    DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  sessions           AuthSession[]
+  wallet             Wallet?
+  customerOrders     Order[]                    @relation("CustomerOrders")
+  assignedOrders     Order[]                    @relation("OperatorOrders")
+  conversationLinks  ConversationParticipant[]
+  assignedConversations Conversation[]          @relation("ConversationOperator")
+  messages           Message[]
+  ownedFiles         FileAsset[]                 @relation("FileOwner")
+  withdrawals        WithdrawalRequest[]
+  ratingsGiven       OperatorRating[]            @relation("RatingCustomer")
+  ratingsReceived    OperatorRating[]            @relation("RatingOperator")
+  auditEntries       AuditLog[]
+  blockedServices    OperatorServiceBlock[]
+  payments           Payment[]
+
+  @@index([role, isActive])
+  @@index([createdAt])
+}
+
+model OtpChallenge {
+  id        String    @id @default(uuid()) @db.Uuid
+  phone     String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([phone, createdAt])
+  @@index([expiresAt])
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model ServiceCategory {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  description String   @default("")
+  icon        String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  services Service[]
+  events   Event[]
+
+  @@index([isActive, sortOrder])
+}
+
+model Service {
+  id          String          @id @default(uuid()) @db.Uuid
+  categoryId  String          @db.Uuid
+  name        String
+  description String          @default("")
+  priceRial   BigInt
+  icon        String?
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  category ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  items    OrderItem[]
+  events   Event[]
+  blockedBy OperatorServiceBlock[]
+
+  @@index([categoryId, isActive])
+}
+
+model Event {
+  id          String    @id @default(uuid()) @db.Uuid
+  title       String
+  startAt     DateTime
+  endAt       DateTime
+  categoryId  String?   @db.Uuid
+  serviceId   String?   @db.Uuid
+  isPublished Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  category ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  service  Service?         @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([isPublished, startAt])
+}
+
+model Order {
+  id                   String          @id @default(uuid()) @db.Uuid
+  orderNumber          String          @unique
+  customerId           String          @db.Uuid
+  operatorId           String?         @db.Uuid
+  parentOrderId        String?         @db.Uuid
+  type                 OrderType       @default(SERVICE)
+  status               OrderStatus     @default(AWAITING_PAYMENT)
+  paymentStatus        PaymentStatus   @default(PENDING)
+  paymentMethod        PaymentMethod?
+  conversationStatus   ConversationStatus @default(OPEN)
+  totalRial            BigInt
+  cancellationFeeRial  BigInt?
+  refundAmountRial     BigInt?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  customer       User                 @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  operator       User?                @relation("OperatorOrders", fields: [operatorId], references: [id], onDelete: SetNull)
+  parentOrder    Order?               @relation("OrderParent", fields: [parentOrderId], references: [id], onDelete: SetNull)
+  childOrders    Order[]              @relation("OrderParent")
+  items          OrderItem[]
+  printDetails   PrintOrderDetails?
+  payments       Payment[]
+  conversation   Conversation?
+  rating         OperatorRating?
+  walletEntries  WalletTransaction[]
+
+  @@index([customerId, createdAt])
+  @@index([operatorId, status, createdAt])
+  @@index([status, paymentStatus])
+}
+
+model OrderItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  orderId         String   @db.Uuid
+  serviceId       String?  @db.Uuid
+  categoryName    String
+  serviceName     String
+  description     String   @default("")
+  unitPriceRial   BigInt
+  quantity        Int
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  service Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+}
+
+model PrintOrderDetails {
+  id             String         @id @default(uuid()) @db.Uuid
+  orderId        String         @unique @db.Uuid
+  mode           PrintMode
+  paperSize      PaperSize
+  sides          PrintSides
+  content        PrintContent
+  quantity       Int
+  deliveryMethod DeliveryMethod
+  notes          String         @default("")
+
+  order Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  files FileAsset[]
+}
+
+model PrintPrice {
+  id                         String    @id @default(uuid()) @db.Uuid
+  mode                       PrintMode
+  paperSize                  PaperSize
+  oneSidedTextRial           BigInt    @default(0)
+  twoSidedTextRial           BigInt    @default(0)
+  oneSidedImageRial          BigInt    @default(0)
+  twoSidedImageRial          BigInt    @default(0)
+  oneSidedCombinedRial       BigInt    @default(0)
+  twoSidedCombinedRial       BigInt    @default(0)
+  updatedAt                  DateTime  @updatedAt
+
+  @@unique([mode, paperSize])
+}
+
+model Conversation {
+  id        String             @id @default(uuid()) @db.Uuid
+  type      ConversationType   @default(CUSTOMER_SUPPORT)
+  status    ConversationStatus @default(OPEN)
+  orderId   String?            @unique @db.Uuid
+  operatorId String?           @db.Uuid
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  order        Order?                      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  operator     User?                       @relation("ConversationOperator", fields: [operatorId], references: [id], onDelete: SetNull)
+  participants ConversationParticipant[]
+  messages     Message[]
+
+  @@index([status, updatedAt])
+  @@index([operatorId, status, updatedAt])
+}
+
+model ConversationParticipant {
+  conversationId String   @db.Uuid
+  userId         String   @db.Uuid
+  lastReadAt     DateTime?
+  joinedAt       DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId, joinedAt])
+}
+
+model Message {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @db.Uuid
+  senderId       String   @db.Uuid
+  body           String
+  replyToId      String?  @db.Uuid
+  createdAt      DateTime @default(now())
+  editedAt       DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  replyTo      Message?     @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]    @relation("MessageReplies")
+  attachments  FileAsset[]
+
+  @@index([conversationId, createdAt])
+}
+
+model FileAsset {
+  id             String   @id @default(uuid()) @db.Uuid
+  ownerId        String   @db.Uuid
+  storageKey     String   @unique
+  originalName   String
+  mimeType       String
+  sizeBytes      Int
+  messageId      String?  @db.Uuid
+  printOrderId   String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  owner      User               @relation("FileOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  message    Message?           @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  printOrder PrintOrderDetails? @relation(fields: [printOrderId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, createdAt])
+  @@index([messageId])
+  @@index([printOrderId])
+}
+
+model Wallet {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @db.Uuid
+  balanceRial BigInt   @default(0)
+  updatedAt   DateTime @updatedAt
+
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions WalletTransaction[]
+  withdrawals  WithdrawalRequest[]
+}
+
+model WalletTransaction {
+  id              String                 @id @default(uuid()) @db.Uuid
+  walletId        String                 @db.Uuid
+  amountRial      BigInt
+  balanceAfterRial BigInt
+  type            WalletTransactionType
+  description     String
+  referenceKey    String?                @unique
+  orderId         String?                @db.Uuid
+  paymentId       String?                @unique @db.Uuid
+  createdAt       DateTime               @default(now())
+
+  wallet  Wallet  @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([walletId, createdAt])
+}
+
+model WithdrawalRequest {
+  id                 String           @id @default(uuid()) @db.Uuid
+  userId             String           @db.Uuid
+  walletId           String           @db.Uuid
+  amountRial         BigInt
+  bankName           String
+  accountName        String
+  cardLast4          String
+  cardCiphertext     String
+  cardIv             String
+  cardAuthTag        String
+  status             WithdrawalStatus @default(PENDING)
+  handledById        String?          @db.Uuid
+  handledAt          DateTime?
+  rejectionReason    String?
+  createdAt          DateTime         @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Payment {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @db.Uuid
+  orderId      String?       @db.Uuid
+  purpose      PaymentPurpose
+  amountRial   BigInt
+  provider     String        @default("zarinpal")
+  authority    String?       @unique
+  refId        String?       @unique
+  status       PaymentStatus @default(PENDING)
+  activeOrderPaymentKey String? @unique
+  idempotencyKey String      @unique
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  user             User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order            Order?             @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  walletTransaction WalletTransaction?
+
+  @@index([userId, createdAt])
+  @@index([orderId, status])
+}
+
+model OperatorServiceBlock {
+  operatorId String   @db.Uuid
+  serviceId  String   @db.Uuid
+  createdAt  DateTime @default(now())
+
+  operator User    @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  service  Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([operatorId, serviceId])
+}
+
+model OperatorRating {
+  id         String   @id @default(uuid()) @db.Uuid
+  orderId    String   @unique @db.Uuid
+  customerId String   @db.Uuid
+  operatorId String   @db.Uuid
+  stars      Int
+  reasons    String[]
+  comment    String   @default("")
+  createdAt  DateTime @default(now())
+
+  order    Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customer User  @relation("RatingCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  operator User  @relation("RatingOperator", fields: [operatorId], references: [id], onDelete: Restrict)
+
+  @@index([operatorId, createdAt])
+}
+
+model AdminSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId, createdAt])
+}

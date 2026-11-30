@@ -2167,7 +2167,6 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
   return (
     <main className={`login-page${step === 'otp' ? ' login-page-otp' : ''}`}>
       <div className="login-toolbar">
-        <div className="login-toolbar-note"><span /> ورود امن به فضای کاربری</div>
         <div className="login-toolbar-actions">
           {canReturn && <button className="login-back-button" type="button" onClick={onBack}>بازگشت به سایت</button>}
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
@@ -4441,7 +4440,6 @@ function PrintCopyPage({
             <textarea name="print-notes" rows={3} maxLength={1000} value={notes} onChange={(event) => setNotes(event.currentTarget.value)} placeholder="مثلاً ترتیب صفحات، نوع چاپ یا نکتهٔ خاصی دربارهٔ فایل..." />
           </section>
 
-          <p className="print-delivery-note"><Icon name="clock" size={15} /> هزینهٔ ارسال، در صورت انتخاب، جداگانه و پس از بررسی سفارش اعلام می‌شود.</p>
           {orderNotice && (
             <div className="print-order-feedback" role="status">
               <p className="print-order-notice">{orderNotice}</p>
@@ -6175,14 +6173,6 @@ function AboutUsPage() {
           <h2 id="about-intro-title">خدمات کافی‌نت، <span>ساده‌تر و در دسترس‌تر</span></h2>
           <p>کافی‌نت ایکس با هدف ساده‌تر کردن دسترسی به خدمات اینترنتی، اداری و چاپ و تکثیر شکل گرفته است. خدمات متنوع را در یک بستر آنلاین گرد آورده‌ایم تا در زمان و هزینهٔ شما صرفه‌جویی کنیم و تجربه‌ای آسان، سریع و مطمئن فراهم شود.</p>
           <p>از ثبت‌نام‌های اینترنتی و خدمات سامانهٔ سخا تا امور مالیاتی، خدمات خودرو و دیگر کارهای آنلاین و اداری را می‌توانید همین‌جا سفارش دهید و پیگیری کنید.</p>
-          <p>برای چاپ رنگی و سیاه‌وسفید هم سفارش را غیرحضوری ثبت کنید؛ سفارش‌های پستی به سراسر ایران ارسال می‌شوند.</p>
-          <p className="about-intro-flow-title">ثبت سفارش در چند مرحلهٔ ساده:</p>
-          <ol className="about-order-steps">
-            <li>خدمت یا خدمات موردنیازتان را انتخاب و سفارش را ثبت کنید.</li>
-            <li>سفارش را به سبد خرید اضافه کرده و هزینه را پرداخت کنید.</li>
-            <li>پس از پرداخت، وارد گفت‌وگوی اختصاصی با اپراتور کافی‌نت ایکس شوید.</li>
-            <li>اپراتور اطلاعات و مدارک لازم را در همان گفت‌وگو دریافت می‌کند و انجام و پیگیری سفارش را آغاز می‌کند.</li>
-          </ol>
           <p className="about-intro-tagline">کافی‌نت ایکس؛ خدمات متنوع، سفارش آسان و پشتیبانی اختصاصی، همراه شما در سراسر ایران.</p>
           <div className="about-intro-points">
             <span><Icon name="check" size={15} /> ارتباط با اپراتور در گفت‌وگوی اختصاصی</span>
@@ -6447,11 +6437,11 @@ function AppEventCard({
         </div>
       </div>
       <div className="event-card-links">
-        {category && <span className="event-category-action">دسته‌بندی مرتبط: {category.name}</span>}
+        {category && <span className="event-category-action">دسته‌بندی: {category.name}</span>}
         {service ? (
-          <span className="event-service-name">خدمت مرتبط: {service.name}</span>
+          <span className="event-service-name">خدمات: {service.name}</span>
         ) : (
-          <span className="event-unlinked-service">بدون خدمت مرتبط</span>
+          <span className="event-unlinked-service">بدون خدمات</span>
         )}
       </div>
     </>
@@ -9599,7 +9589,7 @@ function EventManager({
     <section className="catalog-manager event-manager">
       <div className="catalog-manager-heading">
         <span className="metric-icon purple"><Icon name="calendar" size={19} /></span>
-        <div><h2>مدیریت رویدادها</h2><p>رویداد بسازید، تاریخ شمسی تعیین کنید و در صورت نیاز دسته‌بندی و خدمت مرتبط را انتخاب کنید.</p></div>
+        <div><h2>مدیریت رویدادها</h2><p>رویداد بسازید، تاریخ شمسی تعیین کنید و در صورت نیاز دسته‌بندی و خدمات را انتخاب کنید.</p></div>
       </div>
       <form className="catalog-form event-form" onSubmit={handleSubmit}>
         <h3>رویداد جدید</h3>
@@ -9676,16 +9666,16 @@ function EventManager({
           </label>
         </div>
         <label className="settings-field">
-          <span>دسته‌بندی مرتبط (اختیاری)</span>
+          <span>دسته‌بندی (اختیاری)</span>
           <select value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setServiceId('') }}>
-            <option value="">بدون دسته‌بندی مرتبط</option>
+            <option value="">بدون دسته‌بندی</option>
             {catalog.categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}
           </select>
         </label>
         <label className="settings-field">
-          <span>خدمت مرتبط (اختیاری)</span>
+          <span>خدمات (اختیاری)</span>
           <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}>
-            <option value="">بدون خدمت مرتبط</option>
+            <option value="">بدون خدمات</option>
             {availableServices.map((service) => <option value={service.id} key={service.id}>{service.name}</option>)}
           </select>
         </label>
@@ -9706,8 +9696,8 @@ function EventManager({
               <div>
                 <h4>{item.title}</h4>
                 <p>{formatPersianDate(item.startDate)} تا {formatPersianDate(item.endDate)}</p>
-                <small>{linkedCategory ? `دسته‌بندی مرتبط: ${linkedCategory.name}` : 'بدون دسته‌بندی مرتبط'}</small>
-                <small>{linkedService ? `خدمت مرتبط: ${linkedService.name}` : 'بدون خدمت مرتبط'}</small>
+                <small>{linkedCategory ? `دسته‌بندی: ${linkedCategory.name}` : 'بدون دسته‌بندی'}</small>
+                <small>{linkedService ? `خدمات: ${linkedService.name}` : 'بدون خدمات'}</small>
               </div>
               <button type="button" className="event-delete-button" aria-label={`حذف رویداد ${item.title}`} onClick={() => deleteEvent(item.id)}><Icon name="trash" size={17} /></button>
             </article>

@@ -1,9 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;450;500;550;600;650;700;750;800;850&display=swap');
-
 :root {
-  font-family: 'Vazirmatn', Tahoma, sans-serif;
+  font-family: 'Vazirmatn Variable', Tahoma, sans-serif;
   font-size: 16px;
-  font-synthesis: none;
+  font-synthesis: weight;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -16,6 +14,16 @@
   -webkit-text-size-adjust: 100%;
 
   --color-violet: #7058ed;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: 'Vazirmatn Variable', Tahoma, sans-serif;
+  font-weight: 700;
 }
 
 * {

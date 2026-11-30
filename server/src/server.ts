@@ -1,0 +1,13 @@
+import { buildApp } from './app.js'
+import { loadConfig } from './config.js'
+
+const config = loadConfig()
+const app = await buildApp({ config })
+
+try {
+  await app.listen({ host: '0.0.0.0', port: config.port })
+} catch (error) {
+  app.log.error({ err: error }, 'Could not start the API server')
+  await app.close()
+  process.exitCode = 1
+}

@@ -1,0 +1,257 @@
+import { UserRole } from '@prisma/client'
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { badRequest, forbidden, notFound, unauthorized } from '../errors.js'
+
+const messageSchema = z.object({
+  body: z.string().trim().max(4000).default(''),
+  fileIds: z.array(z.string().uuid()).max(5).default([]),
+  replyToId: z.string().uuid().optional(),
+}).strict()
+
+export function registerChatRoutes(app: FastifyInstance) {
+  app.get('/api/chat/conversations', { preHandler: app.authenticate }, async (request) => {
+    if (!request.auth) throw unauthorized()
+    const where = request.auth.role === UserRole.ADMIN
+      ? {}
+      : { participants: { some: { userId: request.auth.userId } } }
+    const conversations = await app.prisma.conversation.findMany({
+      where,
+      include: {
+        order: { select: { id: true, orderNumber: true, status: true } },
+        participants: { include: { user: { select: { id: true, role: true, fullName: true } } } },
+        messages: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, body: true, createdAt: true, sender: { select: { id: true, fullName: true, role: true } } },
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+    })
+    return conversations
+  })
+
+  app.post('/api/chat/conversations', { preHandler: app.authenticate }, async (request, reply) => {
+    if (!request.auth) throw unauthorized()
+    if (request.auth.role !== UserRole.CUSTOMER) throw forbidden('فقط کاربران می‌توانند گفت‌وگوی پشتیبانی ایجاد کنند.')
+    const body = z.object({ orderId: z.string().uuid().optional() }).strict().parse(request.body ?? {})
+
+    if (body.orderId) {
+      const order = await app.prisma.order.findFirst({
+        where: { id: body.orderId, customerId: request.auth.userId },
+        select: { id: true, operatorId: true },
+      })
+      if (!order) throw notFound('سفارش پیدا نشد.')
+      const conversation = await app.prisma.conversation.upsert({
+        where: { orderId: order.id },
+        create: {
+          orderId: order.id,
+          participants: {
+            create: [
+              { userId: request.auth.userId },
+              ...(order.operatorId ? [{ userId: order.operatorId }] : []),
+            ],
+          },
+        },
+        update: {},
+        select: { id: true, orderId: true, type: true, status: true, createdAt: true },
+      })
+      return reply.code(200).send(conversation)
+    }
+
+    const conversation = await app.prisma.conversation.create({
+      data: {
+        participants: { create: { userId: request.auth.userId } },
+      },
+      select: { id: true, orderId: true, type: true, status: true, createdAt: true },
+    })
+    return reply.code(201).send(conversation)
+  })
+
+  app.post('/api/admin/chat/conversations', {
+    preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
+  }, async (request, reply) => {
+    if (!request.auth) throw unauthorized()
+    const body = z.object({
+      type: z.enum(['COLLEAGUE', 'ADMIN_PRIVATE']),
+      participantIds: z.array(z.string().uuid()).min(1).max(10),
+    }).strict().parse(request.body)
+    const participantIds = [...new Set([request.auth.userId, ...body.participantIds])]
+    const participants = await app.prisma.user.findMany({
+      where: { id: { in: participantIds }, isActive: true },
+      select: { id: true, role: true },
+    })
+    if (participants.length !== participantIds.length) throw badRequest('یک یا چند کاربر فعال پیدا نشد.')
+    if (body.type === 'COLLEAGUE' && participants.some((person) => person.role === UserRole.CUSTOMER)) {
+      throw badRequest('گفت‌وگوی همکاران فقط برای مدیران و اپراتورهاست.')
+    }
+    const conversation = await app.prisma.conversation.create({
+      data: {
+        type: body.type,
+        participants: { create: participantIds.map((userId) => ({ userId })) },
+      },
+      select: { id: true, type: true, status: true, createdAt: true },
+    })
+    return reply.code(201).send(conversation)
+  })
+
+  app.post('/api/chat/conversations/:id/join', { preHandler: app.authenticate }, async (request) => {
+    if (!request.auth) throw unauthorized()
+    if (request.auth.role === UserRole.CUSTOMER) throw forbidden()
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const conversation = await app.prisma.conversation.findUnique({
+      where: { id },
+      include: { order: { select: { operatorId: true } } },
+    })
+    if (!conversation) throw notFound('گفت‌وگو پیدا نشد.')
+    if (request.auth.role === UserRole.OPERATOR) {
+      if (conversation.type !== 'CUSTOMER_SUPPORT') throw forbidden()
+      if (conversation.order && conversation.order.operatorId !== request.auth.userId) {
+        throw forbidden('این گفت‌وگو به اپراتور دیگری اختصاص دارد.')
+      }
+      const claimed = await app.prisma.conversation.updateMany({
+        where: { id, OR: [{ operatorId: null }, { operatorId: request.auth.userId }] },
+        data: { operatorId: request.auth.userId },
+      })
+      if (claimed.count !== 1) throw forbidden('این گفت‌وگو به اپراتور دیگری اختصاص دارد.')
+    }
+    await app.prisma.conversationParticipant.upsert({
+      where: { conversationId_userId: { conversationId: id, userId: request.auth.userId } },
+      create: { conversationId: id, userId: request.auth.userId },
+      update: {},
+    })
+    return { id, joined: true }
+  })
+
+  app.get('/api/operator/chat/queue', {
+    preHandler: [app.authenticate, app.authorize([UserRole.OPERATOR])],
+  }, async () => app.prisma.conversation.findMany({
+    where: {
+      type: 'CUSTOMER_SUPPORT',
+      status: 'OPEN',
+      operatorId: null,
+    },
+    include: {
+      participants: { include: { user: { select: { id: true, role: true, fullName: true } } } },
+      messages: {
+        take: 1,
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, body: true, createdAt: true },
+      },
+    },
+    orderBy: { updatedAt: 'asc' },
+    take: 100,
+  }))
+
+  app.get('/api/chat/conversations/:id/messages', { preHandler: app.authenticate }, async (request) => {
+    if (!request.auth) throw unauthorized()
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const query = z.object({
+      before: z.iso.datetime().optional(),
+      pageSize: z.coerce.number().int().min(1).max(100).default(50),
+    }).parse(request.query)
+    await assertConversationAccess(app, id, request.auth.userId, request.auth.role)
+    const messages = await app.prisma.message.findMany({
+      where: {
+        conversationId: id,
+        ...(query.before ? { createdAt: { lt: new Date(query.before) } } : {}),
+      },
+      include: {
+        sender: { select: { id: true, role: true, fullName: true } },
+        attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+        replyTo: { select: { id: true, body: true, sender: { select: { id: true, fullName: true } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: query.pageSize,
+    })
+    await app.prisma.conversationParticipant.updateMany({
+      where: { conversationId: id, userId: request.auth.userId },
+      data: { lastReadAt: new Date() },
+    })
+    return messages.reverse()
+  })
+
+  app.post('/api/chat/conversations/:id/messages', { preHandler: app.authenticate }, async (request, reply) => {
+    if (!request.auth) throw unauthorized()
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const body = messageSchema.parse(request.body)
+    if (!body.body && body.fileIds.length === 0) throw badRequest('متن پیام یا فایل پیوست لازم است.')
+    await assertConversationAccess(app, id, request.auth.userId, request.auth.role)
+
+    const fileIds = [...new Set(body.fileIds)]
+    if (fileIds.length !== body.fileIds.length) throw badRequest('یک فایل را بیش از یک بار انتخاب کرده‌اید.')
+    if (fileIds.length) {
+      const files = await app.prisma.fileAsset.findMany({
+        where: { id: { in: fileIds }, ownerId: request.auth.userId, messageId: null, printOrderId: null },
+        select: { id: true },
+      })
+      if (files.length !== fileIds.length) throw badRequest('فایلی پیدا نشد یا اجازهٔ استفاده از آن را ندارید.')
+    }
+    if (body.replyToId) {
+      const replyTo = await app.prisma.message.findFirst({ where: { id: body.replyToId, conversationId: id }, select: { id: true } })
+      if (!replyTo) throw badRequest('پیام موردنظر برای پاسخ پیدا نشد.')
+    }
+
+    const message = await app.prisma.$transaction(async (tx) => {
+      const created = await tx.message.create({
+        data: {
+          conversationId: id,
+          senderId: request.auth!.userId,
+          body: body.body,
+          replyToId: body.replyToId,
+        },
+        include: {
+          sender: { select: { id: true, role: true, fullName: true } },
+          attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+          replyTo: { select: { id: true, body: true, sender: { select: { id: true, fullName: true } } } },
+        },
+      })
+      if (fileIds.length) {
+        const linked = await tx.fileAsset.updateMany({
+          where: { id: { in: fileIds }, ownerId: request.auth!.userId, messageId: null, printOrderId: null },
+          data: { messageId: created.id },
+        })
+        if (linked.count !== fileIds.length) throw badRequest('یکی از فایل‌ها هم‌زمان استفاده شده است.')
+      }
+      await tx.conversation.update({ where: { id }, data: { updatedAt: new Date() } })
+      return created
+    })
+    return reply.code(201).send(message)
+  })
+
+  app.patch('/api/chat/conversations/:id/status', { preHandler: app.authenticate }, async (request) => {
+    if (!request.auth) throw unauthorized()
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const { status } = z.object({ status: z.enum(['OPEN', 'DEFERRED', 'CLOSED']) }).strict().parse(request.body)
+    const conversation = await app.prisma.conversation.findUnique({
+      where: { id },
+      include: { order: { select: { customerId: true, operatorId: true } } },
+    })
+    if (!conversation) throw notFound('گفت‌وگو پیدا نشد.')
+    const participant = await app.prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId: id, userId: request.auth.userId } },
+      select: { userId: true },
+    })
+    const allowed = request.auth.role === UserRole.ADMIN
+      || (request.auth.role === UserRole.OPERATOR
+        && conversation.type === 'CUSTOMER_SUPPORT'
+        && participant !== null
+        && conversation.operatorId === request.auth.userId)
+      || (request.auth.role === UserRole.CUSTOMER
+        && participant !== null
+        && (!conversation.order || conversation.order.customerId === request.auth.userId))
+    if (!allowed) throw forbidden()
+    return app.prisma.conversation.update({ where: { id }, data: { status }, select: { id: true, status: true, updatedAt: true } })
+  })
+}
+
+async function assertConversationAccess(app: FastifyInstance, id: string, userId: string, role: UserRole) {
+  const conversation = await app.prisma.conversation.findUnique({ where: { id }, select: { id: true } })
+  if (!conversation) throw notFound('گفت‌وگو پیدا نشد.')
+  if (role === UserRole.ADMIN) return
+  const participant = await app.prisma.conversationParticipant.findUnique({
+    where: { conversationId_userId: { conversationId: id, userId } },
+    select: { userId: true },
+  })
+  if (!participant) throw forbidden()
+}
