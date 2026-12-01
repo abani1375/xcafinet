@@ -2502,7 +2502,34 @@ function App() {
   const [supportWidgetError, setSupportWidgetError] = useState('')
   const reloadCatalog = async () => {
     const response = await apiRequest<unknown>('/catalog')
-    setCatalog(mapApiCatalog(response))
+    const nextCatalog = mapApiCatalog(response)
+    const servicesById = new Map(nextCatalog.services.map((service) => [service.id, service]))
+    const categoryNamesById = new Map(nextCatalog.categories.map((category) => [category.id, category.name]))
+    setCatalog(nextCatalog)
+    setCart((current) => {
+      let changed = false
+      const syncedCart = current.map((item) => {
+        const service = servicesById.get(item.serviceId)
+        if (!service) return item
+
+        const categoryName = categoryNamesById.get(service.categoryId)
+        const syncedItem = {
+          ...item,
+          name: service.name,
+          description: service.description,
+          price: service.price,
+          ...(categoryName ? { categoryName } : {}),
+        }
+        if (syncedItem.name !== item.name
+          || syncedItem.description !== item.description
+          || syncedItem.price !== item.price
+          || syncedItem.categoryName !== item.categoryName) {
+          changed = true
+        }
+        return syncedItem
+      })
+      return changed ? syncedCart : current
+    })
     setPublicDataError('')
   }
   const reloadEvents = async () => {
