@@ -6,6 +6,7 @@ import { AppError, badRequest, forbidden, notFound, serviceUnavailable, unauthor
 import { decryptSecret, encryptSecret, type EncryptedSecret } from '../security/crypto.js'
 import { ZarinpalHttpError, type ZarinpalGateway } from '../providers/zarinpal.js'
 import { generateOrderNumber, loadServiceOrderItems, serviceOrderItemsSchema } from './orders.js'
+import { getPublicMessagingSettings } from './messaging-settings.js'
 
 const paymentGatewaySettingKey = 'payment.gateway'
 const paymentGatewayProviders = [{ id: 'zarinpal', name: 'زرین‌پال' }] as const
@@ -107,10 +108,11 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
     preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
   }, async () => {
     const payment = await loadPaymentGatewaySettings(app, config)
+    const messaging = await getPublicMessagingSettings(app, config)
     return {
       payment: { provider: payment.provider, configured: Boolean(payment.merchantId), enabled: payment.enabled },
-      sms: { driver: config.smsDriver, configured: config.smsDriver === 'melipayamak' },
-      email: { driver: config.emailDriver, configured: config.emailDriver === 'resend' },
+      sms: { driver: messaging.sms.provider, configured: messaging.sms.configured },
+      email: { driver: messaging.email.provider, configured: messaging.email.configured },
     }
   })
 

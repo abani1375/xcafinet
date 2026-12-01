@@ -10350,7 +10350,7 @@ function AdminSettingsPage({
     { id: 'payment', label: 'درگاه پرداخت', icon: 'wallet' },
     { id: 'chat', label: 'چت همکاران', icon: 'chat' },
     { id: 'support', label: 'پشتیبانی', icon: 'support' },
-    { id: 'sms', label: 'پنل پیامکی', icon: 'phone' },
+    { id: 'sms', label: 'ورود پیامکی، ایمیل', icon: 'phone' },
     { id: 'social', label: 'شبکه‌های اجتماعی', icon: 'globe' },
     { id: 'contact', label: 'اطلاعات تماس', icon: 'phone' },
     { id: 'appearance', label: 'تنظیمات ظاهری', icon: 'settings' },
@@ -10756,55 +10756,201 @@ function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
   )
 }
 
-function ServerIntegrationSettingsPage() {
-  const [status, setStatus] = useState<{
-    payment: { provider: string; configured: boolean }
-    sms: { driver: string; configured: boolean }
-    email: { driver: string; configured: boolean }
-  } | null>(null)
+type MessagingSettingsChannel = {
+  provider: string
+  enabled: boolean
+  configured: boolean
+  credentials: Record<string, string>
+  configuredSecrets: Record<string, boolean>
+}
+type MessagingSettingsForm = { sms: MessagingSettingsChannel; email: MessagingSettingsChannel }
+type MessagingField = { key: string; label: string; placeholder?: string; secret?: boolean; select?: string[] }
+
+const messagingProviders = {
+  sms: [
+    { id: 'disabled', label: 'غیرفعال' },
+    { id: 'melipayamak', label: 'ملی‌پیامک' },
+    { id: 'kavenegar', label: 'کاوه‌نگار' },
+    { id: 'smsir', label: 'SMS.ir' },
+    { id: 'ippanel', label: 'IPPanel' },
+    { id: 'ghasedak', label: 'قاصدک' },
+  ],
+  email: [
+    { id: 'disabled', label: 'غیرفعال' },
+    { id: 'resend', label: 'Resend' },
+    { id: 'smtp', label: 'SMTP عمومی (Liara، Mailerino و سایر سرویس‌ها)' },
+  ],
+} as const
+
+const messagingFields: Record<string, MessagingField[]> = {
+  melipayamak: [
+    { key: 'username', label: 'نام کاربری', secret: true },
+    { key: 'password', label: 'رمز عبور', secret: true },
+    { key: 'sender', label: 'شماره فرستنده', placeholder: 'برای ارسال با خط اختصاصی' },
+    { key: 'bodyId', label: 'شناسه الگوی OTP', placeholder: 'در صورت استفاده از خط خدماتی' },
+  ],
+  kavenegar: [
+    { key: 'apiKey', label: 'کلید API', secret: true },
+    { key: 'template', label: 'نام الگوی اعتبارسنجی' },
+  ],
+  smsir: [
+    { key: 'apiKey', label: 'کلید API', secret: true },
+    { key: 'templateId', label: 'شناسه قالب' },
+    { key: 'parameterName', label: 'نام متغیر کد', placeholder: 'Code' },
+  ],
+  ippanel: [
+    { key: 'apiKey', label: 'توکن API', secret: true },
+    { key: 'sender', label: 'شماره فرستنده' },
+    { key: 'patternCode', label: 'کد الگو' },
+    { key: 'parameterName', label: 'نام متغیر کد', placeholder: 'code' },
+  ],
+  ghasedak: [
+    { key: 'apiKey', label: 'کلید API', secret: true },
+    { key: 'template', label: 'شناسه الگوی اعتبارسنجی' },
+    { key: 'type', label: 'نوع الگو', placeholder: '1' },
+  ],
+  resend: [
+    { key: 'apiKey', label: 'کلید API', secret: true },
+    { key: 'from', label: 'نشانی فرستنده', placeholder: 'login@example.com' },
+  ],
+  smtp: [
+    { key: 'host', label: 'نشانی SMTP', placeholder: 'smtp.example.com' },
+    { key: 'port', label: 'درگاه', placeholder: '587' },
+    { key: 'secure', label: 'اتصال امن', select: ['false', 'true'] },
+    { key: 'username', label: 'نام کاربری', secret: true },
+    { key: 'password', label: 'رمز عبور', secret: true },
+    { key: 'from', label: 'نشانی فرستنده', placeholder: 'login@example.com' },
+  ],
+}
+
+function SmsOtpSettingsPage() {
+  const [settings, setSettings] = useState<MessagingSettingsForm | null>(null)
+  const [tab, setTab] = useState<'sms' | 'email'>('sms')
   const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     let active = true
-    void apiRequest<{
-      payment: { provider: string; configured: boolean }
-      sms: { driver: string; configured: boolean }
-      email: { driver: string; configured: boolean }
-    }>('/admin/integration-status').then((nextStatus) => {
-      if (active) setStatus(nextStatus)
+    void apiRequest<MessagingSettingsForm>('/admin/messaging-settings').then((result) => {
+      if (active) setSettings(result)
     }).catch((cause: unknown) => {
-      console.error('Could not load server integration status.', cause)
-      if (active) setError(cause instanceof Error ? cause.message : 'وضعیت اتصال از سرور دریافت نشد.')
+      console.error('Could not load messaging settings.', cause)
+      if (active) setError(cause instanceof Error ? cause.message : 'تنظیمات پیامک و ایمیل دریافت نشد.')
+    }).finally(() => {
+      if (active) setLoading(false)
     })
     return () => { active = false }
   }, [])
 
-  const configured = status?.sms.configured
-  const driver = status?.sms.driver
+  const updateChannel = (channel: 'sms' | 'email', update: Partial<MessagingSettingsChannel>) => {
+    setSettings((current) => current ? { ...current, [channel]: { ...current[channel], ...update } } : current)
+  }
+
+  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!settings) return
+    setSaving(true)
+    setError('')
+    setFeedback('')
+    try {
+      const saved = await apiRequest<MessagingSettingsForm>('/admin/messaging-settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          sms: { provider: settings.sms.provider, enabled: settings.sms.enabled, credentials: settings.sms.credentials },
+          email: { provider: settings.email.provider, enabled: settings.email.enabled, credentials: settings.email.credentials },
+        }),
+      })
+      setSettings(saved)
+      setFeedback('تنظیمات اتصال با موفقیت ذخیره شد.')
+    } catch (cause) {
+      console.error('Could not save messaging settings.', cause)
+      setError(cause instanceof Error ? cause.message : 'ذخیرهٔ تنظیمات انجام نشد.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const channel = settings?.[tab]
+  const fields = channel ? messagingFields[channel.provider] ?? [] : []
+  const providerChoices = messagingProviders[tab]
+  const channelIsConfigured = Boolean(channel?.configured && channel.enabled)
+  const setCredential = (key: string, value: string) => {
+    if (!channel) return
+    updateChannel(tab, { credentials: { ...channel.credentials, [key]: value } })
+  }
 
   return (
-    <section className="panel appearance-panel print-settings-panel">
+    <section className="panel appearance-panel print-settings-panel messaging-settings-panel">
       <div className="panel-heading">
         <div className="catalog-manager-heading">
-          <span className="metric-icon purple"><Icon name="phone" size={19} /></span>
-          <div><h2>پنل پیامکی ورود</h2><p>وضعیت اتصال از پیکربندی امن سرور خوانده می‌شود؛ کلید یا رمز محرمانه در مرورگر ذخیره نمی‌شود.</p></div>
+          <span className="metric-icon purple"><Icon name={tab === 'sms' ? 'phone' : 'send'} size={19} /></span>
+          <div><h2>تنظیمات ورود پیامکی و ایمیل</h2><p>اطلاعات محرمانه در سرور رمزگذاری می‌شوند و مقدار ذخیره‌شده دوباره در پنل نمایش داده نمی‌شود.</p></div>
         </div>
       </div>
+      <div className="messaging-settings-tabs" role="tablist" aria-label="روش ارسال کد ورود">
+        <button type="button" role="tab" aria-selected={tab === 'sms'} className={tab === 'sms' ? 'active' : ''} onClick={() => { setTab('sms'); setError(''); setFeedback('') }}>
+          <Icon name="phone" size={17} /> پیامک
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'email'} className={tab === 'email' ? 'active' : ''} onClick={() => { setTab('email'); setError(''); setFeedback('') }}>
+          <Icon name="send" size={17} /> ایمیل
+        </button>
+      </div>
       {error && <p className="catalog-feedback error" role="alert">{error}</p>}
-      {!status && !error && <p role="status">در حال بررسی وضعیت اتصال…</p>}
-      {status && configured !== undefined && <div className="api-integration-status">
-        <strong className={configured ? 'configured' : 'not-configured'}>{configured ? 'پیکربندی شده' : 'پیکربندی نشده'}</strong>
-        <p>{configured ? 'درایور پیامک در تنظیمات سرور فعال است.' : 'برای ارسال پیامک، SMS_DRIVER و متغیرهای محرمانهٔ سرویس پیامکی را در محیط سرور تنظیم کنید.'}</p>
-        <small>درایور سرور: {driver}</small>
-        <p>تنظیمات OTP و کلیدهای ارائه‌دهنده فقط از متغیرهای امن سرور مدیریت می‌شوند. وضعیت پیکربندی، موفقیت تحویل پیام را تضمین نمی‌کند.</p>
-        <p>ایمیل OTP: {status.email.configured ? 'پیکربندی شده' : 'پیکربندی نشده'} (درایور: {status.email.driver})</p>
-      </div>}
+      {loading && <p role="status">در حال دریافت تنظیمات…</p>}
+      {settings && channel && <form className="messaging-settings-form" onSubmit={(event) => void handleSave(event)}>
+        <label className="messaging-settings-provider">
+          <span>سرویس‌دهنده</span>
+          <select value={channel.provider} onChange={(event) => updateChannel(tab, {
+            provider: event.target.value,
+            enabled: event.target.value === 'disabled' ? false : channel.enabled,
+            credentials: event.target.value === 'smtp' ? { secure: 'false' }
+              : event.target.value === 'smsir' ? { parameterName: 'Code' }
+                : event.target.value === 'ippanel' ? { parameterName: 'code' }
+                  : event.target.value === 'ghasedak' ? { type: '1' } : {},
+            configuredSecrets: {},
+            configured: false,
+          })}>
+            {providerChoices.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
+          </select>
+        </label>
+        {channel.provider !== 'disabled' && <label className="messaging-settings-toggle">
+          <input type="checkbox" checked={channel.enabled} onChange={(event) => updateChannel(tab, { enabled: event.target.checked })} />
+          <span>فعال‌کردن ارسال {tab === 'sms' ? 'پیامک' : 'ایمیل'} کد ورود</span>
+        </label>}
+        {fields.length > 0 && <div className="messaging-settings-fields">
+          {fields.map((field) => <label key={field.key}>
+            <span>{field.label}</span>
+            {field.select ? (
+              <select value={channel.credentials[field.key] ?? field.select[0]} onChange={(event) => setCredential(field.key, event.target.value)}>
+                {field.select.map((value) => <option key={value} value={value}>{value === 'true' ? 'بله' : 'خیر'}</option>)}
+              </select>
+            ) : (
+              <input
+                type={field.secret ? 'password' : 'text'}
+                autoComplete={field.secret ? 'new-password' : undefined}
+                value={channel.credentials[field.key] ?? ''}
+                placeholder={field.secret && channel.configuredSecrets[field.key] ? 'ذخیره شده؛ برای تغییر مقدار وارد کنید' : field.placeholder}
+                onChange={(event) => setCredential(field.key, event.target.value)}
+              />
+            )}
+          </label>)}
+        </div>}
+        {tab === 'sms' && channel.provider !== 'disabled' && <p className="messaging-settings-note">الگوی OTP را در پنل سرویس‌دهنده بسازید و نام متغیر کد را با تنظیمات همان الگو هماهنگ کنید.</p>}
+        {tab === 'email' && channel.provider === 'smtp' && <p className="messaging-settings-note">این گزینه برای SMTP سرویس‌هایی مانند لیارا و میلرینو قابل استفاده است؛ اطلاعات پورت و TLS را مطابق پنل سرویس وارد کنید.</p>}
+        <div className="messaging-settings-footer">
+          <span className={channelIsConfigured ? 'configured' : 'not-configured'}>
+            {channelIsConfigured ? 'اتصال پیکربندی شده' : 'اتصال پیکربندی نشده'}
+          </span>
+          <button className="primary-button settings-save" type="submit" disabled={saving || loading}>
+            {saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات'}
+          </button>
+          {feedback && <p className="catalog-feedback success" role="status">{feedback}</p>}
+        </div>
+      </form>}
     </section>
   )
-}
-
-function SmsOtpSettingsPage() {
-  return <ServerIntegrationSettingsPage />
 }
 
 function OperatorPayslipPage() {

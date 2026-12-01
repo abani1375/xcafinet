@@ -62,6 +62,14 @@ export function decryptSecret(value: EncryptedSecret, keyBase64: string) {
   return decryptValue(value, keyBase64, 'PAYMENT_ENCRYPTION_NOT_CONFIGURED', 'رمزگذاری اطلاعات محرمانهٔ درگاه روی سرور تنظیم نشده است.')
 }
 
+export function encryptPrivateSetting(value: string, keyBase64: string) {
+  return encryptValue(value, keyBase64, 'MESSAGING_ENCRYPTION_NOT_CONFIGURED', 'رمزگذاری اطلاعات محرمانهٔ پیامک و ایمیل روی سرور تنظیم نشده است.')
+}
+
+export function decryptPrivateSetting(value: EncryptedSecret, keyBase64: string) {
+  return decryptValue(value, keyBase64, 'MESSAGING_ENCRYPTION_NOT_CONFIGURED', 'رمزگذاری اطلاعات محرمانهٔ پیامک و ایمیل روی سرور تنظیم نشده است.')
+}
+
 export function encryptBankCard(value: string, keyBase64: string) {
   const encrypted = encryptValue(value, keyBase64, 'BANK_ENCRYPTION_NOT_CONFIGURED', 'رمزگذاری اطلاعات کارت بانکی روی سرور تنظیم نشده است.')
   return {

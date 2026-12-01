@@ -37,6 +37,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
     bootstrapAdminEmail: '',
   }
   const storedGateway: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
+  const storedMessaging: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
   const servicePaymentId = '523e4567-e89b-42d3-a456-426614174000'
   const joinTestConversationId = '823e4567-e89b-42d3-a456-426614174000'
   const additionalServiceConversationId = '923e4567-e89b-42d3-a456-426614174000'
@@ -248,13 +249,19 @@ test('builds the API with health and catalog routes registered', async (t) => {
       },
     },
     adminSetting: {
-      findUnique: async () => storedGateway.record,
-      findMany: async ({ where }: { where?: { key?: { not?: string } } } = {}) => (
-        storedGateway.record && where?.key?.not !== storedGateway.record.key ? [storedGateway.record] : []
+      findUnique: async ({ where }: { where: { key: string } }) => where.key === 'payment.gateway'
+        ? storedGateway.record
+        : where.key === 'auth.messaging' ? storedMessaging.record : null,
+      findMany: async ({ where }: { where?: { key?: { notIn?: string[] } } } = {}) => (
+        [storedGateway.record, storedMessaging.record].filter((record) => (
+          record && !where?.key?.notIn?.includes(record.key)
+        ))
       ),
       upsert: async ({ create, update }: { create: { key: string; value: unknown }; update: { value: unknown } }) => {
-        storedGateway.record = { key: create.key, value: update.value, updatedAt: new Date() }
-        return storedGateway.record
+        const record = { key: create.key, value: update.value, updatedAt: new Date() }
+        if (create.key === 'payment.gateway') storedGateway.record = record
+        if (create.key === 'auth.messaging') storedMessaging.record = record
+        return record
       },
     },
     payment: {
@@ -369,6 +376,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
     })
     assert.equal(genericSettings.statusCode, 200)
     assert.equal(Object.prototype.hasOwnProperty.call(genericSettings.json(), 'payment.gateway'), false)
+    assert.equal(Object.prototype.hasOwnProperty.call(genericSettings.json(), 'auth.messaging'), false)
     const genericGatewayUpdate = await app.inject({
       method: 'PUT',
       url: '/api/admin/settings/payment.gateway',
@@ -376,6 +384,13 @@ test('builds the API with health and catalog routes registered', async (t) => {
       payload: { value: { enabled: false } },
     })
     assert.equal(genericGatewayUpdate.statusCode, 400)
+    const genericMessagingUpdate = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings/auth.messaging',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { value: { enabled: false } },
+    })
+    assert.equal(genericMessagingUpdate.statusCode, 400)
 
     const customerToken = app.jwt.sign({ sub: 'customer-1', sid: 'session-1' })
     const operatorToken = app.jwt.sign({ sub: 'operator-1', sid: 'session-1' })

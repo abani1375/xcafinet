@@ -10,21 +10,23 @@ import type { AppConfig } from './config.js'
 import { createDatabase, type DatabaseClient } from './db.js'
 import { AppError, unauthorized } from './errors.js'
 import { registerAuthRoutes } from './auth.js'
-import { createEmailGateway, type EmailGateway } from './providers/email.js'
-import { createSmsGateway } from './providers/sms.js'
+import { createEmailGateway, createEmailGatewayFromSettings, type EmailGateway } from './providers/email.js'
+import { createSmsGateway, createSmsGatewayFromSettings, type SmsGateway } from './providers/sms.js'
 import { ZarinpalGateway } from './providers/zarinpal.js'
 import { registerDomainRoutes } from './routes/domain.js'
 import { registerPaymentRoutes } from './routes/payments.js'
 import { registerAnalyticsRoutes } from './routes/analytics.js'
+import { loadStoredMessagingSettings, registerMessagingSettingsRoutes } from './routes/messaging-settings.js'
 
 type BuildAppOptions = {
   config: AppConfig
   prisma?: DatabaseClient
   closeDatabase?: () => Promise<void>
   emailGateway?: EmailGateway
+  smsGateway?: SmsGateway
 }
 
-export async function buildApp({ config, prisma, closeDatabase, emailGateway }: BuildAppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, prisma, closeDatabase, emailGateway, smsGateway }: BuildAppOptions): Promise<FastifyInstance> {
   const database = prisma ? null : createDatabase(config.databaseUrl)
   const db = prisma ?? database!.client
   const app = Fastify({
@@ -114,13 +116,28 @@ export async function buildApp({ config, prisma, closeDatabase, emailGateway }: 
     }
   })
 
-  const sms = createSmsGateway(config, app.log)
-  const email = emailGateway ?? createEmailGateway(config)
+  const fallbackSms = smsGateway ?? createSmsGateway(config, app.log)
+  const sms: SmsGateway = smsGateway ?? {
+    sendOtp: async (phone, code) => {
+      const settings = await loadStoredMessagingSettings(app, config)
+      const gateway = settings ? createSmsGatewayFromSettings(settings.sms) : fallbackSms
+      await gateway.sendOtp(phone, code)
+    },
+  }
+  const fallbackEmail = createEmailGateway(config)
+  const email: EmailGateway = emailGateway ?? {
+    sendOtp: async (address, code) => {
+      const settings = await loadStoredMessagingSettings(app, config)
+      const gateway = settings ? createEmailGatewayFromSettings(settings.email) : fallbackEmail
+      await gateway.sendOtp(address, code)
+    },
+  }
   const zarinpal = new ZarinpalGateway(config)
   registerAuthRoutes(app, config, sms, email)
   registerDomainRoutes(app, config)
   registerPaymentRoutes(app, config, zarinpal)
   registerAnalyticsRoutes(app)
+  registerMessagingSettingsRoutes(app, config)
 
   app.addHook('onClose', async () => {
     if (closeDatabase) await closeDatabase()
