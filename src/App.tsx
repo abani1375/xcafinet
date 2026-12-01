@@ -48,7 +48,8 @@ type SeoManagedPage = {
   socialTitle: string
   socialDescription: string
 }
-type SeoKeyword = { term: string; position: string; volume: string; intent: string; trend: 'up' | 'down' | 'stable' }
+type SeoKeyword = { term: string }
+type SeoSettingsResponse = { pages: SeoManagedPage[]; robotsText: string; keywords: string[] }
 type AppearanceTab = 'site' | 'header'
 type AppearanceStyleGroup = 'simple' | 'neumorphic'
 type ColleagueChatSettings = { enabled: boolean; maxFileSizeMb: 1 | 2; retentionHours: 12 | 24 }
@@ -61,7 +62,6 @@ function roleFromAccountRole(role: AccountUser['role']): Role {
   if (role === 'OPERATOR') return 'operator'
   return 'user'
 }
-const seoDemoPagesStorageKey = 'xcafinet-seo-demo-pages'
 const defaultSeoManagedPages: SeoManagedPage[] = [
   {
     id: 'home',
@@ -124,49 +124,70 @@ const defaultSeoManagedPages: SeoManagedPage[] = [
     socialDescription: 'نشانی و راه‌های تماس با کافی‌نت ایکس در اصفهان.',
   },
 ]
-const defaultSeoRobotsText = 'User-agent: *\nAllow: /\n\nSitemap: https://xcafinet.ir/sitemap.xml'
-const defaultSeoKeywords: SeoKeyword[] = [
-  { term: 'کافی‌نت آنلاین اصفهان', position: '۳', volume: '۱٬۹۰۰', intent: 'محلی', trend: 'up' },
-  { term: 'چاپ و تکثیر اصفهان', position: '۶', volume: '۱٬۲۰۰', intent: 'خدماتی', trend: 'up' },
-  { term: 'خدمات کافی‌نت', position: '۸', volume: '۲٬۴۰۰', intent: 'تجاری', trend: 'stable' },
-  { term: 'ثبت‌نام اینترنتی اصفهان', position: '۱۲', volume: '۷۲۰', intent: 'تراکنشی', trend: 'down' },
-  { term: 'چاپ آنلاین فایل', position: '۱۵', volume: '۹۸۰', intent: 'تراکنشی', trend: 'up' },
-]
+const defaultSeoRobotsText = 'User-agent: *\nDisallow: /'
+const publicSeoRoutes = [
+  { path: '/', nav: 'خانه', pageId: 'home' },
+  { path: '/services', nav: 'خدمات', pageId: 'services' },
+  { path: '/print-copy', nav: 'خدمات چاپ و تکثیر', pageId: 'print' },
+  { path: '/events', nav: 'رویدادها', pageId: 'events' },
+  { path: '/contact', nav: 'تماس با ما', pageId: 'contact' },
+] as const
 
-function isSeoManagedPage(value: unknown): value is SeoManagedPage {
-  if (typeof value !== 'object' || value === null) return false
-  return 'id' in value && typeof value.id === 'string'
-    && 'name' in value && typeof value.name === 'string'
-    && 'path' in value && typeof value.path === 'string'
-    && 'title' in value && typeof value.title === 'string'
-    && 'description' in value && typeof value.description === 'string'
-    && 'focusKeyword' in value && typeof value.focusKeyword === 'string'
-    && 'canonical' in value && typeof value.canonical === 'string'
-    && 'indexable' in value && typeof value.indexable === 'boolean'
-    && 'socialTitle' in value && typeof value.socialTitle === 'string'
-    && 'socialDescription' in value && typeof value.socialDescription === 'string'
+function getPublicSeoRoute(path: string) {
+  return publicSeoRoutes.find((route) => route.path === path)
 }
 
-function loadSeoDemoPages(): SeoManagedPage[] {
-  try {
-    const stored = localStorage.getItem(seoDemoPagesStorageKey)
-    if (stored === null) return defaultSeoManagedPages.map((page) => ({ ...page }))
+function getSeoPageIdForNav(nav: string) {
+  return publicSeoRoutes.find((route) => route.nav === nav)?.pageId
+}
 
-    const parsed: unknown = JSON.parse(stored)
-    if (Array.isArray(parsed)
-      && parsed.length === defaultSeoManagedPages.length
-      && parsed.every(isSeoManagedPage)
-      && parsed.every((page, index) => page.id === defaultSeoManagedPages[index].id)) {
-      return parsed
-    }
-
-    console.error('Stored demo SEO page settings have an invalid format; using the defaults.')
-  } catch (error) {
-    console.error('Could not load saved demo SEO page settings.', error)
+function setSeoMeta(attribute: 'name' | 'property', key: string, content: string) {
+  let meta = document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`)
+  if (!meta) {
+    meta = document.createElement('meta')
+    meta.setAttribute(attribute, key)
+    document.head.append(meta)
   }
-
-  return defaultSeoManagedPages.map((page) => ({ ...page }))
+  meta.content = content
 }
+
+function applyPageSeoMetadata(page: SeoManagedPage, allowIndexing: boolean) {
+  document.title = page.title
+  setSeoMeta('name', 'description', page.description)
+  setSeoMeta('name', 'robots', allowIndexing && page.indexable ? 'index, follow' : 'noindex, nofollow')
+  setSeoMeta('property', 'og:title', page.socialTitle || page.title)
+  setSeoMeta('property', 'og:description', page.socialDescription || page.description)
+  setSeoMeta('property', 'og:url', page.canonical)
+  setSeoMeta('name', 'twitter:title', page.socialTitle || page.title)
+  setSeoMeta('name', 'twitter:description', page.socialDescription || page.description)
+  let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+  if (!canonical) {
+    canonical = document.createElement('link')
+    canonical.rel = 'canonical'
+    document.head.append(canonical)
+  }
+  canonical.href = page.canonical
+
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: page.title,
+    description: page.description,
+    url: page.canonical,
+    inLanguage: 'fa-IR',
+    isPartOf: { '@type': 'WebSite', name: 'کافی‌نت ایکس', url: 'https://xcafinet.ir/' },
+  }
+  let jsonLd = document.getElementById('site-seo-jsonld') as HTMLScriptElement | null
+    ?? document.head.querySelector<HTMLScriptElement>('script[type="application/ld+json"]')
+  if (!jsonLd) {
+    jsonLd = document.createElement('script')
+    jsonLd.id = 'site-seo-jsonld'
+    jsonLd.type = 'application/ld+json'
+    document.head.append(jsonLd)
+  }
+  jsonLd.textContent = JSON.stringify(schema)
+}
+
 const printPaperTypes = [
   { id: 'a3', label: 'A3', dimensions: '۲۹٫۷ × ۴۲ سانتی‌متر' },
   { id: 'a4', label: 'A4', dimensions: '۲۱ × ۲۹٫۷ سانتی‌متر' },
@@ -2473,13 +2494,64 @@ function App() {
     document.documentElement.style.background = getComputedStyle(appShell).background
   }, [theme, siteStyle])
   const [isMobileApp, setIsMobileApp] = useState(() => isMobileAppExperience())
-  const [activeNav, setActiveNavState] = useState(() => isMobileAppExperience() ? 'خدمات' : 'خانه')
+  const [activeNav, setActiveNavState] = useState<string>(() => (
+    getPublicSeoRoute(window.location.pathname)?.nav
+      ?? (isMobileAppExperience() ? 'خدمات' : 'خانه')
+  ))
+  const activeNavRef = useRef(activeNav)
   const setActiveNav: Dispatch<SetStateAction<string>> = (nextNav) => {
-    setActiveNavState((currentNav) => {
-      const requestedNav = typeof nextNav === 'function' ? nextNav(currentNav) : nextNav
-      return requestedNav === 'خانه' && isMobileAppExperience() ? 'خدمات' : requestedNav
-    })
+    const requestedNav = typeof nextNav === 'function' ? nextNav(activeNavRef.current) : nextNav
+    const normalizedNav = requestedNav === 'خانه' && isMobileAppExperience() ? 'خدمات' : requestedNav
+    activeNavRef.current = normalizedNav
+    setActiveNavState(normalizedNav)
+    const route = publicSeoRoutes.find((item) => item.nav === normalizedNav)
+    if (route && window.location.pathname !== route.path) {
+      window.history.pushState({}, '', `${route.path}${window.location.search}${window.location.hash}`)
+    }
   }
+  const [siteSeoPages, setSiteSeoPages] = useState<SeoManagedPage[]>(defaultSeoManagedPages)
+  useEffect(() => {
+    let active = true
+    const loadSeoPages = async () => {
+      const seo = await apiRequest<SeoSettingsResponse>('/site-seo')
+      if (active) setSiteSeoPages(seo.pages)
+    }
+    const handleSeoSettingsUpdated = () => {
+      void loadSeoPages().catch((error: unknown) => {
+        console.error('Could not reload public SEO settings.', error)
+      })
+    }
+    void loadSeoPages().catch((error: unknown) => {
+      if (active) console.error('Could not load public SEO settings.', error)
+    })
+    window.addEventListener('site-seo-settings-updated', handleSeoSettingsUpdated)
+    return () => {
+      active = false
+      window.removeEventListener('site-seo-settings-updated', handleSeoSettingsUpdated)
+    }
+  }, [])
+  useEffect(() => {
+    const route = getPublicSeoRoute(window.location.pathname)
+    const pageId = route?.pageId ?? getSeoPageIdForNav(activeNav)
+    const page = siteSeoPages.find((item) => item.id === pageId)
+      ?? siteSeoPages.find((item) => item.id === 'home')
+    if (!page) return
+    const isPublicRoute = role === 'user'
+      && !loginState.pageOpen
+      && route?.nav === activeNav
+    applyPageSeoMetadata(page, isPublicRoute)
+  }, [activeNav, loginState.pageOpen, role, siteSeoPages])
+  useEffect(() => {
+    const handlePopState = () => {
+      const route = getPublicSeoRoute(window.location.pathname)
+      const nextNav = route?.nav ?? 'خانه'
+      activeNavRef.current = nextNav
+      setActiveNavState(nextNav)
+      setLoginState({ pageOpen: false })
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
   const [serviceView, setServiceView] = useState<ServiceView>('all')
   const [catalog, setCatalog] = useState<ServiceCatalogData>({ categories: [], services: [] })
   const [events, setEvents] = useState<AppEvent[]>([])
@@ -11773,23 +11845,45 @@ function PaymentGatewaySettingsPage() {
 
 
 function SeoToolsPage() {
-  const [pages, setPages] = useState<SeoManagedPage[]>(loadSeoDemoPages)
+  const [pages, setPages] = useState<SeoManagedPage[]>(defaultSeoManagedPages.map((page) => ({ ...page })))
   const [selectedPageId, setSelectedPageId] = useState('home')
   const [activeTab, setActiveTab] = useState<'overview' | 'pages' | 'technical' | 'keywords'>('overview')
   const [isDirty, setIsDirty] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const [feedback, setFeedback] = useState('')
-  const [lastScan, setLastScan] = useState(() => new Date())
+  const [lastScan, setLastScan] = useState<Date | null>(null)
   const [robotsText, setRobotsText] = useState(defaultSeoRobotsText)
   const [keywordSearch, setKeywordSearch] = useState('')
   const [keywordDraft, setKeywordDraft] = useState('')
-  const [keywords, setKeywords] = useState<SeoKeyword[]>(() => defaultSeoKeywords.map((keyword) => ({ ...keyword })))
+  const [keywords, setKeywords] = useState<SeoKeyword[]>([])
+  useEffect(() => {
+    let active = true
+    void apiRequest<SeoSettingsResponse>('/admin/seo-settings').then((settings) => {
+      if (!active) return
+      setPages(settings.pages)
+      setRobotsText(settings.robotsText)
+      setKeywords(settings.keywords.map((term) => ({ term })))
+      setLoadError('')
+    }).catch((error: unknown) => {
+      if (!active) return
+      console.error('Could not load SEO settings from the API.', error)
+      setLoadError(error instanceof Error ? error.message : 'دریافت تنظیمات سئو از سرور انجام نشد.')
+    }).finally(() => {
+      if (active) setIsLoading(false)
+    })
+    return () => { active = false }
+  }, [])
   const numberFormat = new Intl.NumberFormat('fa-IR')
   const activePage = pages.find((page) => page.id === selectedPageId) ?? pages[0] ?? defaultSeoManagedPages[0]
   const pageChecks = getSeoPageChecks(activePage)
   const pageScore = Math.round((pageChecks.filter((check) => check.passed).length / pageChecks.length) * 100)
   const indexablePages = pages.filter((page) => page.indexable).length
   const filteredKeywords = keywords.filter((keyword) => keyword.term.toLocaleLowerCase('fa-IR').includes(keywordSearch.trim().toLocaleLowerCase('fa-IR')))
-  const lastScanLabel = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(lastScan)
+  const lastScanLabel = lastScan
+    ? new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(lastScan)
+    : 'هنوز اجرا نشده'
   const sitemapPages = pages.filter((page) => page.indexable && isSeoCanonicalValid(page.canonical))
   const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapPages.map((page) => `  <url><loc>${escapeSeoXml(page.canonical)}</loc></url>`).join('\n')}\n</urlset>`
   const robotsHasAgent = robotsText.includes('User-agent:')
@@ -11811,22 +11905,43 @@ function SeoToolsPage() {
     setFeedback('')
   }
 
-  const saveSettings = () => {
+  const saveSettings = async () => {
+    setIsSaving(true)
     try {
-      localStorage.setItem(seoDemoPagesStorageKey, JSON.stringify(pages))
+      const settings = await apiRequest<SeoSettingsResponse>('/admin/seo-settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          pages: pages.map(({ id, title, description, focusKeyword, canonical, indexable, socialTitle, socialDescription }) => ({
+            id,
+            title,
+            description,
+            focusKeyword,
+            canonical,
+            indexable,
+            socialTitle,
+            socialDescription,
+          })),
+          robotsText,
+          keywords: keywords.map((keyword) => keyword.term),
+        }),
+      })
+      setPages(settings.pages)
+      setRobotsText(settings.robotsText)
+      setKeywords(settings.keywords.map((term) => ({ term })))
+      setIsDirty(false)
+      setFeedback('تنظیمات سئو در سرور ذخیره شد؛ تغییرات صفحه‌های عمومی اعمال شدند.')
+      window.dispatchEvent(new Event('site-seo-settings-updated'))
     } catch (error) {
-      console.error('Could not save demo SEO page settings.', error)
-      setFeedback('ذخیرهٔ تنظیمات انجام نشد؛ فضای ذخیره‌سازی مرورگر را بررسی کنید.')
-      return
+      console.error('Could not save SEO settings to the API.', error)
+      setFeedback(error instanceof Error ? error.message : 'ذخیرهٔ تنظیمات سئو در سرور انجام نشد.')
+    } finally {
+      setIsSaving(false)
     }
-
-    setIsDirty(false)
-    setFeedback('تنظیمات در همین مرورگر ذخیره شد؛ هنوز روی سایت منتشرشده اعمال نمی‌شود.')
   }
 
-  const runDemoAudit = () => {
+  const runSeoAudit = () => {
     setLastScan(new Date())
-    setFeedback(`بررسی نمایشی صفحهٔ «${activePage.name}» انجام شد؛ هیچ درخواستی به موتور جست‌وجو ارسال نشد.`)
+    setFeedback(`بررسی فنی فیلدهای صفحهٔ «${activePage.name}» انجام شد. رتبه و کلیک جست‌وجو نیازمند اتصال Search Console است.`)
   }
 
   const downloadTextFile = (content: string, filename: string, mimeType: string) => {
@@ -11852,7 +11967,7 @@ function SeoToolsPage() {
 
   const exportSeoCsv = () => {
     const rows = [
-      ['صفحه', 'نشانی', 'عنوان سئو', 'توضیحات متا', 'کلمهٔ کلیدی هدف', 'Canonical', 'امتیاز نمایشی', 'قابل ایندکس'],
+      ['صفحه', 'نشانی', 'عنوان سئو', 'توضیحات متا', 'کلمهٔ کلیدی هدف', 'Canonical', 'امتیاز بررسی فنی', 'قابل ایندکس'],
       ...pages.map((page) => [
         page.name,
         `https://xcafinet.ir${page.path}`,
@@ -11865,8 +11980,8 @@ function SeoToolsPage() {
       ]),
     ]
     const csv = rows.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\r\n')
-    if (downloadTextFile(`\uFEFF${csv}`, 'xcafinet-seo-demo-report.csv', 'text/csv;charset=utf-8')) {
-      setFeedback('گزارش نمایشی سئو دانلود شد.')
+    if (downloadTextFile(`\uFEFF${csv}`, 'xcafinet-seo-report.csv', 'text/csv;charset=utf-8')) {
+      setFeedback('گزارش سئو دانلود شد.')
     } else {
       setFeedback('دانلود گزارش انجام نشد؛ دوباره تلاش کنید.')
     }
@@ -11884,9 +11999,10 @@ function SeoToolsPage() {
       return
     }
 
-    setKeywords((current) => [...current, { term, position: '—', volume: '—', intent: 'تعیین‌نشده', trend: 'stable' }])
+    setKeywords((current) => [...current, { term }])
     setKeywordDraft('')
-    setFeedback('کلمهٔ کلیدی به فهرست نمایشی اضافه شد؛ رتبه و حجم جست‌وجو هنوز دادهٔ واقعی نیست.')
+    setIsDirty(true)
+    setFeedback('کلیدواژه به فهرست پایش اضافه شد. برای دادهٔ رتبه و کلیک باید Search Console متصل شود.')
   }
 
   return (
@@ -11896,16 +12012,17 @@ function SeoToolsPage() {
           <span className="metric-icon purple"><Icon name="globe" size={19} /></span>
           <div>
             <h2 id="seo-tools-heading">ابزارهای سئو سایت</h2>
-            <p>مدیریت آزمایشی سئوی داخلی، بررسی فنی و پایش کلیدواژه‌ها</p>
+            <p>مدیریت سئو، بررسی فنی صفحات و ذخیرهٔ تنظیمات روی سرور</p>
           </div>
         </div>
-        <span className="seo-demo-badge"><i /> محیط نمایشی</span>
+        <span className="seo-demo-badge"><i /> اتصال API</span>
       </header>
 
       <div className="seo-demo-notice" role="note">
         <Icon name="globe" size={17} />
-        <span>این ابزار به سایت منتشرشده، خزندهٔ واقعی یا Google Search Console متصل نیست. ویرایش‌ها فقط در این مرورگر ذخیره می‌شوند.</span>
+        <span>تنظیمات در API ذخیره و برای صفحات عمومی اعمال می‌شوند. ایندکس سایت فعلاً مسدود است؛ آمار رتبه و کلیک تا اتصال Search Console در دسترس نیست.</span>
       </div>
+      {loadError && <p className="catalog-feedback error" role="alert">{loadError}</p>}
 
       <div className="seo-toolbar">
         <label className="seo-page-picker">
@@ -11915,13 +12032,13 @@ function SeoToolsPage() {
           </select>
         </label>
         <div className="seo-toolbar-actions">
-          <button type="button" className="seo-action-button" onClick={runDemoAudit}><Icon name="chart" size={15} /> اجرای بررسی نمایشی</button>
-          <button type="button" className="seo-action-button primary" onClick={saveSettings} disabled={!isDirty}><Icon name="check" size={15} /> ذخیره تغییرات</button>
+          <button type="button" className="seo-action-button" onClick={runSeoAudit} disabled={isLoading || Boolean(loadError)}><Icon name="chart" size={15} /> اجرای بررسی صفحه</button>
+          <button type="button" className="seo-action-button primary" onClick={() => { void saveSettings() }} disabled={!isDirty || isLoading || isSaving || Boolean(loadError)}><Icon name="check" size={15} /> {isSaving ? 'در حال ذخیره...' : 'ذخیره تغییرات'}</button>
           <button type="button" className="seo-action-button" onClick={exportSeoCsv}><Icon name="download" size={15} /> گزارش CSV</button>
         </div>
       </div>
       <div className="seo-status-line">
-        <span>آخرین بررسی نمایشی: {lastScanLabel}</span>
+        <span>{isLoading ? 'در حال دریافت تنظیمات از سرور...' : `آخرین بررسی فنی: ${lastScanLabel}`}</span>
         {isDirty && <span className="seo-unsaved">تغییر ذخیره‌نشده دارید</span>}
         {feedback && <span role="status">{feedback}</span>}
       </div>
@@ -11931,19 +12048,19 @@ function SeoToolsPage() {
           <div className="metric-top"><span className="metric-icon purple"><Icon name="chart" size={18} /></span><span className="seo-metric-tag">صفحهٔ انتخاب‌شده</span></div>
           <div className="metric-title">امتیاز سئوی داخلی</div>
           <div className="metric-value">{numberFormat.format(pageScore)}<small> از ۱۰۰</small></div>
-          <div className="metric-note">بر اساس بررسی‌های نمایشی همین صفحه</div>
+          <div className="metric-note">بر اساس بررسی‌های فنی همین صفحه</div>
         </article>
         <article className="metric-card seo-metric-card">
           <div className="metric-top"><span className="metric-icon mint"><Icon name="check" size={18} /></span><span className="seo-metric-tag">از {numberFormat.format(pages.length)} صفحه</span></div>
           <div className="metric-title">صفحه‌های قابل ایندکس</div>
           <div className="metric-value">{numberFormat.format(indexablePages)}<small> صفحه</small></div>
-          <div className="metric-note">تنظیم نمایشی robots و ایندکس</div>
+          <div className="metric-note">وضعیت تنظیمات واقعی صفحه‌ها</div>
         </article>
         <article className="metric-card seo-metric-card">
-          <div className="metric-top"><span className="metric-icon blue"><Icon name="search" size={18} /></span><span className="seo-metric-tag">دادهٔ نمونه</span></div>
+          <div className="metric-top"><span className="metric-icon blue"><Icon name="search" size={18} /></span><span className="seo-metric-tag">فهرست هدف</span></div>
           <div className="metric-title">کلیدواژه‌های پایش‌شده</div>
           <div className="metric-value">{numberFormat.format(keywords.length)}<small> کلیدواژه</small></div>
-          <div className="metric-note">رتبه‌ها و حجم جست‌وجو واقعی نیستند</div>
+          <div className="metric-note">آمار واقعی با اتصال Search Console</div>
         </article>
         <article className="metric-card seo-metric-card">
           <div className="metric-top"><span className="metric-icon orange"><Icon name="arrow" size={18} /></span><span className="seo-metric-tag">نیازمند اقدام</span></div>
@@ -11970,7 +12087,7 @@ function SeoToolsPage() {
         <div id="seo-panel-overview" className="seo-tab-content" role="tabpanel">
           <div className="seo-overview-grid">
             <section className="panel seo-score-panel">
-              <div className="seo-panel-heading"><div><h3>سلامت سئوی صفحه</h3><p>{activePage.name} · امتیاز بر اساس فیلدهای قابل‌بررسی در این نمونه</p></div></div>
+              <div className="seo-panel-heading"><div><h3>سلامت سئوی صفحه</h3><p>{activePage.name} · امتیاز بر اساس فیلدهای قابل‌بررسی</p></div></div>
               <div className="seo-score-content">
                 <div className="seo-score-ring" role="img" aria-label={`امتیاز سئو ${pageScore} از ۱۰۰`}>
                   <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -11985,7 +12102,7 @@ function SeoToolsPage() {
                   <button type="button" className="seo-inline-button" onClick={() => setActiveTab('pages')}>بهینه‌سازی عنوان و توضیحات <Icon name="chevron" size={14} /></button>
                 </div>
               </div>
-              <div className="seo-scan-footnote"><Icon name="clock" size={14} /> آخرین اجرای نمایشی: {lastScanLabel}</div>
+              <div className="seo-scan-footnote"><Icon name="clock" size={14} /> آخرین بررسی فنی: {lastScanLabel}</div>
             </section>
 
             <section className="panel seo-checklist-panel">
@@ -12023,7 +12140,7 @@ function SeoToolsPage() {
         <div id="seo-panel-pages" className="seo-tab-content" role="tabpanel">
           <div className="seo-pages-layout">
             <section className="panel seo-pages-list">
-              <div className="seo-panel-heading"><div><h3>صفحه‌های نمونه</h3><p>برای ویرایش، یک صفحه را انتخاب کنید.</p></div></div>
+              <div className="seo-panel-heading"><div><h3>صفحه‌های سایت</h3><p>برای ویرایش، یک صفحه را انتخاب کنید.</p></div></div>
               <div className="seo-page-list-items">
                 {pages.map((page) => {
                   const score = getSeoPageChecks(page).filter((check) => check.passed).length * 20
@@ -12031,7 +12148,7 @@ function SeoToolsPage() {
                     <button type="button" key={page.id} className={`seo-page-list-item ${page.id === selectedPageId ? 'active' : ''}`} aria-pressed={page.id === selectedPageId} onClick={() => { setSelectedPageId(page.id); setFeedback('') }}>
                       <span className={`seo-page-score ${score >= 80 ? 'good' : 'needs-work'}`}>{numberFormat.format(score)}</span>
                       <span className="seo-page-list-copy"><strong>{page.name}</strong><small dir="ltr">{page.path}</small></span>
-                      <span className={`seo-index-indicator ${page.indexable ? 'enabled' : ''}`}>{page.indexable ? 'قابل ایندکس' : 'noindex'}</span>
+                      <span className={`seo-index-indicator ${page.indexable ? 'enabled' : ''}`}>{page.indexable ? 'آمادهٔ ایندکس' : 'noindex'}</span>
                     </button>
                   )
                 })}
@@ -12040,7 +12157,7 @@ function SeoToolsPage() {
 
             <div className="seo-page-editor-column">
               <section className="panel seo-page-editor">
-                <div className="seo-panel-heading"><div><h3>ویرایش اطلاعات متا</h3><p>مقادیر در این دموی مرورگر ذخیره می‌شوند.</p></div></div>
+                <div className="seo-panel-heading"><div><h3>ویرایش اطلاعات متا</h3><p>پس از ذخیره، مقادیر روی صفحهٔ عمومی اعمال می‌شوند.</p></div></div>
                 <label className="seo-field">
                   <span>عنوان صفحه <small>پیشنهاد: ۳۰ تا ۶۰ نویسه</small></span>
                   <input value={activePage.title} maxLength={70} onChange={(event) => updateActivePage({ title: event.target.value })} />
@@ -12062,7 +12179,7 @@ function SeoToolsPage() {
                   <small>نشانی اصلی این صفحه را مشخص کنید تا از محتوای تکراری جلوگیری شود.</small>
                 </label>
                 <div className="seo-index-setting">
-                  <div><strong>اجازهٔ ایندکس صفحه</strong><small>{activePage.indexable ? 'صفحه در نمونهٔ sitemap قرار می‌گیرد.' : 'صفحه در نمونهٔ sitemap قرار نمی‌گیرد.'}</small></div>
+                  <div><strong>آمادگی ایندکس صفحه</strong><small>{activePage.indexable ? 'در sitemap واقعی قرار می‌گیرد؛ ایندکس سراسری فعلاً مسدود است.' : 'در sitemap قرار نمی‌گیرد و برای صفحه noindex می‌ماند.'}</small></div>
                   <button type="button" role="switch" aria-checked={activePage.indexable} aria-label="اجازهٔ ایندکس صفحه" className={`seo-switch ${activePage.indexable ? 'on' : ''}`} onClick={() => updateActivePage({ indexable: !activePage.indexable })}><i /></button>
                 </div>
               </section>
@@ -12094,36 +12211,38 @@ function SeoToolsPage() {
       {activeTab === 'technical' && (
         <div id="seo-panel-technical" className="seo-tab-content" role="tabpanel">
           <div className="seo-technical-cards">
-            <article className="panel seo-technical-card"><span className="metric-icon purple"><Icon name="lock" size={18} /></span><div><strong>HTTPS و Canonical</strong><small>{isSeoCanonicalValid(activePage.canonical) ? 'نشانی امن و معتبر در صفحهٔ انتخاب‌شده' : 'نشانی canonical را بررسی کنید'}</small></div><b className={isSeoCanonicalValid(activePage.canonical) ? 'good' : 'warning'}>{isSeoCanonicalValid(activePage.canonical) ? 'نمونه: مناسب' : 'نیازمند بررسی'}</b></article>
-            <article className="panel seo-technical-card"><span className="metric-icon blue"><Icon name="browser" size={18} /></span><div><strong>Sitemap XML</strong><small>{numberFormat.format(sitemapPages.length)} نشانی قابل ایندکس در خروجی</small></div><b className="good">پیش‌نمایش آماده</b></article>
+            <article className="panel seo-technical-card"><span className="metric-icon purple"><Icon name="lock" size={18} /></span><div><strong>HTTPS و Canonical</strong><small>{isSeoCanonicalValid(activePage.canonical) ? 'نشانی امن و معتبر در صفحهٔ انتخاب‌شده' : 'نشانی canonical را بررسی کنید'}</small></div><b className={isSeoCanonicalValid(activePage.canonical) ? 'good' : 'warning'}>{isSeoCanonicalValid(activePage.canonical) ? 'معتبر' : 'نیازمند بررسی'}</b></article>
+            <article className="panel seo-technical-card"><span className="metric-icon blue"><Icon name="browser" size={18} /></span><div><strong>Sitemap XML</strong><small>{numberFormat.format(sitemapPages.length)} نشانی در خروجی زندهٔ سایت</small></div><b className="good">فعال</b></article>
             <article className="panel seo-technical-card"><span className="metric-icon mint"><Icon name="search" size={18} /></span><div><strong>Google Search Console</strong><small>دریافت کلیک و خطا هنوز وصل نشده است.</small></div><b className="warning">متصل نیست</b></article>
-            <article className="panel seo-technical-card"><span className="metric-icon orange"><Icon name="grid" size={18} /></span><div><strong>Schema.org</strong><small>نمونهٔ دادهٔ ساختاریافته برای صفحهٔ انتخاب‌شده</small></div><b className="good">JSON-LD آماده</b></article>
+            <article className="panel seo-technical-card"><span className="metric-icon orange"><Icon name="grid" size={18} /></span><div><strong>Schema.org</strong><small>JSON-LD صفحه به‌صورت خودکار به سایت افزوده می‌شود.</small></div><b className="good">فعال</b></article>
           </div>
 
           <div className="seo-technical-grid">
             <section className="panel seo-code-panel">
-              <div className="seo-panel-heading"><div><h3>پیش‌نمایش robots.txt</h3><p>قواعد نمونه برای خزنده‌های موتور جست‌وجو</p></div><button type="button" className="seo-small-button" onClick={() => { setRobotsText(defaultSeoRobotsText); setFeedback('محتوای نمونهٔ robots.txt بازنشانی شد.') }}>بازنشانی</button></div>
-              <textarea className="seo-code-editor" dir="ltr" spellCheck={false} rows={6} value={robotsText} onChange={(event) => { setRobotsText(event.target.value); setFeedback('') }} aria-label="محتوای نمونه robots.txt" />
+              <div className="seo-panel-heading"><div><h3>robots.txt زنده</h3><p>این قواعد در نشانی عمومی سایت منتشر می‌شوند.</p></div><button type="button" className="seo-small-button" onClick={() => { setRobotsText(defaultSeoRobotsText); setIsDirty(true); setFeedback('قواعد مسدودکننده آمادهٔ ذخیره شدند.') }}>بازنشانی</button></div>
+              <textarea className="seo-code-editor" dir="ltr" spellCheck={false} rows={6} value={robotsText} onChange={(event) => { setRobotsText(event.target.value); setIsDirty(true); setFeedback('') }} aria-label="محتوای robots.txt" />
               <div className="seo-code-actions">
-                <span className={robotsStatusIsGood ? 'good' : 'warning'}>{!robotsHasAgent ? 'قانون User-agent وجود ندارد' : robotsBlocksSite ? 'قانون نمونه دسترسی کل سایت را می‌بندد' : 'قواعد پایه پیدا شدند'}</span>
-                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(robotsText, 'robots.txt', 'text/plain;charset=utf-8') ? 'فایل نمونهٔ robots.txt دانلود شد.' : 'دانلود robots.txt انجام نشد.')}><Icon name="download" size={15} /> دانلود robots.txt</button>
+                <span className={robotsStatusIsGood ? 'good' : 'warning'}>{!robotsHasAgent ? 'قانون User-agent وجود ندارد' : robotsBlocksSite ? 'قانون فعلی دسترسی کل سایت را می‌بندد' : 'قواعد پایه پیدا شدند'}</span>
+                <a className="seo-action-button" href="/robots.txt" target="_blank" rel="noreferrer">مشاهدهٔ robots.txt زنده</a>
+                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(robotsText, 'robots.txt', 'text/plain;charset=utf-8') ? 'پیش‌نمایش robots.txt دانلود شد.' : 'دانلود robots.txt انجام نشد.')}><Icon name="download" size={15} /> دانلود پیش‌نمایش</button>
               </div>
             </section>
 
             <section className="panel seo-code-panel">
-              <div className="seo-panel-heading"><div><h3>پیش‌نمایش Sitemap XML</h3><p>نشانی‌هایی که در نسخهٔ نمایشی مجاز به ایندکس هستند</p></div><button type="button" className="seo-small-button" onClick={() => setActiveTab('pages')}>مدیریت صفحات</button></div>
+              <div className="seo-panel-heading"><div><h3>Sitemap XML زنده</h3><p>خروجی سرور بر اساس صفحه‌های آمادهٔ ایندکس</p></div><button type="button" className="seo-small-button" onClick={() => setActiveTab('pages')}>مدیریت صفحات</button></div>
               <pre className="seo-sitemap-preview" dir="ltr">{sitemapXml}</pre>
               <div className="seo-code-actions">
-                <span>{numberFormat.format(sitemapPages.length)} نشانی در فایل نمونه</span>
-                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(sitemapXml, 'sitemap.xml', 'application/xml;charset=utf-8') ? 'فایل نمونهٔ sitemap.xml دانلود شد.' : 'دانلود sitemap.xml انجام نشد.')}><Icon name="download" size={15} /> دانلود sitemap.xml</button>
+                <span>{numberFormat.format(sitemapPages.length)} نشانی در sitemap زنده</span>
+                <a className="seo-action-button" href="/sitemap.xml" target="_blank" rel="noreferrer">مشاهدهٔ sitemap زنده</a>
+                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(sitemapXml, 'sitemap.xml', 'application/xml;charset=utf-8') ? 'پیش‌نمایش sitemap.xml دانلود شد.' : 'دانلود sitemap.xml انجام نشد.')}><Icon name="download" size={15} /> دانلود پیش‌نمایش</button>
               </div>
             </section>
             <section className="panel seo-code-panel seo-schema-panel">
-              <div className="seo-panel-heading"><div><h3>پیش‌نمایش Schema.org (JSON-LD)</h3><p>نمونهٔ دادهٔ ساختاریافتهٔ WebPage بر اساس اطلاعات فعلی</p></div></div>
+              <div className="seo-panel-heading"><div><h3>Schema.org (JSON-LD)</h3><p>دادهٔ ساختاریافتهٔ صفحهٔ انتخاب‌شده</p></div></div>
               <pre className="seo-sitemap-preview" dir="ltr">{schemaJson}</pre>
               <div className="seo-code-actions">
-                <span>این کد به سایت منتشرشده اضافه نمی‌شود.</span>
-                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(schemaJson, 'xcafinet-page-schema.jsonld', 'application/ld+json;charset=utf-8') ? 'فایل نمونهٔ Schema.org دانلود شد.' : 'دانلود دادهٔ ساختاریافته انجام نشد.')}><Icon name="download" size={15} /> دانلود JSON-LD</button>
+                <span>پس از ذخیره، همین داده به صفحهٔ عمومی افزوده می‌شود.</span>
+                <button type="button" className="seo-action-button primary" onClick={() => setFeedback(downloadTextFile(schemaJson, 'xcafinet-page-schema.jsonld', 'application/ld+json;charset=utf-8') ? 'دادهٔ ساختاریافته دانلود شد.' : 'دانلود دادهٔ ساختاریافته انجام نشد.')}><Icon name="download" size={15} /> دانلود JSON-LD</button>
               </div>
             </section>
           </div>
@@ -12134,7 +12253,7 @@ function SeoToolsPage() {
         <div id="seo-panel-keywords" className="seo-tab-content" role="tabpanel">
           <section className="panel seo-keywords-panel">
             <div className="seo-panel-heading">
-              <div><h3>پایش کلیدواژه‌ها</h3><p>رتبه و حجم جست‌وجو در این فهرست کاملاً نمونه هستند.</p></div>
+            <div><h3>پایش کلیدواژه‌ها</h3><p>عبارت‌های هدف ذخیره می‌شوند؛ رتبه و حجم جست‌وجو تا اتصال Search Console خالی می‌ماند.</p></div>
               <span className="seo-keyword-count">{numberFormat.format(keywords.length)} مورد</span>
             </div>
             <form className="seo-keyword-add-form" onSubmit={addKeyword}>
@@ -12149,24 +12268,24 @@ function SeoToolsPage() {
             </form>
             <div className="table-scroll">
               <table className="seo-keyword-table">
-                <thead><tr><th>کلیدواژه</th><th>رتبهٔ نمونه</th><th>حجم جست‌وجوی نمونه</th><th>قصد جست‌وجو</th><th>روند نمونه</th><th>حذف</th></tr></thead>
+                <thead><tr><th>کلیدواژهٔ هدف</th><th>رتبه</th><th>حجم جست‌وجو</th><th>قصد جست‌وجو</th><th>روند</th><th>حذف</th></tr></thead>
                 <tbody>
                   {filteredKeywords.length === 0 ? (
                     <tr><td colSpan={6} className="seo-keyword-empty">کلیدواژه‌ای با این عبارت پیدا نشد.</td></tr>
                   ) : filteredKeywords.map((keyword) => (
                     <tr key={keyword.term}>
                       <td><strong>{keyword.term}</strong></td>
-                      <td>{keyword.position}</td>
-                      <td>{keyword.volume}</td>
-                      <td>{keyword.intent}</td>
-                      <td><span className={`seo-keyword-trend ${keyword.trend}`}>{keyword.trend === 'up' ? '↑ رو به رشد' : keyword.trend === 'down' ? '↓ افت' : '→ ثابت'}</span></td>
-                      <td><button type="button" className="seo-keyword-remove" aria-label={`حذف ${keyword.term}`} onClick={() => { setKeywords((current) => current.filter((item) => item.term !== keyword.term)); setFeedback('کلیدواژه از فهرست نمایشی حذف شد.') }}><Icon name="trash" size={15} /></button></td>
+                      <td>—</td>
+                      <td>—</td>
+                      <td>—</td>
+                      <td><span className="seo-keyword-trend stable">نیازمند اتصال</span></td>
+                      <td><button type="button" className="seo-keyword-remove" aria-label={`حذف ${keyword.term}`} onClick={() => { setKeywords((current) => current.filter((item) => item.term !== keyword.term)); setIsDirty(true); setFeedback('کلیدواژه از فهرست ذخیره‌شده حذف شد.') }}><Icon name="trash" size={15} /></button></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="seo-demo-footnote">برای دادهٔ واقعی رتبه، جست‌وجو و کلیک باید به سرویس آمار موتور جست‌وجو یا ابزار پایش متصل شوید.</p>
+            <p className="seo-demo-footnote">برای دریافت رتبه، نمایش، کلیک و روند واقعی باید مالکیت دامنه در Google Search Console تأیید و اتصال آن جداگانه پیکربندی شود.</p>
           </section>
         </div>
       )}
@@ -12186,7 +12305,7 @@ function getSeoPageChecks(page: SeoManagedPage) {
     { id: 'description', label: 'توضیحات متا', passed: descriptionLength >= 120 && descriptionLength <= 160, detail: `${descriptionLength} نویسه · محدودهٔ پیشنهادی ۱۲۰ تا ۱۶۰`, recommendation: 'یک توضیح دقیق و اختصاصی بنویسید که ارزش صفحه را در یک یا دو جمله بیان کند.' },
     { id: 'keyword', label: 'کلیدواژهٔ هدف', passed: keywordIncluded, detail: keywordIncluded ? 'در عنوان یا توضیحات استفاده شده' : 'در عنوان و توضیحات پیدا نشد', recommendation: 'عبارت هدف را طبیعی و بدون تکرار مصنوعی در متن متا قرار دهید.' },
     { id: 'canonical', label: 'نشانی Canonical', passed: canonicalValid, detail: canonicalValid ? 'نشانی امن روی دامنهٔ xcafinet.ir' : 'نشانی باید HTTPS و روی دامنهٔ سایت باشد', recommendation: 'نشانی اصلی و یکتای همین صفحه را به‌عنوان canonical ثبت کنید.' },
-    { id: 'indexable', label: 'قابلیت ایندکس', passed: page.indexable, detail: page.indexable ? 'در تنظیم نمونه اجازهٔ ایندکس داده شده' : 'این صفحه در نمونه noindex است', recommendation: 'اگر صفحه باید در جست‌وجو دیده شود، اجازهٔ ایندکس آن را فعال کنید.' },
+    { id: 'indexable', label: 'قابلیت ایندکس', passed: page.indexable, detail: page.indexable ? 'در تنظیمات صفحه اجازهٔ ایندکس داده شده' : 'این صفحه noindex است', recommendation: 'اگر صفحه باید در جست‌وجو دیده شود، اجازهٔ ایندکس آن را فعال کنید.' },
   ]
 }
 

@@ -17,6 +17,7 @@ import { registerDomainRoutes } from './routes/domain.js'
 import { registerPaymentRoutes } from './routes/payments.js'
 import { registerAnalyticsRoutes } from './routes/analytics.js'
 import { loadStoredMessagingSettings, registerMessagingSettingsRoutes } from './routes/messaging-settings.js'
+import { registerSeoRoutes } from './routes/seo.js'
 
 type BuildAppOptions = {
   config: AppConfig
@@ -138,6 +139,7 @@ export async function buildApp({ config, prisma, closeDatabase, emailGateway, sm
   registerPaymentRoutes(app, config, zarinpal)
   registerAnalyticsRoutes(app)
   registerMessagingSettingsRoutes(app, config)
+  registerSeoRoutes(app)
 
   app.addHook('onClose', async () => {
     if (closeDatabase) await closeDatabase()

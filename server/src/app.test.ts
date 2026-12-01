@@ -38,6 +38,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
   }
   const storedGateway: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
   const storedMessaging: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
+  const storedSeo: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
   const servicePaymentId = '523e4567-e89b-42d3-a456-426614174000'
   const joinTestConversationId = '823e4567-e89b-42d3-a456-426614174000'
   const additionalServiceConversationId = '923e4567-e89b-42d3-a456-426614174000'
@@ -251,9 +252,10 @@ test('builds the API with health and catalog routes registered', async (t) => {
     adminSetting: {
       findUnique: async ({ where }: { where: { key: string } }) => where.key === 'payment.gateway'
         ? storedGateway.record
-        : where.key === 'auth.messaging' ? storedMessaging.record : null,
+        : where.key === 'auth.messaging' ? storedMessaging.record
+          : where.key === 'site.seo' ? storedSeo.record : null,
       findMany: async ({ where }: { where?: { key?: { notIn?: string[] } } } = {}) => (
-        [storedGateway.record, storedMessaging.record].filter((record) => (
+        [storedGateway.record, storedMessaging.record, storedSeo.record].filter((record) => (
           record && !where?.key?.notIn?.includes(record.key)
         ))
       ),
@@ -261,6 +263,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
         const record = { key: create.key, value: update.value, updatedAt: new Date() }
         if (create.key === 'payment.gateway') storedGateway.record = record
         if (create.key === 'auth.messaging') storedMessaging.record = record
+        if (create.key === 'site.seo') storedSeo.record = record
         return record
       },
     },
@@ -377,6 +380,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
     assert.equal(genericSettings.statusCode, 200)
     assert.equal(Object.prototype.hasOwnProperty.call(genericSettings.json(), 'payment.gateway'), false)
     assert.equal(Object.prototype.hasOwnProperty.call(genericSettings.json(), 'auth.messaging'), false)
+    assert.equal(Object.prototype.hasOwnProperty.call(genericSettings.json(), 'site.seo'), false)
     const genericGatewayUpdate = await app.inject({
       method: 'PUT',
       url: '/api/admin/settings/payment.gateway',
@@ -391,6 +395,76 @@ test('builds the API with health and catalog routes registered', async (t) => {
       payload: { value: { enabled: false } },
     })
     assert.equal(genericMessagingUpdate.statusCode, 400)
+    const publicSeo = await app.inject({ method: 'GET', url: '/api/site-seo' })
+    assert.equal(publicSeo.statusCode, 200)
+    assert.equal(publicSeo.json().pages.length, 5)
+    assert.ok(publicSeo.json().pages.every((page: { indexable: boolean }) => !page.indexable))
+    const robotsTxt = await app.inject({ method: 'GET', url: '/robots.txt' })
+    assert.equal(robotsTxt.statusCode, 200)
+    assert.match(robotsTxt.headers['content-type'] ?? '', /text\/plain/)
+    assert.match(robotsTxt.body, /Disallow: \//)
+    const sitemap = await app.inject({ method: 'GET', url: '/sitemap.xml' })
+    assert.equal(sitemap.statusCode, 200)
+    assert.match(sitemap.headers['content-type'] ?? '', /application\/xml/)
+    assert.doesNotMatch(sitemap.body, /<url>/)
+
+    const unauthorizedSeo = await app.inject({ method: 'GET', url: '/api/admin/seo-settings' })
+    assert.equal(unauthorizedSeo.statusCode, 401)
+    const adminSeo = await app.inject({
+      method: 'GET',
+      url: '/api/admin/seo-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+    })
+    assert.equal(adminSeo.statusCode, 200)
+    const seoSettings = adminSeo.json() as {
+      pages: Array<{ id: string; title: string; description: string; focusKeyword: string; canonical: string; indexable: boolean; socialTitle: string; socialDescription: string }>
+      robotsText: string
+      keywords: string[]
+    }
+    seoSettings.pages[0].title = 'عنوان سئوی واقعی برای صفحهٔ اصلی کافی‌نت ایکس'
+    seoSettings.pages[0].indexable = true
+    seoSettings.robotsText = 'User-agent: *\nDisallow: /'
+    seoSettings.keywords = ['کافی‌نت اصفهان']
+    const seoUpdatePayload = {
+      pages: seoSettings.pages.map(({ id, title, description, focusKeyword, canonical, indexable, socialTitle, socialDescription }) => ({
+        id,
+        title,
+        description,
+        focusKeyword,
+        canonical,
+        indexable,
+        socialTitle,
+        socialDescription,
+      })),
+      robotsText: seoSettings.robotsText,
+      keywords: seoSettings.keywords,
+    }
+    const savedSeo = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/seo-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: seoUpdatePayload,
+    })
+    assert.equal(savedSeo.statusCode, 200)
+    assert.equal(savedSeo.json().pages[0].title, seoSettings.pages[0].title)
+    assert.equal(storedSeo.record?.key, 'site.seo')
+    const liveSitemap = await app.inject({ method: 'GET', url: '/sitemap.xml' })
+    assert.match(liveSitemap.body, /https:\/\/xcafinet\.ir\//)
+
+    const invalidSeo = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/seo-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { ...seoUpdatePayload, pages: seoUpdatePayload.pages.map((page, index) => index === 0 ? { ...page, canonical: 'https://evil.example/' } : page) },
+    })
+    assert.equal(invalidSeo.statusCode, 400)
+    const genericSeoUpdate = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings/site.seo',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { value: { robotsText: 'Allow: /' } },
+    })
+    assert.equal(genericSeoUpdate.statusCode, 400)
 
     const customerToken = app.jwt.sign({ sub: 'customer-1', sid: 'session-1' })
     const operatorToken = app.jwt.sign({ sub: 'operator-1', sid: 'session-1' })

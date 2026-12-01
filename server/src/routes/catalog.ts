@@ -191,7 +191,7 @@ export function registerCatalogRoutes(app: FastifyInstance) {
     preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
   }, async () => {
     const settings = await app.prisma.adminSetting.findMany({
-      where: { key: { notIn: ['payment.gateway', 'auth.messaging'] } },
+      where: { key: { notIn: ['payment.gateway', 'auth.messaging', 'site.seo'] } },
       orderBy: { key: 'asc' },
     })
     return Object.fromEntries(settings.map(({ key, value }) => [key, value]))
@@ -201,7 +201,7 @@ export function registerCatalogRoutes(app: FastifyInstance) {
     preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
   }, async (request) => {
     const { key } = z.object({ key: z.string().regex(/^[a-z][a-z0-9._-]{1,63}$/) }).parse(request.params)
-    if (key === 'payment.gateway' || key === 'auth.messaging') {
+    if (key === 'payment.gateway' || key === 'auth.messaging' || key === 'site.seo') {
       throw badRequest('این تنظیم فقط از مسیر امن اختصاصی آن قابل تغییر است.')
     }
     const { value } = z.object({ value: z.json() }).strict().parse(request.body)

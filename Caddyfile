@@ -6,6 +6,11 @@ www.xcafinet.ir {
   encode zstd gzip
   header X-Robots-Tag "noindex, nofollow, noarchive"
 
+  @seo path /robots.txt /sitemap.xml
+  handle @seo {
+    reverse_proxy api:3001
+  }
+
   @api path /api/* /health/*
   handle @api {
     reverse_proxy api:3001
