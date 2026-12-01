@@ -772,7 +772,7 @@ function mapApiEvents(value: unknown): AppEvent[] {
 }
 
 function dateFromIso(value: string): Date {
-  const [year, month, day] = value.split('-').map(Number)
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number)
   return new Date(year, month - 1, day, 12)
 }
 
