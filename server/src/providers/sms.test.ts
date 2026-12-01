@@ -1,6 +1,59 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AppError } from '../errors.js'
 import { createSmsGatewayFromSettings, type SmsMessagingSettings } from './sms.js'
+
+test('MelliPayamak accepts its documented ReturnValue and rejects provider error codes', async (t) => {
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+
+  const settings: SmsMessagingSettings = {
+    provider: 'melipayamak',
+    enabled: true,
+    credentials: {
+      username: 'test-user',
+      password: 'test-password',
+      bodyId: '12345',
+    },
+  }
+
+  let requestUrl = ''
+  let requestBody = new URLSearchParams()
+  globalThis.fetch = async (input, init) => {
+    requestUrl = String(input)
+    requestBody = new URLSearchParams(String(init?.body))
+    return new Response(JSON.stringify({ ReturnValue: '12345678901234567890' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  await createSmsGatewayFromSettings(settings).sendOtp('+989121234567', '1234')
+  assert.equal(requestUrl, 'https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber')
+  assert.equal(requestBody.get('to'), '09121234567')
+  assert.equal(requestBody.get('text'), '1234')
+  assert.equal(requestBody.get('bodyId'), '12345')
+
+  for (const [result, expectedMessage] of [
+    ['-5', 'متغیرهای ارسالی'],
+    ['2', 'اعتبار پنل'],
+    ['35', 'لیست سیاه'],
+  ]) {
+    await t.test(`reports provider response ${result}`, async () => {
+      globalThis.fetch = async () => new Response(result, { status: 200 })
+
+      await assert.rejects(
+        createSmsGatewayFromSettings(settings).sendOtp('+989121234567', '1234'),
+        (error: unknown) => {
+          assert.ok(error instanceof AppError)
+          assert.equal(error.code, 'SMS_PROVIDER_REJECTED')
+          assert.match(error.message, new RegExp(expectedMessage))
+          return true
+        },
+      )
+    })
+  }
+})
 
 test('configured SMS providers use their documented OTP request formats', async (t) => {
   const originalFetch = globalThis.fetch

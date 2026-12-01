@@ -10785,7 +10785,7 @@ const messagingProviders = {
 const messagingFields: Record<string, MessagingField[]> = {
   melipayamak: [
     { key: 'username', label: 'نام کاربری', secret: true },
-    { key: 'password', label: 'رمز عبور', secret: true },
+    { key: 'password', label: 'رمز عبور یا API Key', secret: true },
     { key: 'sender', label: 'شماره فرستنده', placeholder: 'برای ارسال با خط اختصاصی' },
     { key: 'bodyId', label: 'شناسه الگوی OTP', placeholder: 'در صورت استفاده از خط خدماتی' },
   ],

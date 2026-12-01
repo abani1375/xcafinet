@@ -63,26 +63,89 @@ class MelliPayamakSmsGateway implements SmsGateway {
       throw serviceUnavailable('ارتباط با سرویس ملی‌پیامک برقرار نشد.', 'SMS_PROVIDER_UNAVAILABLE')
     }
 
-    if (!response.ok) throw serviceUnavailable('سرویس ملی‌پیامک درخواست ارسال را نپذیرفت.', 'SMS_PROVIDER_ERROR')
+    if (!response.ok) {
+      throw serviceUnavailable(
+        `سرویس ملی‌پیامک درخواست را با وضعیت HTTP ${response.status} نپذیرفت.`,
+        'SMS_PROVIDER_ERROR',
+      )
+    }
 
     const rawResult = (await response.text()).trim()
-    let result: unknown
-    try {
-      result = JSON.parse(rawResult)
-    } catch {
-      result = rawResult
-    }
-
-    const resultValue = typeof result === 'number' || typeof result === 'string'
-      ? Number(result)
-      : typeof result === 'object' && result !== null && 'Value' in result
-        ? Number(result.Value)
-        : Number.NaN
-
-    if (!Number.isFinite(resultValue) || resultValue <= 0) {
-      throw serviceUnavailable('ملی‌پیامک ارسال پیام را تأیید نکرد.', 'SMS_PROVIDER_REJECTED')
+    const resultValue = parseMelliPayamakResult(rawResult)
+    if (!resultValue || !/^\d{16,}$/.test(resultValue)) {
+      throw serviceUnavailable(
+        melliPayamakRejectionMessage(resultValue),
+        'SMS_PROVIDER_REJECTED',
+      )
     }
   }
+}
+
+function parseMelliPayamakResult(rawResult: string): string | null {
+  if (/^-?\d+$/.test(rawResult)) return rawResult
+
+  let result: unknown
+  try {
+    result = JSON.parse(rawResult)
+  } catch {
+    const xmlResult = rawResult.match(/<(?:[\w:]*)(?:Result|ReturnValue|Value)\b[^>]*>([^<]*)<\//i)
+    return xmlResult?.[1]?.trim() || null
+  }
+
+  return getMelliPayamakResultValue(result)
+}
+
+function getMelliPayamakResultValue(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim()
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  if (!isRecord(value)) return null
+
+  const resultKeys = new Set([
+    'returnvalue',
+    'value',
+    'sendbybasenumberresult',
+    'sendbybasenumber2result',
+  ])
+  const resultEntry = Object.entries(value).find(([key]) => resultKeys.has(key.toLowerCase()))
+  return resultEntry ? getMelliPayamakResultValue(resultEntry[1]) : null
+}
+
+function melliPayamakRejectionMessage(resultValue: string | null): string {
+  const errorMessages: Record<string, string> = {
+    '-111': 'آی‌پی سرور برای استفاده از وب‌سرویس مجاز نیست.',
+    '-110': 'این حساب به‌جای رمز عبور، استفاده از API Key را الزامی کرده است.',
+    '-109': 'آی‌پی سرور باید در پنل ملی‌پیامک مجاز شود.',
+    '-108': 'آی‌پی سرور به‌دلیل تلاش ناموفق مسدود شده است؛ با پشتیبانی ملی‌پیامک تماس بگیرید.',
+    '-10': 'متن الگو شامل لینک است و ارسال آن مجاز نیست.',
+    '-7': 'خط فرستنده در پنل ملی‌پیامک مشکل دارد.',
+    '-6': 'ملی‌پیامک خطای داخلی گزارش کرده است.',
+    '-5': 'تعداد یا ترتیب متغیرهای ارسالی با متن الگو هم‌خوانی ندارد.',
+    '-4': 'شناسه الگو نادرست است یا الگو تأیید نشده است.',
+    '-3': 'خط ارسال در سامانه تعریف نشده است.',
+    '-2': 'هر درخواست الگو فقط می‌تواند یک شماره گیرنده داشته باشد.',
+    '-1': 'دسترسی این وب‌سرویس برای حساب غیرفعال است.',
+    '0': 'نام کاربری یا رمز عبور / API Key نادرست است.',
+    '2': 'اعتبار پنل ملی‌پیامک کافی نیست.',
+    '3': 'محدودیت روزانه ارسال پیامک پر شده است.',
+    '4': 'محدودیت حجم ارسال پیامک پر شده است.',
+    '5': 'شماره فرستنده معتبر نیست.',
+    '6': 'سامانه ملی‌پیامک در حال به‌روزرسانی است.',
+    '7': 'متن پیامک شامل واژه فیلترشده است.',
+    '9': 'ارسال از این خط عمومی از طریق وب‌سرویس مجاز نیست.',
+    '10': 'حساب ملی‌پیامک فعال نیست.',
+    '11': 'پیامک ارسال نشده است.',
+    '12': 'مدارک حساب ملی‌پیامک کامل نیست.',
+    '14': 'متن پیامک شامل لینک است.',
+    '15': 'طبق قوانین سرویس، عبارت لغو11 باید در انتهای پیامک باشد.',
+    '16': 'شماره گیرنده در سامانه یافت نشد.',
+    '17': 'متن ارسالی خالی است.',
+    '18': 'شماره گیرنده معتبر نیست.',
+    '19': 'محدودیت ساعتی ارسال رد شده است.',
+    '35': 'شماره گیرنده در لیست سیاه مخابرات است.',
+  }
+  const message = resultValue ? errorMessages[resultValue] : undefined
+  if (message) return `ملی‌پیامک ارسال را رد کرد (کد ${resultValue}): ${message}`
+  return 'ملی‌پیامک پاسخ موفقِ قابل‌شناسایی برنگرداند؛ شناسه الگو، اطلاعات ورود و تنظیمات پنل را بررسی کنید.'
 }
 
 class PatternSmsGateway implements SmsGateway {
