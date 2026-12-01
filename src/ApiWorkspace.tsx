@@ -161,6 +161,7 @@ export default function ApiWorkspace({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [orders, setOrders] = useState<ApiOrder[]>([])
+  const [orderTotal, setOrderTotal] = useState(0)
   const [operators, setOperators] = useState<Operator[]>([])
   const [wallet, setWallet] = useState<WalletSummary | null>(null)
   const [transactions, setTransactions] = useState<WalletTransaction[]>([])
@@ -196,6 +197,7 @@ export default function ApiWorkspace({
   const reloadOrders = useCallback(async () => {
     const result = await apiRequest<ApiPageResponse<ApiOrder>>('/orders?page=1&pageSize=100')
     setOrders(result.items)
+    setOrderTotal(result.total)
   }, [])
 
   const reloadConversations = useCallback(async () => {
@@ -233,7 +235,7 @@ export default function ApiWorkspace({
       try {
         if (['داشبورد', 'سفارشات', 'سفارشات چاپ'].includes(page)) {
           await reloadOrders()
-          if (page === 'داشبورد' && isCustomer) await reloadWallet()
+          if (page === 'داشبورد') await reloadWallet()
           if (isAdmin) {
             const available = await apiRequest<Operator[]>('/operators')
             if (active) setOperators(available)
@@ -270,7 +272,7 @@ export default function ApiWorkspace({
     }
     void load()
     return () => { active = false }
-  }, [accountUser.id, isAdmin, isCustomer, page, reloadConversations, reloadOrders, reloadWallet])
+  }, [accountUser.id, isAdmin, page, reloadConversations, reloadOrders, reloadWallet])
 
   useEffect(() => {
     if (!selectedConversationId || (page !== 'گفتگوها' && page !== 'چت همکاران')) {
@@ -640,23 +642,60 @@ export default function ApiWorkspace({
               : page === 'اپراتورها' ? 'مدیریت اپراتورها'
                 : page === 'مدیران' ? 'مدیران سامانه'
                   : 'داشبورد'
+  const dashboardName = accountUser.fullName?.trim() || (isAdmin ? 'مدیر' : isOperator ? 'همکار' : 'کاربر')
+  const activeOrders = orders.filter((order) => ['SUBMITTED', 'UNDER_REVIEW', 'PROCESSING', 'READY_FOR_DELIVERY'].includes(order.status))
+  const awaitingPaymentOrders = orders.filter((order) => order.status === 'AWAITING_PAYMENT')
+  const dashboardStatusCounts = [
+    { label: 'در انتظار پرداخت', count: awaitingPaymentOrders.length },
+    { label: 'در حال انجام', count: activeOrders.length },
+    { label: 'تکمیل‌شده', count: orders.filter((order) => order.status === 'COMPLETED').length },
+    { label: 'لغوشده', count: orders.filter((order) => order.status === 'CANCELLED').length },
+  ]
+  const recentOrders = orders.slice(0, 5)
 
   return (
     <div className="api-workspace" dir="rtl">
-      <header className="api-workspace-heading">
-        <div><span className="api-workspace-eyebrow">اطلاعات متصل به سرور</span><h1>{heading}</h1></div>
-        {loading && <span role="status">در حال دریافت…</span>}
-      </header>
+      {page === 'داشبورد' ? (
+        <div className="welcome-row">
+        <div><div className="eyebrow"><span className="eyebrow-dot" />نمای کلی اطلاعات حساب</div><h1>{dashboardName} عزیز، خوش آمدید</h1><p>نمای کلی پنل و اطلاعات به‌روز‌شده از سرور.</p></div>
+          <button type="button" className="primary-button" onClick={() => onNavigate(isAdmin ? 'کاربران' : 'سفارشات')}>{isAdmin ? 'مدیریت کاربران' : 'مشاهدهٔ سفارش‌ها'}</button>
+        </div>
+      ) : (
+        <header className="welcome-row section-welcome">
+          <div><div className="eyebrow"><span className="eyebrow-dot" />{loading ? 'در حال دریافت از سرور…' : 'اطلاعات حساب'}</div><h1>{heading}</h1><p>اطلاعات و عملیات حساب شما.</p></div>
+        </header>
+      )}
       {error && <p className="api-workspace-message api-workspace-error" role="alert">{error}</p>}
       {notice && <p className="api-workspace-message api-workspace-success" role="status">{notice}</p>}
 
       {page === 'داشبورد' && (
-        <section className="api-workspace-grid">
-          <article className="api-workspace-card"><span>سفارش‌های ثبت‌شده</span><strong>{new Intl.NumberFormat('fa-IR').format(orders.length)}</strong><button type="button" onClick={() => onNavigate('سفارشات')}>مشاهدهٔ سفارش‌ها</button></article>
-          <article className="api-workspace-card"><span>سفارش‌های در انتظار پرداخت</span><strong>{new Intl.NumberFormat('fa-IR').format(orders.filter((order) => order.status === 'AWAITING_PAYMENT').length)}</strong><button type="button" onClick={() => onNavigate('سفارشات')}>پیگیری پرداخت</button></article>
-          {isCustomer && <article className="api-workspace-card"><span>موجودی کیف پول</span><strong>{wallet ? formatRial(wallet.balanceRial) : '—'}</strong><button type="button" onClick={() => onNavigate('کیف پول')}>مدیریت کیف پول</button></article>}
-          <article className="api-workspace-card"><span>پشتیبانی</span><strong>گفتگوهای شما</strong><button type="button" onClick={() => onNavigate('گفتگوها')}>رفتن به گفتگوها</button></article>
-        </section>
+        <>
+          <section className="metric-grid api-dashboard-metrics" aria-label="خلاصهٔ حساب">
+            <article className="metric-card"><div className="metric-top"><span className="metric-icon purple" aria-hidden="true">≡</span><span className="metric-change">سرور</span></div><div className="metric-title">کل سفارش‌ها</div><div className="metric-value">{new Intl.NumberFormat('fa-IR').format(orderTotal)}<small>سفارش</small></div><div className="metric-note">مجموع ثبت‌شده برای این حساب</div></article>
+            <article className="metric-card"><div className="metric-top"><span className="metric-icon orange" aria-hidden="true">◷</span><span className="metric-change">۱۰۰ مورد اخیر</span></div><div className="metric-title">در انتظار پرداخت</div><div className="metric-value">{new Intl.NumberFormat('fa-IR').format(awaitingPaymentOrders.length)}<small>سفارش</small></div><div className="metric-note">بر اساس سفارش‌های دریافت‌شده</div></article>
+            <article className="metric-card"><div className="metric-top"><span className="metric-icon mint" aria-hidden="true">✓</span><span className="metric-change">۱۰۰ مورد اخیر</span></div><div className="metric-title">سفارش‌های فعال</div><div className="metric-value">{new Intl.NumberFormat('fa-IR').format(activeOrders.length)}<small>سفارش</small></div><div className="metric-note">ثبت‌شده، بررسی یا در حال انجام</div></article>
+            <article className="metric-card"><div className="metric-top"><span className="metric-icon blue" aria-hidden="true">◈</span><span className="metric-change">واقعی</span></div><div className="metric-title">موجودی کیف پول</div><div className="metric-value">{wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—'}<small>ریال</small></div><div className="metric-note">موجودی این حساب از سرور</div></article>
+          </section>
+
+          <div className="main-grid api-dashboard-main-grid">
+            <section className="panel chart-panel api-dashboard-status-panel">
+              <div className="panel-heading"><div><h2>وضعیت سفارش‌ها</h2><p>خلاصهٔ سفارش‌های اخیر از سامانه</p></div><button type="button" className="text-button" onClick={() => onNavigate('سفارشات')}>رفتن به سفارش‌ها</button></div>
+              <div className="api-dashboard-status-grid">
+                {dashboardStatusCounts.map((item) => <div className="api-dashboard-status-item" key={item.label}><span>{item.label}</span><strong>{new Intl.NumberFormat('fa-IR').format(item.count)}</strong></div>)}
+              </div>
+            </section>
+            <section className="panel balance-panel api-dashboard-balance-panel">
+              <div className="panel-heading"><div><h2>خلاصه کیف پول</h2><p>موجودی واقعی حساب</p></div></div>
+              <div className="balance-card"><div className="balance-top"><span>موجودی فعلی</span><span className="balance-card-icon">◈</span></div><div className="balance-amount">{wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—'} <small>ریال</small></div><div className="balance-footer"><span><i />دریافت از سرور</span><span>تعداد تراکنش: {new Intl.NumberFormat('fa-IR').format(wallet?.transactionCount ?? 0)}</span></div></div>
+              <div className="balance-actions"><button type="button" onClick={() => onNavigate('کیف پول')}><span>◈</span>مدیریت کیف پول</button><button type="button" onClick={() => onNavigate('گفتگوها')}><span className="outline-icon">…</span>گفتگوهای پشتیبانی</button></div>
+            </section>
+          </div>
+
+          <section className="panel orders-panel api-dashboard-orders-panel">
+            <div className="panel-heading orders-heading"><div><h2>آخرین سفارش‌ها</h2><p>داده‌های واقعی ثبت‌شده در حساب</p></div><button type="button" className="text-button" onClick={() => onNavigate('سفارشات')}>مشاهده همه</button></div>
+            {recentOrders.length ? <div className="table-scroll"><table><thead><tr><th>عنوان سفارش</th><th>کد سفارش</th><th>تاریخ ثبت</th><th>مبلغ</th><th>وضعیت</th></tr></thead><tbody>{recentOrders.map((order) => <tr key={order.id}><td><div className="service-cell"><span className="service-icon purple">◈</span><strong>{order.items.map((item) => item.serviceName).join('، ') || (order.type === 'PRINT' ? 'سفارش چاپ' : 'سفارش خدمات')}<small>{order.type === 'PRINT' ? 'چاپ و تکثیر' : 'خدمات کافی‌نت ایکس'}</small></strong></div></td><td className="order-id">{order.orderNumber}</td><td>{formatDate(order.createdAt)}</td><td className="amount-cell">{formatRial(order.totalRial)}</td><td><span className={`status-pill ${['COMPLETED', 'CANCELLED'].includes(order.status) ? 'complete' : 'in-progress'}`}><i />{orderStatusLabels[order.status]}</span></td></tr>)}</tbody></table></div> : <p className="api-workspace-empty">هنوز سفارشی برای نمایش وجود ندارد.</p>}
+          </section>
+        </>
       )}
 
       {(page === 'سفارشات' || page === 'سفارشات چاپ') && (
@@ -703,15 +742,64 @@ export default function ApiWorkspace({
       )}
 
       {page === 'کیف پول' && (
-        <div className="api-workspace-wallet">
-          <section className="api-workspace-card api-workspace-balance"><span>موجودی واقعی کیف پول</span><strong>{wallet ? formatRial(wallet.balanceRial) : '—'}</strong><small>موجودی و تراکنش‌ها از API خوانده می‌شوند.</small></section>
-          {isCustomer && <>
-            <form className="api-workspace-panel api-workspace-form" onSubmit={(event) => void topUpWallet(event)}><h2>شارژ کیف پول</h2><label>مبلغ به ریال<input inputMode="numeric" value={topUpAmount} onChange={(event) => setTopUpAmount(event.target.value)} required /></label><p>حداقل شارژ ۱۰٬۰۰۰ ریال است. پس از تأیید، برای پرداخت به درگاه زرین‌پال منتقل می‌شوید.</p><button type="submit">رفتن به درگاه پرداخت</button></form>
-            <form className="api-workspace-panel api-workspace-form" onSubmit={(event) => void requestWithdrawal(event)}><h2>درخواست برداشت</h2><label>مبلغ به ریال<input inputMode="numeric" value={withdrawalForm.amount} onChange={(event) => setWithdrawalForm((current) => ({ ...current, amount: event.target.value }))} required /></label><label>نام بانک<input value={withdrawalForm.bankName} onChange={(event) => setWithdrawalForm((current) => ({ ...current, bankName: event.target.value }))} required /></label><label>نام صاحب حساب<input value={withdrawalForm.accountName} onChange={(event) => setWithdrawalForm((current) => ({ ...current, accountName: event.target.value }))} required /></label><label>شماره کارت<input inputMode="numeric" autoComplete="cc-number" value={withdrawalForm.cardNumber} onChange={(event) => setWithdrawalForm((current) => ({ ...current, cardNumber: event.target.value }))} required /></label><p>شماره کارت فقط برای ثبت این درخواست ارسال می‌شود و در مرورگر ذخیره نخواهد شد.</p><button type="submit">ثبت درخواست برداشت</button></form>
-          </>}
-          <section className="api-workspace-panel"><div className="api-workspace-panel-heading"><h2>تراکنش‌ها</h2><button type="button" onClick={() => void reloadWallet()}>به‌روزرسانی</button></div>{transactions.length ? <div className="api-workspace-table-wrap"><table><thead><tr><th>شرح</th><th>مبلغ</th><th>موجودی پس از تراکنش</th><th>تاریخ</th></tr></thead><tbody>{transactions.map((transaction) => <tr key={transaction.id}><td>{transaction.description}</td><td>{formatRial(transaction.amountRial)}</td><td>{formatRial(transaction.balanceAfterRial)}</td><td>{formatDate(transaction.createdAt)}</td></tr>)}</tbody></table></div> : <p className="api-workspace-empty">تراکنشی ثبت نشده است.</p>}</section>
-          <section className="api-workspace-panel"><div className="api-workspace-panel-heading"><h2>{isAdmin ? 'درخواست‌های برداشت کاربران' : 'درخواست‌های برداشت من'}</h2><span>{withdrawals.length} مورد</span></div>{withdrawals.length ? <div className="api-workspace-table-wrap"><table><thead><tr><th>کاربر</th><th>مبلغ</th><th>بانک / کارت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{withdrawals.map((withdrawal) => <tr key={withdrawal.id}><td>{withdrawal.user?.fullName || withdrawal.user?.phone || accountUser.fullName || '—'}</td><td>{formatRial(withdrawal.amountRial)}</td><td>{withdrawal.bankName} · {withdrawal.cardNumber}</td><td>{withdrawal.status === 'PENDING' ? 'در انتظار' : withdrawal.status === 'APPROVED' ? 'تأییدشده' : 'ردشده'}</td><td>{isAdmin && withdrawal.status === 'PENDING' ? <div className="api-workspace-actions"><input aria-label={`دلیل رد درخواست ${withdrawal.id}`} placeholder="دلیل رد (اختیاری)" value={rejectionReasons[withdrawal.id] ?? ''} onChange={(event) => setRejectionReasons((current) => ({ ...current, [withdrawal.id]: event.target.value }))} /><button type="button" onClick={() => void updateWithdrawal(withdrawal, 'APPROVED')}>تأیید پس از بررسی انتقال</button><button type="button" className="api-workspace-danger" onClick={() => void updateWithdrawal(withdrawal, 'REJECTED')}>رد درخواست</button></div> : '—'}</td></tr>)}</tbody></table></div> : <p className="api-workspace-empty">درخواست برداشتی برای نمایش وجود ندارد.</p>}</section>
-        </div>
+        <>
+          <div className="wallet-view api-wallet-view">
+            <section className="wallet-highlight">
+              <div className="wallet-card-top"><div className="wallet-card-brand"><span className="wallet-art">◈</span><div><strong>کیف پول ایکس</strong><span>موجودی حساب متصل به سرور</span></div></div><span className="wallet-card-status"><i />به‌روز</span></div>
+              <div><span className="wallet-balance-label">موجودی قابل استفاده</span><div className="wallet-balance-amount">{wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—'} <small>ریال</small></div></div>
+              <div className="wallet-card-footer"><span>تراکنش‌ها: {new Intl.NumberFormat('fa-IR').format(wallet?.transactionCount ?? 0)}</span><span>درخواست‌های برداشت: {new Intl.NumberFormat('fa-IR').format(wallet?.withdrawalCount ?? 0)}</span></div>
+            </section>
+            <section className="wallet-actions-card panel">
+              <div className="wallet-actions-heading"><span className="wallet-actions-icon">⌁</span><div><h2>{isAdmin ? 'درخواست‌های برداشت' : 'مدیریت موجودی'}</h2><p>{isAdmin ? 'درخواست‌های ثبت‌شده کاربران را بررسی کنید.' : 'شارژ و برداشت از مسیرهای امن سامانه انجام می‌شود.'}</p></div></div>
+              <div className="wallet-action-buttons">
+                {!isAdmin && <button type="button" className="primary-button wallet-topup-button" onClick={() => document.getElementById('wallet-topup')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>شارژ کیف پول</button>}
+                <button type="button" className="wallet-history-link" onClick={() => document.getElementById('wallet-transactions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>مشاهدهٔ تاریخچه تراکنش‌ها</button>
+              </div>
+              {isAdmin && <p className="wallet-operation-notice">{new Intl.NumberFormat('fa-IR').format(withdrawals.filter((withdrawal) => withdrawal.status === 'PENDING').length)} درخواست در انتظار بررسی</p>}
+            </section>
+          </div>
+          {isCustomer && <div className="api-wallet-forms">
+            <form id="wallet-topup" className="wallet-actions-card panel api-workspace-form api-wallet-form" onSubmit={(event) => void topUpWallet(event)}>
+              <div className="wallet-actions-heading"><span className="wallet-actions-icon">＋</span><div><h2>شارژ کیف پول</h2><p>پرداخت از طریق درگاه زرین‌پال انجام می‌شود.</p></div></div>
+              <label>مبلغ شارژ به ریال<input inputMode="numeric" value={topUpAmount} onChange={(event) => setTopUpAmount(event.target.value)} required /></label>
+              <p>حداقل مبلغ شارژ ۱۰٬۰۰۰ ریال است. بعد از ساخت درخواست پرداخت، به درگاه هدایت می‌شوید.</p>
+              <button type="submit" className="primary-button wallet-topup-button">ادامه به درگاه پرداخت</button>
+            </form>
+            <form className="wallet-actions-card panel api-workspace-form api-wallet-form" onSubmit={(event) => void requestWithdrawal(event)}>
+              <div className="wallet-actions-heading"><span className="wallet-actions-icon">↗</span><div><h2>درخواست برداشت</h2><p>اطلاعات مقصد برای بررسی مدیر ارسال می‌شود.</p></div></div>
+              <label>مبلغ به ریال<input inputMode="numeric" value={withdrawalForm.amount} onChange={(event) => setWithdrawalForm((current) => ({ ...current, amount: event.target.value }))} required /></label>
+              <label>نام بانک<input value={withdrawalForm.bankName} onChange={(event) => setWithdrawalForm((current) => ({ ...current, bankName: event.target.value }))} required /></label>
+              <label>نام صاحب حساب<input value={withdrawalForm.accountName} onChange={(event) => setWithdrawalForm((current) => ({ ...current, accountName: event.target.value }))} required /></label>
+              <label>شماره کارت<input inputMode="numeric" autoComplete="cc-number" value={withdrawalForm.cardNumber} onChange={(event) => setWithdrawalForm((current) => ({ ...current, cardNumber: event.target.value }))} required /></label>
+              <p>شماره کارت فقط برای ثبت این درخواست ارسال می‌شود و در مرورگر ذخیره نخواهد شد.</p>
+              <button type="submit" className="primary-button wallet-topup-button">ثبت درخواست برداشت</button>
+            </form>
+          </div>}
+          <section className="wallet-transaction panel" id="wallet-transactions">
+            <div className="wallet-transaction-header"><div><h2>تراکنش‌های کیف پول</h2><p>تاریخچهٔ واقعی دریافت‌شده از سرور</p></div><div className="wallet-transaction-header-actions"><span className="wallet-transaction-count">{new Intl.NumberFormat('fa-IR').format(transactions.length)} مورد</span><button type="button" className="wallet-history-link" onClick={() => void reloadWallet()}>به‌روزرسانی</button></div></div>
+            <div className="wallet-transaction-columns"><span>شرح تراکنش</span><span>تاریخ</span><span>وضعیت</span><span>مبلغ</span></div>
+            {transactions.length ? transactions.map((transaction) => {
+              const isRefund = transaction.type === 'REFUND'
+              const isDebit = Number(transaction.amountRial) < 0
+              return <div className="wallet-transaction-row" key={transaction.id}>
+                <div className="wallet-transaction-service"><span className={`wallet-transaction-icon ${isRefund ? 'green' : isDebit ? 'blue' : 'purple'}`}>◈</span><div><strong>{transaction.description}</strong><small>موجودی پس از تراکنش: {formatRial(transaction.balanceAfterRial)}</small></div></div>
+                <span className="wallet-transaction-date">{formatDate(transaction.createdAt)}</span>
+                <span className="wallet-transaction-status complete"><i />ثبت‌شده</span>
+                <div className="wallet-transaction-amount"><strong>{formatRial(transaction.amountRial)}</strong><small>{transaction.type === 'DEPOSIT' ? 'شارژ' : transaction.type === 'WITHDRAWAL' ? 'برداشت' : transaction.type === 'REFUND' ? 'بازپرداخت' : transaction.type === 'ADJUSTMENT' ? 'اصلاح موجودی' : 'تراکنش'}</small></div>
+              </div>
+            }) : <p className="api-workspace-empty">تراکنشی برای نمایش وجود ندارد.</p>}
+          </section>
+          <section className="wallet-transaction panel api-wallet-withdrawals">
+            <div className="wallet-transaction-header"><div><h2>{isAdmin ? 'درخواست‌های برداشت کاربران' : 'درخواست‌های برداشت من'}</h2><p>وضعیت و جزئیات درخواست‌های ثبت‌شده</p></div><span className="wallet-transaction-count">{new Intl.NumberFormat('fa-IR').format(withdrawals.length)} مورد</span></div>
+            {withdrawals.length ? <div className="api-wallet-withdrawal-list">{withdrawals.map((withdrawal) => (
+              <article className="api-wallet-withdrawal" key={withdrawal.id}>
+                <div className="api-wallet-withdrawal-details"><strong>{withdrawal.user?.fullName || withdrawal.user?.phone || accountUser.fullName || 'درخواست برداشت'}</strong><span>{withdrawal.bankName} · {withdrawal.accountName}</span><b dir="ltr">{withdrawal.cardNumber}</b><small>{formatDate(withdrawal.createdAt)}</small></div>
+                <div className="api-wallet-withdrawal-state"><strong>{formatRial(withdrawal.amountRial)}</strong><span className={`wallet-transaction-status ${withdrawal.status === 'APPROVED' ? 'complete' : withdrawal.status === 'PENDING' ? 'in-progress' : 'rejected'}`}><i />{withdrawal.status === 'PENDING' ? 'در انتظار بررسی' : withdrawal.status === 'APPROVED' ? 'تأییدشده' : 'ردشده'}</span></div>
+                {isAdmin && withdrawal.status === 'PENDING' && <div className="api-workspace-actions api-wallet-withdrawal-actions"><input aria-label={`دلیل رد درخواست ${withdrawal.id}`} placeholder="دلیل رد (اختیاری)" value={rejectionReasons[withdrawal.id] ?? ''} onChange={(event) => setRejectionReasons((current) => ({ ...current, [withdrawal.id]: event.target.value }))} /><button type="button" onClick={() => void updateWithdrawal(withdrawal, 'APPROVED')}>تأیید پس از انتقال</button><button type="button" className="api-workspace-danger" onClick={() => void updateWithdrawal(withdrawal, 'REJECTED')}>رد درخواست</button></div>}
+              </article>
+            ))}</div> : <p className="api-workspace-empty">درخواست برداشتی برای نمایش وجود ندارد.</p>}
+          </section>
+        </>
       )}
 
       {(page === 'گفتگوها' || page === 'چت همکاران') && (

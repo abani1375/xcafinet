@@ -396,3 +396,279 @@
     flex-direction: column;
   }
 }
+
+.api-workspace {
+  gap: 20px;
+  color: var(--nm-text, #34364b);
+}
+
+.api-workspace .api-workspace-panel,
+.api-workspace .api-workspace-card,
+.api-workspace .api-workspace-order,
+.api-workspace .api-wallet-form {
+  border-color: var(--nm-border, #d1d3df);
+  background: var(--nm-surface-background, #f1f2f8);
+  box-shadow: var(--nm-shadow-raised, 8px 8px 16px rgb(0 0 0 / 8%));
+  color: var(--nm-text, #34364b);
+}
+
+.api-workspace .api-workspace-message {
+  border-color: var(--nm-border, #d1d3df);
+  background: var(--nm-surface-background, #f1f2f8);
+  color: var(--nm-text, #34364b);
+}
+
+.api-workspace .api-workspace-error {
+  color: #b42318;
+  background: #fff7f6;
+}
+
+.api-workspace .api-workspace-success {
+  color: #176b43;
+  background: #f4fbf6;
+}
+
+.api-workspace .api-workspace-panel-heading h2 {
+  color: var(--nm-text, #34364b);
+}
+
+.api-workspace .api-workspace-panel-heading > span,
+.api-workspace .api-workspace-empty,
+.api-workspace .api-workspace-form p,
+.api-workspace .api-workspace-profile label,
+.api-workspace .api-workspace-form label {
+  color: var(--nm-text-muted, #77798d);
+}
+
+.api-workspace .api-workspace button:not(.primary-button):not(.text-button):not(.wallet-history-link) {
+  border-color: var(--nm-border, #d1d3df);
+  background: var(--nm-surface-background, #f1f2f8);
+  color: var(--nm-text, #34364b);
+}
+
+.api-workspace .api-workspace-danger {
+  color: #b42318 !important;
+}
+
+.api-dashboard-metrics .metric-value small {
+  margin-right: 5px;
+  color: var(--nm-text-muted, #77798d);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.api-dashboard-main-grid {
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, .82fr);
+}
+
+.api-dashboard-status-panel {
+  align-self: stretch;
+}
+
+.api-dashboard-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.api-dashboard-status-item {
+  min-height: 88px;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--nm-border, #d1d3df);
+  border-radius: 14px;
+  background: var(--nm-surface-background, #f1f2f8);
+  color: var(--nm-text-secondary, #626477);
+  font-size: 12px;
+}
+
+.api-dashboard-status-item strong {
+  color: var(--nm-text, #34364b);
+  font-size: 20px;
+}
+
+.api-dashboard-orders-panel .table-scroll {
+  overflow: auto;
+}
+
+.api-dashboard-orders-panel table {
+  min-width: 720px;
+}
+
+.api-dashboard-orders-panel .service-cell strong {
+  max-width: 250px;
+}
+
+.api-wallet-view {
+  grid-template-columns: minmax(0, 1.25fr) minmax(270px, .8fr);
+}
+
+.wallet-balance-label {
+  display: block;
+  margin: 20px 0 7px;
+  color: rgb(255 255 255 / 75%);
+  font-size: 12px;
+}
+
+.wallet-balance-amount {
+  color: #fff;
+  font-size: clamp(24px, 3vw, 36px);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.wallet-balance-amount small {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.api-wallet-forms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.api-workspace .api-wallet-form {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.api-workspace .api-wallet-form h2 {
+  margin: 0;
+}
+
+.api-workspace .api-wallet-form input {
+  width: 100%;
+  min-width: 0;
+  border-color: var(--nm-border, #d1d3df);
+  background: var(--nm-surface-background, #f1f2f8);
+  color: var(--nm-text, #34364b);
+}
+
+.api-workspace .api-wallet-form .wallet-actions-heading {
+  margin-bottom: 4px;
+}
+
+.api-workspace .api-wallet-form p {
+  margin: 0;
+  line-height: 1.8;
+}
+
+.api-workspace .wallet-transaction {
+  color: var(--nm-text, #34364b);
+}
+
+.api-workspace .wallet-transaction-header-actions {
+  gap: 10px;
+}
+
+.api-workspace .wallet-transaction-count {
+  color: var(--nm-text-secondary, #626477);
+  border-color: var(--nm-border, #d1d3df);
+  background: var(--nm-surface-soft, #e4e5ef);
+}
+
+.api-workspace .wallet-transaction-columns {
+  color: var(--nm-text-muted, #77798d);
+  border-color: var(--nm-border, #d1d3df);
+  background: var(--nm-surface-soft, #e4e5ef);
+}
+
+.api-wallet-withdrawals {
+  padding-bottom: 8px;
+}
+
+.api-wallet-withdrawal-list {
+  padding: 0 22px;
+}
+
+.api-wallet-withdrawal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px 20px;
+  padding: 16px 0;
+  border-top: 1px solid var(--nm-border, #d1d3df);
+}
+
+.api-wallet-withdrawal-details,
+.api-wallet-withdrawal-state {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+}
+
+.api-wallet-withdrawal-details strong,
+.api-wallet-withdrawal-state strong {
+  color: var(--nm-text, #34364b);
+  font-size: 13px;
+}
+
+.api-wallet-withdrawal-details span,
+.api-wallet-withdrawal-details small {
+  color: var(--nm-text-muted, #77798d);
+  font-size: 11px;
+}
+
+.api-wallet-withdrawal-details b {
+  color: var(--nm-text-secondary, #626477);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.api-wallet-withdrawal-actions {
+  grid-column: 1 / -1;
+}
+
+.api-wallet-withdrawal-actions input {
+  min-width: min(230px, 100%);
+}
+
+@media (max-width: 760px) {
+  .api-dashboard-main-grid,
+  .api-wallet-view,
+  .api-wallet-forms {
+    grid-template-columns: 1fr;
+  }
+
+  .api-dashboard-status-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .api-wallet-withdrawal-list {
+    padding: 0 14px;
+  }
+
+  .api-wallet-withdrawal {
+    grid-template-columns: 1fr;
+  }
+
+  .api-wallet-withdrawal-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.app-shell[data-theme="dark"] .api-workspace .api-workspace-panel,
+.app-shell[data-theme="dark"] .api-workspace .api-workspace-card,
+.app-shell[data-theme="dark"] .api-workspace .api-workspace-order,
+.app-shell[data-theme="dark"] .api-workspace .api-wallet-form,
+.app-shell[data-theme="dark"] .api-dashboard-status-item {
+  border-color: var(--nm-border);
+  background: var(--nm-surface-background);
+  box-shadow: var(--nm-shadow-raised);
+  color: var(--nm-text);
+}
+
+.app-shell[data-theme="dark"] .api-workspace .api-workspace-panel-heading h2,
+.app-shell[data-theme="dark"] .api-dashboard-status-item strong,
+.app-shell[data-theme="dark"] .api-wallet-withdrawal-details strong,
+.app-shell[data-theme="dark"] .api-wallet-withdrawal-state strong {
+  color: var(--nm-text);
+}
