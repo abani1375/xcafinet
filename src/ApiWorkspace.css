@@ -94,38 +94,6 @@
   width: 100%;
 }
 
-.api-chat-operator-status {
-  display: grid;
-  justify-items: center;
-  gap: 5px;
-  margin: 20px auto;
-  padding: 14px 18px;
-  border: 1px solid var(--nm-border);
-  border-radius: 12px;
-  color: var(--nm-text-secondary);
-  background: var(--nm-surface-background);
-  text-align: center;
-}
-
-.api-chat-operator-status strong {
-  color: var(--nm-text);
-  font-size: 13px;
-}
-
-.api-chat-operator-status span {
-  font-size: 11px;
-}
-
-.api-chat-operator-status.is-waiting {
-  border-color: #e8dcac;
-  background: #fffaf0;
-}
-
-.api-chat-operator-status.is-connected {
-  border-color: #c7e7d8;
-  background: #f0faf4;
-}
-
 @media (max-width: 760px) {
   .api-chat-start-form {
     align-items: stretch;

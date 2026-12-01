@@ -823,31 +823,32 @@ export default function ApiWorkspace({
     { title: 'سفارش‌های تکمیل‌شده', value: new Intl.NumberFormat('fa-IR').format(completedOrders.length), unit: 'عدد', change: '۱۰۰ مورد اخیر', icon: 'check' as const, tone: 'orange', note: 'بر اساس سفارش‌های دریافت‌شده' },
     { title: isOperator ? 'گفتگوهای پاسخ‌داده‌شده' : 'موجودی کیف پول', value: isOperator ? new Intl.NumberFormat('fa-IR').format(conversations.length) : wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—', unit: isOperator ? 'گفتگو' : 'ریال', change: wallet ? 'واقعی' : 'در انتظار', icon: isOperator ? 'chat' as const : 'wallet' as const, tone: 'blue', note: isOperator ? 'گفتگوهای ثبت‌شده در حساب' : 'موجودی این حساب از سرور' },
   ]
+  const selectedConversationOrder = selectedConversation?.order
+    ? orders.find((order) => order.id === selectedConversation.order?.id)
+    : undefined
+  const selectedConversationCustomer = selectedConversation?.participants?.find((participant) => participant.user.role === 'CUSTOMER')?.user
+
   const renderChatPanel = (className: string) => {
     const otherParticipant = selectedConversation?.participants?.find((participant) => participant.userId !== accountUser.id)?.user
-    const displayName = otherParticipant?.fullName
-      || (selectedConversation?.type === 'COLLEAGUE' ? 'گفتگوی همکاران' : selectedConversation?.order?.orderNumber || 'پشتیبانی')
     const waitingForOperator = isCustomer
       && selectedConversation?.type === 'CUSTOMER_SUPPORT'
       && !selectedConversation.operatorId
+    const displayName = waitingForOperator
+      ? 'در حال اتصال به اپراتور'
+      : otherParticipant?.fullName
+      || (selectedConversation?.type === 'COLLEAGUE' ? 'گفتگوی همکاران' : selectedConversation?.order?.orderNumber || 'پشتیبانی')
     return (
       <section className={`demo-chat-main colleague-chat-main ${className}`} aria-label="گفتگو">
         {selectedConversation ? <>
           <header className="demo-chat-header">
             <div className="demo-chat-header-person">
               <span className="demo-chat-avatar" aria-hidden="true">{displayName.trim().charAt(0) || '؟'}</span>
-              <div><h2>{displayName}</h2><p>{selectedConversation.type === 'COLLEAGUE' ? 'گفتگوی داخلی همکاران' : isOperator ? 'گفتگوی کاربر' : 'گفتگوی پشتیبانی'}</p></div>
+              <div><h2>{displayName}</h2><p>{selectedConversation.type === 'COLLEAGUE' ? 'گفتگوی داخلی همکاران' : isOperator ? 'گفتگوی کاربر' : waitingForOperator ? 'در حال برقراری ارتباط' : 'اپراتور خدمات'}</p></div>
             </div>
             <button type="button" className="demo-chat-close" aria-label="بستن گفتگو" onClick={() => setSelectedConversationId('')}><Icon name="close" size={19} /></button>
           </header>
           <div className="demo-chat-message-area" aria-live="polite">
             <div className="demo-chat-day-separator"><span>{selectedConversation.order?.orderNumber || displayName}</span></div>
-            {isCustomer && selectedConversation.type === 'CUSTOMER_SUPPORT' && (
-              <div className={`api-chat-operator-status ${waitingForOperator ? 'is-waiting' : 'is-connected'}`} role="status">
-                <strong>{waitingForOperator ? 'در حال اتصال به اپراتور' : 'اپراتور به گفتگو پیوست'}</strong>
-                <span>{waitingForOperator ? 'لطفاً تا پاسخ‌گویی اپراتور منتظر بمانید.' : 'گفتگو فعال است؛ می‌توانید پیام خود را ارسال کنید.'}</span>
-              </div>
-            )}
             {messages.length ? messages.map((message) => {
               const isMine = message.senderId === accountUser.id
               const bubble = <article className={`demo-chat-bubble ${selectedConversation.type === 'COLLEAGUE' ? 'colleague-chat-message' : ''} ${isMine ? 'mine' : ''}`} key={message.id}>
@@ -876,6 +877,15 @@ export default function ApiWorkspace({
             {messageFiles.length > 0 && <span className="api-chat-files">{messageFiles.map((file) => file.name).join('، ')}</span>}
           </form>}
         </> : <p className="demo-chat-empty">برای دیدن پیام‌ها یک گفتگو را انتخاب کنید.</p>}
+        {waitingForOperator && (
+          <div className="demo-operator-connection-backdrop" role="dialog" aria-modal="true" aria-labelledby="api-operator-connection-title" aria-live="polite" onMouseDown={(event) => event.stopPropagation()}>
+            <section className="demo-operator-connection-notice">
+              <span className="demo-operator-connection-icon connecting"><i aria-hidden="true" /></span>
+              <h2 id="api-operator-connection-title">در حال اتصال به اپراتور</h2>
+              <p>لطفاً تا پاسخ‌گویی اپراتور منتظر بمانید.</p>
+            </section>
+          </div>
+        )}
       </section>
     )
   }
@@ -990,10 +1000,10 @@ export default function ApiWorkspace({
                       <td className="order-id">{order.orderNumber}</td>
                       <td>{formatDate(order.createdAt)}</td>
                       <td><span className={`status-pill ${order.status === 'COMPLETED' ? 'complete' : 'in-progress'}`}><i />{orderStatusLabels[order.status]}</span></td>
-                      <td><div className="dashboard-order-actions">
+                      <td>{!isCustomer && <div className="dashboard-order-actions">
                         <button type="button" className="row-more" aria-label={`عملیات سفارش ${order.orderNumber}`} aria-haspopup="menu" aria-expanded={openOrderMenuId === order.id} onClick={() => setOpenOrderMenuId((current) => current === order.id ? '' : order.id)}><Icon name="more" size={18} /></button>
                         {openOrderMenuId === order.id && <div className="dashboard-order-menu" role="menu"><button type="button" role="menuitem" onClick={() => { setOpenOrderMenuId(''); setSelectedOrderDetails(order) }}><Icon name="receipt" size={15} />جزئیات بیشتر</button></div>}
-                      </div></td>
+                      </div>}</td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -1028,13 +1038,13 @@ export default function ApiWorkspace({
                     const serviceNames = order.items.map((item) => `${item.serviceName} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ') || (order.type === 'PRINT' ? 'چاپ و تکثیر' : 'سفارش خدمات')
                     return <tr key={order.id}>
                       <td><div className="service-cell"><span className="service-icon purple"><Icon name="receipt" size={15} /></span><strong>{serviceNames}<small>{order.operator?.fullName ? `اپراتور: ${order.operator.fullName}` : 'کافی‌نت ایکس'}</small></strong></div></td>
-                      <td><button type="button" className="order-id api-order-number-button" onClick={() => setSelectedOrderDetails(order)}>{order.orderNumber}</button></td>
+                      <td>{isCustomer ? <span className="order-id">{order.orderNumber}</span> : <button type="button" className="order-id api-order-number-button" onClick={() => setSelectedOrderDetails(order)}>{order.orderNumber}</button>}</td>
                       <td>{formatDate(order.createdAt)}</td>
                       <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(Number(order.totalRial))} ریال</td>
                       <td><span className={`status-pill ${statusTone}`}><i />{orderStatusLabels[order.status]}</span></td>
                       <td>{isCustomer && order.status === 'AWAITING_PAYMENT' && order.paymentMethod === 'CARD'
                         ? <button type="button" className="primary-button" disabled={Boolean(payingOrderId)} onClick={() => void payPendingOrder(order)}>{payingOrderId === order.id ? 'در حال انتقال…' : 'ادامهٔ پرداخت'}</button>
-                        : <button type="button" className="wallet-history-link" onClick={() => setSelectedOrderDetails(order)}>جزئیات</button>}</td>
+                        : isCustomer ? null : <button type="button" className="wallet-history-link" onClick={() => setSelectedOrderDetails(order)}>جزئیات</button>}</td>
                     </tr>
                   })}</tbody>
                 </table>
@@ -1228,7 +1238,36 @@ export default function ApiWorkspace({
             </section>
             {selectedConversation && <div className="demo-chat-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedConversationId('') }}>
               <section className={`demo-chat-dialog ${isOperator ? 'operator-chat-layout' : 'user-chat-layout'}`} role="dialog" aria-modal="true" aria-label="گفتگوی پشتیبانی" onMouseDown={(event) => event.stopPropagation()}>
-                <aside className="demo-chat-sidebar"><header className="demo-sidebar-header">جزئیات گفتگو</header><dl className="demo-sidebar-details">{selectedConversation.order && <div><dt>شماره سفارش</dt><dd>{selectedConversation.order.orderNumber}</dd></div>}<div><dt>وضعیت</dt><dd>{selectedConversation.status === 'OPEN' ? 'باز' : selectedConversation.status === 'DEFERRED' ? 'به‌تعویق‌افتاده' : 'بسته'}</dd></div></dl>
+                <aside className="demo-chat-sidebar">
+                  {isOperator && <header className="demo-sidebar-header">امکانات و جزئیات</header>}
+                  {isOperator && selectedConversation.status !== 'CLOSED' && <>
+                    <div className="demo-sidebar-actions">
+                      <button type="button" onClick={() => messageFileInput?.click()}><Icon name="paperclip" size={16} /> ارسال مدارک برای مشتری</button>
+                    </div>
+                    <small className="demo-sidebar-action-hint">حداکثر ۵ فایل برای هر پیام</small>
+                  </>}
+                  {selectedConversation.order && <>
+                    <section className="demo-sidebar-section">
+                      <h3>جزئیات سفارش</h3>
+                      <ul className="demo-sidebar-services">
+                        {selectedConversationOrder?.items.length ? selectedConversationOrder.items.map((item) => (
+                          <li key={item.id}><span>{item.serviceName}</span><small>تعداد: {new Intl.NumberFormat('fa-IR').format(item.quantity)}</small></li>
+                        )) : <li><span>{selectedConversationOrder?.type === 'PRINT' ? 'چاپ و تکثیر' : 'سفارش خدمات'}</span></li>}
+                      </ul>
+                    </section>
+                    <section className="demo-sidebar-section">
+                      <h3>{isOperator ? 'مشخصات فرد' : 'اطلاعات سفارش'}</h3>
+                      <dl className="demo-sidebar-details">
+                        {isOperator
+                          ? <div><dt>نام و نام خانوادگی</dt><dd>{selectedConversationCustomer?.fullName || selectedConversationOrder?.customer?.fullName || 'ثبت نشده'}</dd></div>
+                          : <div><dt>شماره سفارش</dt><dd>{selectedConversation.order.orderNumber}</dd></div>}
+                        <div><dt>وضعیت سفارش</dt><dd>{orderStatusLabels[selectedConversation.order.status]}</dd></div>
+                        <div><dt>وضعیت گفتگو</dt><dd>{selectedConversation.status === 'OPEN' ? 'باز' : selectedConversation.status === 'DEFERRED' ? 'به‌تعویق‌افتاده' : 'بسته'}</dd></div>
+                        {selectedConversationOrder && <div><dt>مبلغ</dt><dd>{new Intl.NumberFormat('fa-IR').format(Number(selectedConversationOrder.totalRial))} ریال</dd></div>}
+                        {selectedConversationOrder && <div><dt>پرداخت</dt><dd>{selectedConversationOrder.paymentMethod === 'CARD' ? 'پرداخت آنلاین' : selectedConversationOrder.paymentMethod === 'WALLET' ? 'کیف پول' : '—'}</dd></div>}
+                      </dl>
+                    </section>
+                  </>}
                   {isOperator && selectedConversation.status !== 'CLOSED' && <div className="demo-sidebar-conversation-actions">
                     <button type="button" className="demo-sidebar-defer" onClick={() => void setConversationStatus(selectedConversation.status === 'DEFERRED' ? 'OPEN' : 'DEFERRED')}>{selectedConversation.status === 'DEFERRED' ? 'بازگرداندن به گفتگوهای جاری' : 'موکول کردن گفتگو'}</button>
                     {selectedConversation.status !== 'DEFERRED' && <button type="button" className="demo-sidebar-complete" onClick={() => void setConversationStatus('CLOSED')}>بستن گفتگو</button>}
