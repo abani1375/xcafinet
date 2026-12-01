@@ -106,7 +106,8 @@ export function registerChatRoutes(app: FastifyInstance) {
     if (!conversation) throw notFound('گفت‌وگو پیدا نشد.')
     if (request.auth.role === UserRole.OPERATOR) {
       if (conversation.type !== 'CUSTOMER_SUPPORT') throw forbidden()
-      if (conversation.order && conversation.order.operatorId !== request.auth.userId) {
+      const orderOperatorId = conversation.order?.operatorId
+      if (orderOperatorId && orderOperatorId !== request.auth.userId) {
         throw forbidden('این گفت‌وگو به اپراتور دیگری اختصاص دارد.')
       }
       const claimed = await app.prisma.conversation.updateMany({

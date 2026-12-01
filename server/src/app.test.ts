@@ -38,6 +38,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
   }
   const storedGateway: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
   const servicePaymentId = '523e4567-e89b-42d3-a456-426614174000'
+  const joinTestConversationId = '823e4567-e89b-42d3-a456-426614174000'
   const servicePayment = {
     id: servicePaymentId,
     userId: 'customer-1',
@@ -55,6 +56,8 @@ test('builds the API with health and catalog routes registered', async (t) => {
   let createdOrderCount = 0
   let lastOrderScope: Record<string, unknown> | null = null
   let lastOperatorQueueScope: Record<string, unknown> | null = null
+  let orderOperatorId: string | null = null
+  let conversationOperatorId: string | null = null
   let paymentStatusAfterFailure: string | null = null
   const prisma = {
     $queryRaw: async () => 1,
@@ -86,6 +89,19 @@ test('builds the API with health and catalog routes registered', async (t) => {
         lastOperatorQueueScope = where
         return []
       },
+      findUnique: async ({ where }: { where: { id: string } }) => where.id === joinTestConversationId
+        ? { id: joinTestConversationId, type: 'CUSTOMER_SUPPORT', order: { operatorId: orderOperatorId } }
+        : null,
+      updateMany: async ({ where, data }: { where: { id: string }; data: { operatorId: string } }) => {
+        if (where.id !== joinTestConversationId || (conversationOperatorId !== null && conversationOperatorId !== data.operatorId)) {
+          return { count: 0 }
+        }
+        conversationOperatorId = data.operatorId
+        return { count: 1 }
+      },
+    },
+    conversationParticipant: {
+      upsert: async ({ create }: { create: { conversationId: string; userId: string } }) => create,
     },
     user: {
       create: async ({ data }: { data: { phone: string; email?: string; fullName: string; role: string } }) => {
@@ -246,6 +262,26 @@ test('builds the API with health and catalog routes registered', async (t) => {
         { order: { is: { operatorId: 'operator-1' } } },
       ],
     })
+
+    const joinUnassignedOrderConversation = await app.inject({
+      method: 'POST',
+      url: `/api/chat/conversations/${joinTestConversationId}/join`,
+      headers: { authorization: `Bearer ${operatorToken}` },
+      payload: {},
+    })
+    assert.equal(joinUnassignedOrderConversation.statusCode, 200)
+    assert.deepEqual(joinUnassignedOrderConversation.json(), { id: joinTestConversationId, joined: true })
+    assert.equal(conversationOperatorId, 'operator-1')
+
+    orderOperatorId = 'operator-2'
+    const joinConversationAssignedToAnotherOperator = await app.inject({
+      method: 'POST',
+      url: `/api/chat/conversations/${joinTestConversationId}/join`,
+      headers: { authorization: `Bearer ${operatorToken}` },
+      payload: {},
+    })
+    assert.equal(joinConversationAssignedToAnotherOperator.statusCode, 403)
+    assert.equal(joinConversationAssignedToAnotherOperator.json().error.message, 'این گفت‌وگو به اپراتور دیگری اختصاص دارد.')
 
     const servicePaymentStatus = await app.inject({
       method: 'GET',
