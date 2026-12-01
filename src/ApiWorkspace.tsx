@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { apiRequest, apiRequestBlob, type AccountUser } from './api'
+import Icon, { type IconName } from './Icon'
 import './ApiWorkspace.css'
 
 type ApiRole = AccountUser['role']
@@ -108,8 +109,53 @@ function formatRial(value: string | number) {
   return `${new Intl.NumberFormat('fa-IR').format(Number.isFinite(amount) ? amount : 0)} ریال`
 }
 
+function ApiMetricCard({ title, value, unit, change, changeIcon = 'arrow', icon, tone, note }: {
+  title: string
+  value: string
+  unit: string
+  change: string
+  changeIcon?: IconName
+  icon: IconName
+  tone: string
+  note: string
+}) {
+  return (
+    <article className="metric-card">
+      <div className="metric-top"><span className={`metric-icon ${tone}`}><Icon name={icon} size={19} /></span><span className="metric-change"><Icon name={changeIcon} size={12} />{change}</span></div>
+      <div className="metric-title">{title}</div>
+      <div className="metric-value">{value}<small>{unit}</small></div>
+      <div className="metric-note">{note}</div>
+    </article>
+  )
+}
+
 function formatDate(value: string) {
   return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+}
+
+function dateKeyInTehran(value: string | Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(value))
+  const part = (type: 'year' | 'month' | 'day') => parts.find((item) => item.type === type)?.value
+  const year = part('year')
+  const month = part('month')
+  const day = part('day')
+  if (!year || !month || !day) throw new Error('Could not format the date for the Tehran calendar.')
+  return `${year}-${month}-${day}`
+}
+
+function recentTehranDateKeys() {
+  const [year, month, day] = dateKeyInTehran(new Date()).split('-').map(Number)
+  const todayUtc = Date.UTC(year, month - 1, day)
+  const weekdayFormatter = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'short' })
+  return Array.from({ length: 7 }, (_, index) => {
+    const key = new Date(todayUtc - (6 - index) * 86_400_000).toISOString().slice(0, 10)
+    return { key, label: weekdayFormatter.format(new Date(`${key}T12:00:00.000Z`)) }
+  })
 }
 
 function messageOf(error: unknown, fallback: string) {
@@ -148,16 +194,17 @@ export default function ApiWorkspace({
   page,
   accountUser,
   catalog,
+  search = '',
   onNavigate,
   onProfileUpdated,
 }: {
   page: string
   accountUser: AccountUser
   catalog: { services: Array<{ id: string; name: string }> }
+  search?: string
   onNavigate: (page: string) => void
   onProfileUpdated: (profile: Pick<Profile, 'fullName' | 'phone' | 'email'>) => void
 }) {
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [orders, setOrders] = useState<ApiOrder[]>([])
@@ -169,20 +216,28 @@ export default function ApiWorkspace({
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [queue, setQueue] = useState<Conversation[]>([])
   const [selectedConversationId, setSelectedConversationId] = useState('')
+  const [conversationFilter, setConversationFilter] = useState<Conversation['status']>('OPEN')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [profile, setProfile] = useState<Profile | null>(null)
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([])
   const [selectedOrderStatuses, setSelectedOrderStatuses] = useState<Record<string, ApiOrderStatus>>({})
   const [refundReferences, setRefundReferences] = useState<Record<string, string>>({})
   const [selectedOperatorIds, setSelectedOperatorIds] = useState<Record<string, string>>({})
+  const [selectedOrderDetails, setSelectedOrderDetails] = useState<ApiOrder | null>(null)
+  const [openOrderMenuId, setOpenOrderMenuId] = useState('')
   const [topUpAmount, setTopUpAmount] = useState('')
   const [withdrawalForm, setWithdrawalForm] = useState({ amount: '', bankName: '', accountName: '', cardNumber: '' })
+  const [walletDialog, setWalletDialog] = useState<'topup' | 'withdrawal' | null>(null)
+  const [showWithdrawalRequests, setShowWithdrawalRequests] = useState(false)
+  const [chartRange, setChartRange] = useState('این هفته')
   const [messageText, setMessageText] = useState('')
   const [messageFiles, setMessageFiles] = useState<File[]>([])
   const [messageFileInput, setMessageFileInput] = useState<HTMLInputElement | null>(null)
+  const [chartDays] = useState(recentTehranDateKeys)
   const [selectedOrderForChat, setSelectedOrderForChat] = useState('')
   const [participantIds, setParticipantIds] = useState<string[]>([])
   const [newOperator, setNewOperator] = useState({ fullName: '', phone: '' })
+  const [operatorDialogOpen, setOperatorDialogOpen] = useState(false)
   const [rejectionReasons, setRejectionReasons] = useState<Record<string, string>>({})
   const actualRole = accountUser.role
   const isAdmin = actualRole === 'ADMIN'
@@ -191,8 +246,55 @@ export default function ApiWorkspace({
   const visibleOrders = useMemo(() => page === 'سفارشات چاپ'
     ? orders.filter((order) => order.type === 'PRINT')
     : orders.filter((order) => order.type !== 'PRINT'), [orders, page])
+  const normalizedSearch = search.trim().toLocaleLowerCase()
+  const matchingOrders = visibleOrders.filter((order) => [
+    order.orderNumber,
+    order.customer?.fullName,
+    order.customer?.phone,
+    order.operator?.fullName,
+    order.items.map((item) => item.serviceName).join(' '),
+    orderStatusLabels[order.status],
+    order.printDetails?.notes,
+  ].filter(Boolean).join(' ').toLocaleLowerCase().includes(normalizedSearch))
+  const matchingAdminUsers = adminUsers.filter((user) => [
+    user.fullName,
+    user.phone,
+    user.email,
+    user.role,
+    user.isActive ? 'فعال' : 'غیرفعال',
+  ].filter(Boolean).join(' ').toLocaleLowerCase().includes(normalizedSearch))
+  const conversationEntries = [...queue.map((conversation) => ({ ...conversation, isQueue: true })), ...conversations.map((conversation) => ({ ...conversation, isQueue: false }))]
+    .filter((conversation) => page === 'چت همکاران' ? conversation.type !== 'CUSTOMER_SUPPORT' : conversation.type === 'CUSTOMER_SUPPORT')
+    .filter((conversation) => !isOperator || page === 'چت همکاران' || conversation.status === conversationFilter)
+    .filter((conversation) => !normalizedSearch || `${conversation.order?.orderNumber ?? ''} ${conversation.messages?.[0]?.body ?? ''} ${conversation.type}`.toLocaleLowerCase().includes(normalizedSearch))
   const selectedConversation = conversations.find((conversation) => conversation.id === selectedConversationId)
   const selectedStatus = (order: ApiOrder) => selectedOrderStatuses[order.id] ?? order.status
+
+  useEffect(() => {
+    if (!openOrderMenuId) return
+    const closeMenu = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest('.dashboard-order-actions')) return
+      setOpenOrderMenuId('')
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenOrderMenuId('')
+    }
+    document.addEventListener('pointerdown', closeMenu)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeMenu)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [openOrderMenuId])
+
+  useEffect(() => {
+    if (!selectedOrderDetails) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedOrderDetails(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedOrderDetails])
 
   const reloadOrders = useCallback(async () => {
     const result = await apiRequest<ApiPageResponse<ApiOrder>>('/orders?page=1&pageSize=100')
@@ -231,7 +333,6 @@ export default function ApiWorkspace({
     setError('')
     setNotice('')
     const load = async () => {
-      setLoading(true)
       try {
         if (['داشبورد', 'سفارشات', 'سفارشات چاپ'].includes(page)) {
           await reloadOrders()
@@ -266,8 +367,6 @@ export default function ApiWorkspace({
       } catch (cause) {
         console.error(`Could not load API workspace data for ${page}.`, cause)
         if (active) setError(messageOf(cause, 'دریافت اطلاعات از سرور انجام نشد.'))
-      } finally {
-        if (active) setLoading(false)
       }
     }
     void load()
@@ -529,6 +628,7 @@ export default function ApiWorkspace({
         body: JSON.stringify({ amountRial: String(amountRial), bankName: withdrawalForm.bankName, accountName: withdrawalForm.accountName, cardNumber: withdrawalForm.cardNumber }),
       })
       setWithdrawalForm({ amount: '', bankName: '', accountName: '', cardNumber: '' })
+      setWalletDialog(null)
       setNotice('درخواست برداشت ثبت شد و مبلغ تا تعیین تکلیف از موجودی کسر شد.')
       await reloadWallet()
     } catch (cause) {
@@ -561,6 +661,7 @@ export default function ApiWorkspace({
       const result = await apiRequest<ApiPageResponse<AdminUser>>('/admin/users?role=OPERATOR&page=1&pageSize=100')
       setAdminUsers(result.items)
       setNotice('حساب اپراتور ساخته شد؛ ورود او پس از تأیید شمارهٔ تلفن انجام می‌شود.')
+      setOperatorDialogOpen(false)
     } catch (cause) {
       console.error('Could not create an operator account.', cause)
       setError(messageOf(cause, 'ساخت حساب اپراتور انجام نشد.'))
@@ -633,36 +734,98 @@ export default function ApiWorkspace({
     }
   }
 
-  const heading = page === 'سفارشات چاپ' ? 'سفارش‌های چاپ'
-    : page === 'سفارشات' ? 'سفارش‌ها'
-      : page === 'کیف پول' ? 'کیف پول و تراکنش‌ها'
-        : page === 'گفتگوها' || page === 'چت همکاران' ? 'گفتگوها'
-          : page === 'حساب من' || page === 'تنظیمات' ? 'پروفایل کاربری'
-            : page === 'کاربران' ? 'مدیریت کاربران'
-              : page === 'اپراتورها' ? 'مدیریت اپراتورها'
-                : page === 'مدیران' ? 'مدیران سامانه'
-                  : 'داشبورد'
   const dashboardName = accountUser.fullName?.trim() || (isAdmin ? 'مدیر' : isOperator ? 'همکار' : 'کاربر')
+  const pageDescription = page === 'کیف پول'
+    ? isAdmin ? 'موجودی حساب پلتفرم و گردش مالی را یک‌جا بررسی کنید.' : 'موجودی و گردش حساب خودت را یک‌جا مدیریت کن.'
+    : page === 'مدیران' ? 'مدیران پنل را تعریف و اطلاعات آن‌ها را مدیریت کنید.'
+      : page === 'کاربران' ? 'فهرست اعضا و وضعیت حساب‌های کافی‌نت ایکس.'
+        : page === 'اپراتورها' ? 'مدیریت تیم پشتیبانی و اپراتورهای آنلاین.'
+          : page === 'گفتگوها' ? 'پیام‌های تازه را بررسی و به گفتگوها پاسخ دهید.'
+            : page === 'چت همکاران' ? 'گفتگوی گروهی همکاران و پیام خصوصی اپراتورها با مدیر سایت.'
+                : page === 'سفارشات چاپ' ? isAdmin ? 'بررسی سفارش‌های چاپ و تکثیر کاربران.' : 'پیگیری سفارش‌های چاپ و تکثیر ثبت‌شده.'
+                  : page === 'سفارشات' ? isAdmin ? 'پیگیری سفارش‌های خدمات ثبت‌شده توسط کاربران.' : 'وضعیت و جزئیات سفارش‌های خود را پیگیری کنید.'
+                    : 'خلاصهٔ فعالیت‌ها و اطلاعات حساب شما.'
+  const apiRoleLabel = isAdmin ? 'مدیریت' : isOperator ? 'اپراتور' : 'کاربر'
+  const isAdminPeoplePage = isAdmin && ['کاربران', 'اپراتورها', 'مدیران'].includes(page)
   const activeOrders = orders.filter((order) => ['SUBMITTED', 'UNDER_REVIEW', 'PROCESSING', 'READY_FOR_DELIVERY'].includes(order.status))
-  const awaitingPaymentOrders = orders.filter((order) => order.status === 'AWAITING_PAYMENT')
-  const dashboardStatusCounts = [
-    { label: 'در انتظار پرداخت', count: awaitingPaymentOrders.length },
-    { label: 'در حال انجام', count: activeOrders.length },
-    { label: 'تکمیل‌شده', count: orders.filter((order) => order.status === 'COMPLETED').length },
-    { label: 'لغوشده', count: orders.filter((order) => order.status === 'CANCELLED').length },
-  ]
+  const completedOrders = orders.filter((order) => order.status === 'COMPLETED')
   const recentOrders = orders.slice(0, 5)
+  const chartCounts = chartDays.map((day) => orders.filter((order) => dateKeyInTehran(order.createdAt) === day.key).length)
+  const chartMax = Math.max(4, Math.ceil(Math.max(...chartCounts) / 4) * 4)
+  const chartPoints = chartCounts.map((count, index) => ({
+    x: index * (650 / Math.max(chartCounts.length - 1, 1)),
+    y: 170 - (count / chartMax) * 150,
+  }))
+  const chartLinePath = chartPoints.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x} ${point.y}`).join(' ')
+  const chartAreaPath = `${chartLinePath} L650 170 L0 170Z`
+  const chartAxisLabels = [chartMax, Math.round(chartMax * 0.75), Math.round(chartMax * 0.5), Math.round(chartMax * 0.25), 0]
+  const dashboardMetrics = [
+    { title: isAdmin ? 'کل سفارش‌ها' : 'سفارش‌های ثبت‌شده', value: new Intl.NumberFormat('fa-IR').format(orderTotal), unit: 'سفارش', change: 'از سرور', icon: 'receipt' as const, tone: 'purple', note: 'مجموع ثبت‌شده برای این حساب' },
+    { title: 'سفارش‌های فعال', value: new Intl.NumberFormat('fa-IR').format(activeOrders.length), unit: 'عدد', change: '۱۰۰ مورد اخیر', icon: 'users' as const, tone: 'mint', note: 'ثبت‌شده، بررسی یا در حال انجام' },
+    { title: 'سفارش‌های تکمیل‌شده', value: new Intl.NumberFormat('fa-IR').format(completedOrders.length), unit: 'عدد', change: '۱۰۰ مورد اخیر', icon: 'check' as const, tone: 'orange', note: 'بر اساس سفارش‌های دریافت‌شده' },
+    { title: isOperator ? 'گفتگوهای پاسخ‌داده‌شده' : 'موجودی کیف پول', value: isOperator ? new Intl.NumberFormat('fa-IR').format(conversations.length) : wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—', unit: isOperator ? 'گفتگو' : 'ریال', change: wallet ? 'واقعی' : 'در انتظار', icon: isOperator ? 'chat' as const : 'wallet' as const, tone: 'blue', note: isOperator ? 'گفتگوهای ثبت‌شده در حساب' : 'موجودی این حساب از سرور' },
+  ]
+  const renderChatPanel = (className: string) => {
+    const otherParticipant = selectedConversation?.participants?.find((participant) => participant.userId !== accountUser.id)?.user
+    const displayName = otherParticipant?.fullName
+      || (selectedConversation?.type === 'COLLEAGUE' ? 'گفتگوی همکاران' : selectedConversation?.order?.orderNumber || 'پشتیبانی')
+    return (
+      <section className={`demo-chat-main colleague-chat-main ${className}`} aria-label="گفتگو">
+        {selectedConversation ? <>
+          <header className="demo-chat-header">
+            <div className="demo-chat-header-person">
+              <span className="demo-chat-avatar" aria-hidden="true">{displayName.trim().charAt(0) || '؟'}</span>
+              <div><h2>{displayName}</h2><p>{selectedConversation.type === 'COLLEAGUE' ? 'گفتگوی داخلی همکاران' : isOperator ? 'گفتگوی کاربر' : 'گفتگوی پشتیبانی'}</p></div>
+            </div>
+            <button type="button" className="demo-chat-close" aria-label="بستن گفتگو" onClick={() => setSelectedConversationId('')}><Icon name="close" size={19} /></button>
+          </header>
+          <div className="demo-chat-message-area" aria-live="polite">
+            <div className="demo-chat-day-separator"><span>{selectedConversation.order?.orderNumber || displayName}</span></div>
+            {messages.length ? messages.map((message) => {
+              const isMine = message.senderId === accountUser.id
+              const bubble = <article className={`demo-chat-bubble ${selectedConversation.type === 'COLLEAGUE' ? 'colleague-chat-message' : ''} ${isMine ? 'mine' : ''}`} key={message.id}>
+                <strong>{message.sender.fullName || (message.sender.role === 'ADMIN' ? 'مدیر' : message.sender.role === 'OPERATOR' ? 'اپراتور' : 'کاربر')}</strong>
+                {message.replyTo && <div className="demo-chat-reply-quote"><strong>پاسخ به {message.replyTo.sender.fullName || 'همکار'}</strong><span>{message.replyTo.body}</span></div>}
+                {message.attachments.map((file) => <div className="colleague-chat-file-row" key={file.id}>
+                  <div className="demo-chat-file colleague-chat-file"><span><Icon name="receipt" size={19} /></span><div><b>{file.originalName}</b><small>پیوست</small></div></div>
+                  <button type="button" className="colleague-chat-file-download" aria-label={`دریافت ${file.originalName}`} title="دریافت فایل" onClick={() => void downloadFile(file.id, file.originalName)}><Icon name="download" size={17} /></button>
+                </div>)}
+                {message.body && <p>{message.body}</p>}
+                <time dateTime={message.createdAt}>{new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.createdAt))}</time>
+              </article>
+              if (selectedConversation.type !== 'COLLEAGUE') return bubble
+              return <div className={`colleague-chat-message-row ${isMine ? 'mine' : ''}`} key={message.id}>
+                <span className={`colleague-chat-message-avatar ${message.sender.role === 'OPERATOR' ? 'operator' : ''}`} aria-label={message.sender.fullName || 'همکار'}>{message.sender.fullName?.trim().charAt(0) || '؟'}</span>
+                {bubble}
+              </div>
+            }) : <p className="demo-chat-empty">هنوز پیامی در این گفتگو ثبت نشده است.</p>}
+          </div>
+          {error && <p className="colleague-chat-error" role="alert">{error}</p>}
+          {selectedConversation.status !== 'CLOSED' && <form className="demo-chat-composer" onSubmit={(event) => void sendMessage(event)}>
+            <input ref={setMessageFileInput} className="demo-chat-file-input" type="file" multiple aria-label="انتخاب فایل برای ارسال" onChange={(event: ChangeEvent<HTMLInputElement>) => setMessageFiles(Array.from(event.currentTarget.files ?? []).slice(0, 5))} />
+            <button type="button" className="demo-chat-attach" aria-label="افزودن فایل" title="افزودن فایل" onClick={() => messageFileInput?.click()}><Icon name="paperclip" size={20} /></button>
+            <input aria-label="متن پیام" value={messageText} onChange={(event) => setMessageText(event.target.value)} placeholder="پیام خود را بنویسید…" />
+            <button className="demo-chat-send" type="submit" disabled={!messageText.trim() && messageFiles.length === 0} aria-label="ارسال پیام"><Icon name="send" size={18} /></button>
+            {messageFiles.length > 0 && <span className="api-chat-files">{messageFiles.map((file) => file.name).join('، ')}</span>}
+          </form>}
+        </> : <p className="demo-chat-empty">برای دیدن پیام‌ها یک گفتگو را انتخاب کنید.</p>}
+      </section>
+    )
+  }
 
   return (
     <div className="api-workspace" dir="rtl">
       {page === 'داشبورد' ? (
         <div className="welcome-row">
-        <div><div className="eyebrow"><span className="eyebrow-dot" />نمای کلی اطلاعات حساب</div><h1>{dashboardName} عزیز، خوش آمدید</h1><p>نمای کلی پنل و اطلاعات به‌روز‌شده از سرور.</p></div>
-          <button type="button" className="primary-button" onClick={() => onNavigate(isAdmin ? 'کاربران' : 'سفارشات')}>{isAdmin ? 'مدیریت کاربران' : 'مشاهدهٔ سفارش‌ها'}</button>
+          <div><div className="eyebrow"><span className="eyebrow-dot" />{isAdmin ? 'پنل مدیریت' : isOperator ? 'پنل اپراتور' : 'پنل کاربری'}</div><h1>{dashboardName} عزیز، خوش آمدی 👋</h1><p>{isAdmin ? 'اینجا می‌تونی همه‌چیز رو زیر نظر داشته باشی.' : isOperator ? 'آماده‌ای امروز به چند نفر کمک کنی؟' : 'از اینجا همه‌چیز در دسترس توئه. امروز چطور می‌تونیم کمکت کنیم؟'}</p></div>
+          <button className="primary-button" type="button" onClick={() => onNavigate(isAdmin ? 'کاربران' : isOperator ? 'گفتگوها' : 'سفارشات')}><Icon name="plus" size={17} /> {isOperator ? 'مشاهده گفتگوها' : isAdmin ? 'مدیریت کاربران' : 'مشاهده سفارش‌ها'}</button>
         </div>
-      ) : (
+      ) : !['گفتگوها', 'چت همکاران'].includes(page) && (
         <header className="welcome-row section-welcome">
-          <div><div className="eyebrow"><span className="eyebrow-dot" />{loading ? 'در حال دریافت از سرور…' : 'اطلاعات حساب'}</div><h1>{heading}</h1><p>اطلاعات و عملیات حساب شما.</p></div>
+          <div><div className="eyebrow"><span className="eyebrow-dot" />{page === 'کیف پول' ? page : `پنل ${apiRoleLabel}`}</div><h1>{page === 'کیف پول' ? 'کیف پول و تراکنش‌ها' : page}</h1><p>{pageDescription}</p></div>
+          {isAdminPeoplePage && page === 'اپراتورها' && <div className="section-welcome-actions">
+            <button className="primary-button" type="button" onClick={() => { setError(''); setOperatorDialogOpen(true) }}><Icon name="plus" size={17} />افزودن اپراتور جدید</button>
+          </div>}
         </header>
       )}
       {error && <p className="api-workspace-message api-workspace-error" role="alert">{error}</p>}
@@ -670,179 +833,421 @@ export default function ApiWorkspace({
 
       {page === 'داشبورد' && (
         <>
-          <section className="metric-grid api-dashboard-metrics" aria-label="خلاصهٔ حساب">
-            <article className="metric-card"><div className="metric-top"><span className="metric-icon purple" aria-hidden="true">≡</span><span className="metric-change">سرور</span></div><div className="metric-title">کل سفارش‌ها</div><div className="metric-value">{new Intl.NumberFormat('fa-IR').format(orderTotal)}<small>سفارش</small></div><div className="metric-note">مجموع ثبت‌شده برای این حساب</div></article>
-            <article className="metric-card"><div className="metric-top"><span className="metric-icon orange" aria-hidden="true">◷</span><span className="metric-change">۱۰۰ مورد اخیر</span></div><div className="metric-title">در انتظار پرداخت</div><div className="metric-value">{new Intl.NumberFormat('fa-IR').format(awaitingPaymentOrders.length)}<small>سفارش</small></div><div className="metric-note">بر اساس سفارش‌های دریافت‌شده</div></article>
-            <article className="metric-card"><div className="metric-top"><span className="metric-icon mint" aria-hidden="true">✓</span><span className="metric-change">۱۰۰ مورد اخیر</span></div><div className="metric-title">سفارش‌های فعال</div><div className="metric-value">{new Intl.NumberFormat('fa-IR').format(activeOrders.length)}<small>سفارش</small></div><div className="metric-note">ثبت‌شده، بررسی یا در حال انجام</div></article>
-            <article className="metric-card"><div className="metric-top"><span className="metric-icon blue" aria-hidden="true">◈</span><span className="metric-change">واقعی</span></div><div className="metric-title">موجودی کیف پول</div><div className="metric-value">{wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—'}<small>ریال</small></div><div className="metric-note">موجودی این حساب از سرور</div></article>
+          <section className="metric-grid" aria-label="خلاصهٔ حساب">
+            {dashboardMetrics.map((metric) => <ApiMetricCard key={metric.title} {...metric} changeIcon="check" />)}
           </section>
 
-          <div className="main-grid api-dashboard-main-grid">
-            <section className="panel chart-panel api-dashboard-status-panel">
-              <div className="panel-heading"><div><h2>وضعیت سفارش‌ها</h2><p>خلاصهٔ سفارش‌های اخیر از سامانه</p></div><button type="button" className="text-button" onClick={() => onNavigate('سفارشات')}>رفتن به سفارش‌ها</button></div>
-              <div className="api-dashboard-status-grid">
-                {dashboardStatusCounts.map((item) => <div className="api-dashboard-status-item" key={item.label}><span>{item.label}</span><strong>{new Intl.NumberFormat('fa-IR').format(item.count)}</strong></div>)}
+          <div className="main-grid">
+            <section className="panel chart-panel">
+              <div className="panel-heading">
+                <div><h2>{isAdmin ? 'آمار سفارش‌ها' : isOperator ? 'عملکرد گفتگوها' : 'آمار سفارش‌ها'}</h2><p>{isOperator ? 'تعداد سفارش‌های پیگیری‌شده' : 'نگاهی به فعالیت‌های اخیرت'}</p></div>
+                <select className="range-select" value={chartRange} onChange={(event) => setChartRange(event.target.value)} aria-label="بازه نمودار">
+                  <option>این هفته</option><option>این ماه</option><option>امسال</option>
+                </select>
               </div>
+              <div className="chart-summary"><strong>{new Intl.NumberFormat('fa-IR').format(chartCounts.reduce((total, count) => total + count, 0))} <small>سفارش</small></strong><span className="chart-trend"><Icon name="check" size={13} /> از سرور</span><span className="summary-caption">بر اساس ۱۰۰ سفارش اخیر</span></div>
+              <div className="chart-area">
+                <div className="chart-y-labels" aria-hidden="true">{chartAxisLabels.map((label, index) => <span key={index}>{new Intl.NumberFormat('fa-IR').format(label)}</span>)}</div>
+                <svg className="chart-svg" viewBox="0 0 650 180" preserveAspectRatio="none" role="img" aria-label="نمودار تعداد سفارش‌های ثبت‌شده در طول هفته">
+                  <defs><linearGradient id="apiOrdersChartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#7058f4" stopOpacity=".19" /><stop offset="100%" stopColor="#7058f4" stopOpacity="0" /></linearGradient></defs>
+                  <path className="grid-line" d="M0 10H650M0 50H650M0 90H650M0 130H650M0 170H650" />
+                  <path d={chartAreaPath} fill="url(#apiOrdersChartFill)" />
+                  <path className="chart-line" d={chartLinePath} />
+                  <circle cx={chartPoints[chartPoints.length - 1].x} cy={chartPoints[chartPoints.length - 1].y} r="5" className="chart-point-halo" />
+                  <circle cx={chartPoints[chartPoints.length - 1].x} cy={chartPoints[chartPoints.length - 1].y} r="3" className="chart-point" />
+                </svg>
+              </div>
+              <div className="chart-x-labels">{chartDays.map((day) => <span key={day.key}>{day.label}</span>)}</div>
             </section>
-            <section className="panel balance-panel api-dashboard-balance-panel">
-              <div className="panel-heading"><div><h2>خلاصه کیف پول</h2><p>موجودی واقعی حساب</p></div></div>
-              <div className="balance-card"><div className="balance-top"><span>موجودی فعلی</span><span className="balance-card-icon">◈</span></div><div className="balance-amount">{wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—'} <small>ریال</small></div><div className="balance-footer"><span><i />دریافت از سرور</span><span>تعداد تراکنش: {new Intl.NumberFormat('fa-IR').format(wallet?.transactionCount ?? 0)}</span></div></div>
-              <div className="balance-actions"><button type="button" onClick={() => onNavigate('کیف پول')}><span>◈</span>مدیریت کیف پول</button><button type="button" onClick={() => onNavigate('گفتگوها')}><span className="outline-icon">…</span>گفتگوهای پشتیبانی</button></div>
+            <section className="panel balance-panel">
+              <div className="panel-heading"><div><h2>{isAdmin ? 'خلاصه کیف پول' : isOperator ? 'وضعیت امروز' : 'کیف پول من'}</h2><p>{isAdmin ? 'موجودی حساب پلتفرم' : isOperator ? 'گزارش فعالیت روزانه' : 'موجودی قابل استفاده'}</p></div><button className="more-button" type="button" aria-label="گزینه‌های بیشتر" onClick={() => onNavigate('کیف پول')}><Icon name="more" /></button></div>
+              <div className="balance-card">
+                <div className="balance-top"><span>{isOperator ? 'گفتگوهای ثبت‌شده' : 'موجودی فعلی'}</span><span className="balance-card-icon"><Icon name={isOperator ? 'chat' : 'wallet'} size={18} /></span></div>
+                <div className="balance-amount">{isOperator ? new Intl.NumberFormat('fa-IR').format(conversations.length) : wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—'} <small>{isOperator ? 'گفتگو' : 'ریال'}</small></div>
+                <div className="balance-footer"><span><i />{isOperator ? 'گفتگوهای دریافت‌شده از سرور' : 'به‌روز در همین لحظه'}</span><Icon name="arrow" size={15} /></div>
+              </div>
+              <div className="balance-actions">
+                <button type="button" onClick={() => onNavigate(isOperator ? 'گفتگوها' : 'کیف پول')}><span><Icon name={isOperator ? 'chat' : 'plus'} size={17} /></span>{isOperator ? 'مشاهده گفتگوها' : 'افزایش موجودی'}</button>
+                {!isOperator && <button type="button" onClick={() => onNavigate('کیف پول')}><span className="outline-icon"><Icon name="receipt" size={17} /></span>تاریخچه تراکنش‌ها</button>}
+              </div>
+              <div className="balance-note"><span className="note-icon"><Icon name="sparkle" size={16} /></span><span>{isOperator ? 'گفتگوهای همکاران از سرور دریافت می‌شوند.' : 'با هر سفارش، تجربه‌ای تازه بساز.'}</span></div>
             </section>
           </div>
 
-          <section className="panel orders-panel api-dashboard-orders-panel">
-            <div className="panel-heading orders-heading"><div><h2>آخرین سفارش‌ها</h2><p>داده‌های واقعی ثبت‌شده در حساب</p></div><button type="button" className="text-button" onClick={() => onNavigate('سفارشات')}>مشاهده همه</button></div>
-            {recentOrders.length ? <div className="table-scroll"><table><thead><tr><th>عنوان سفارش</th><th>کد سفارش</th><th>تاریخ ثبت</th><th>مبلغ</th><th>وضعیت</th></tr></thead><tbody>{recentOrders.map((order) => <tr key={order.id}><td><div className="service-cell"><span className="service-icon purple">◈</span><strong>{order.items.map((item) => item.serviceName).join('، ') || (order.type === 'PRINT' ? 'سفارش چاپ' : 'سفارش خدمات')}<small>{order.type === 'PRINT' ? 'چاپ و تکثیر' : 'خدمات کافی‌نت ایکس'}</small></strong></div></td><td className="order-id">{order.orderNumber}</td><td>{formatDate(order.createdAt)}</td><td className="amount-cell">{formatRial(order.totalRial)}</td><td><span className={`status-pill ${['COMPLETED', 'CANCELLED'].includes(order.status) ? 'complete' : 'in-progress'}`}><i />{orderStatusLabels[order.status]}</span></td></tr>)}</tbody></table></div> : <p className="api-workspace-empty">هنوز سفارشی برای نمایش وجود ندارد.</p>}
+          <section className="panel orders-panel">
+            <div className="panel-heading orders-heading">
+              <div><h2>{isOperator ? 'گفتگوهای اخیر' : 'آخرین سفارش‌ها'}</h2><p>{isOperator ? 'سفارش‌هایی که اخیراً پیگیری کردی' : 'آخرین فعالیت‌های ثبت‌شده در حساب تو'}</p></div>
+              <button className="text-button" type="button" onClick={() => onNavigate(isOperator ? 'گفتگوها' : 'سفارشات')}>مشاهده همه <Icon name="arrow" size={15} /></button>
+            </div>
+            {recentOrders.length ? <div className="table-scroll">
+              <table>
+                <thead><tr><th>{isOperator ? 'مشتری' : 'عنوان سفارش'}</th><th>کد سفارش</th><th>تاریخ ثبت</th><th>مبلغ</th><th>وضعیت</th><th /></tr></thead>
+                <tbody>{recentOrders.map((order) => {
+                  const statusTone = order.status === 'COMPLETED' ? 'complete' : order.status === 'CANCELLED' ? 'cancelled' : 'in-progress'
+                  return <tr key={order.id}>
+                    <td><div className="service-cell"><span className={`service-icon ${statusTone === 'complete' ? 'mint' : 'purple'}`}><Icon name="grid" size={17} /></span><strong>{isOperator ? order.customer?.fullName || 'مشتری' : order.items.map((item) => item.serviceName).join('، ') || (order.type === 'PRINT' ? 'سفارش چاپ' : 'سفارش خدمات')}<small>{isOperator ? order.items.map((item) => item.serviceName).join('، ') : order.type === 'PRINT' ? 'چاپ و تکثیر' : 'خدمات کافی‌نت ایکس'}</small></strong></div></td>
+                    <td className="order-id">{order.orderNumber}</td><td>{formatDate(order.createdAt)}</td><td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(Number(order.totalRial))} <small>ریال</small></td>
+                    <td><span className={`status-pill ${statusTone}`}><i />{orderStatusLabels[order.status]}</span></td>
+                    <td><button className="row-more" type="button" aria-label={`نمایش سفارش ${order.orderNumber}`} onClick={() => onNavigate(isOperator ? 'گفتگوها' : 'سفارشات')}><Icon name="more" size={18} /></button></td>
+                  </tr>
+                }
+                )}</tbody>
+              </table>
+            </div> : <div className="downloads-empty"><span className="downloads-empty-icon"><Icon name="receipt" size={24} /></span><h3>هنوز سفارشی ثبت نکرده‌ای</h3><p>پس از ثبت سفارش، فعالیت‌های حساب در این بخش نمایش داده می‌شوند.</p></div>}
           </section>
         </>
       )}
 
       {(page === 'سفارشات' || page === 'سفارشات چاپ') && (
-        <section className="api-workspace-panel">
-          <div className="api-workspace-panel-heading"><h2>{heading}</h2><span>{new Intl.NumberFormat('fa-IR').format(visibleOrders.length)} مورد</span></div>
-          {!visibleOrders.length ? <p className="api-workspace-empty">سفارشی برای نمایش وجود ندارد.</p> : (
-            <div className="api-workspace-order-list">
-              {visibleOrders.map((order) => (
-                <article className="api-workspace-order" key={order.id}>
-                  <div className="api-workspace-order-top">
-                    <div><strong>{order.orderNumber}</strong><span>{formatDate(order.createdAt)}</span></div>
-                    <span className={`api-workspace-status status-${order.status.toLowerCase()}`}>{orderStatusLabels[order.status]}</span>
-                  </div>
-                  <p className="api-workspace-order-meta">
-                    {order.type === 'PRINT' && order.printDetails
-                      ? `${order.printDetails.mode === 'COLOR' ? 'رنگی' : 'سیاه‌وسفید'}، ${order.printDetails.paperSize}، ${new Intl.NumberFormat('fa-IR').format(order.printDetails.quantity)} برگ`
-                      : order.items.map((item) => `${item.serviceName} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ') || 'سفارش خدمات'}
-                  </p>
-                  <p className="api-workspace-order-meta">کاربر: {order.customer?.fullName || order.customer?.phone || (order.customerId === accountUser.id ? accountUser.fullName || accountUser.phone : '—')} · اپراتور: {order.operator?.fullName || 'تعیین نشده'}</p>
-                  {order.printDetails?.files?.length ? <div className="api-workspace-file-list">{order.printDetails.files.map((file) => <button key={file.id} type="button" onClick={() => void downloadFile(file.id, file.originalName)}>دریافت {file.originalName}</button>)}</div> : null}
-                  {order.printDetails?.notes && <p className="api-workspace-order-meta">توضیحات: {order.printDetails.notes}</p>}
-                  <div className="api-workspace-order-footer"><strong>{formatRial(order.totalRial)}</strong><span>پرداخت: {order.paymentStatus === 'SUCCEEDED' ? 'موفق' : order.paymentStatus === 'PENDING' ? 'در انتظار' : 'ناموفق'}</span></div>
-                  <div className="api-workspace-actions">
-                    {order.status === 'AWAITING_PAYMENT' && isCustomer && order.paymentMethod === 'CARD' && <button type="button" onClick={() => void payPendingOrder(order)}>ادامهٔ پرداخت</button>}
-                    {isCustomer && ['AWAITING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW'].includes(order.status) && <button type="button" className="api-workspace-danger" onClick={() => void cancelOrder(order)}>لغو سفارش</button>}
-                    {(isAdmin || isOperator) && (statusTransitions[order.status]?.length ?? 0) > 0 && (
-                      <>
-                        <select aria-label={`وضعیت جدید سفارش ${order.orderNumber}`} value={selectedStatus(order)} onChange={(event) => setSelectedOrderStatuses((current) => ({ ...current, [order.id]: event.target.value as ApiOrderStatus }))}>
-                          <option value={order.status}>{orderStatusLabels[order.status]}</option>
-                          {statusTransitions[order.status]?.map((status) => <option key={status} value={status}>{orderStatusLabels[status]}</option>)}
-                        </select>
-                        {selectedStatus(order) === 'CANCELLED' && order.paymentMethod === 'CARD' && order.paymentStatus === 'SUCCEEDED' && isAdmin && <input aria-label={`شناسه مرجع بازپرداخت ${order.orderNumber}`} placeholder="شناسه مرجع بازپرداخت" value={refundReferences[order.id] ?? ''} onChange={(event) => setRefundReferences((current) => ({ ...current, [order.id]: event.target.value }))} />}
-                        <button type="button" onClick={() => void performOrderStatus(order)}>ذخیرهٔ وضعیت</button>
-                      </>
-                    )}
-                    {isAdmin && <div className="api-workspace-assign"><select aria-label={`اپراتور سفارش ${order.orderNumber}`} value={selectedOperatorIds[order.id] ?? order.operatorId ?? ''} onChange={(event) => setSelectedOperatorIds((current) => ({ ...current, [order.id]: event.target.value }))}><option value="">بدون اپراتور</option>{operators.map((operator) => <option key={operator.id} value={operator.id}>{operator.fullName || operator.id}</option>)}</select><button type="button" onClick={() => void assignOperator(order.id)}>تخصیص اپراتور</button></div>}
-                    {isCustomer && <button type="button" onClick={() => void openOrderConversation(order.id)}>گفتگو دربارهٔ سفارش</button>}
-                  </div>
-                </article>
-              ))}
+        <>
+          <section className="panel orders-panel panel-list">
+            <div className="panel-heading">
+              <div>
+                <h2>{page === 'سفارشات چاپ' ? 'سفارشات چاپ' : isAdmin ? 'سفارشات خدمات کاربران' : 'سفارش‌های من'}</h2>
+                <p>{new Intl.NumberFormat('fa-IR').format(matchingOrders.length)} سفارش برای نمایش</p>
+              </div>
+            </div>
+            {matchingOrders.length === 0 ? (
+              <div className="downloads-empty">
+                <span className="downloads-empty-icon"><Icon name={page === 'سفارشات چاپ' ? 'printer' : 'receipt'} size={24} /></span>
+                <h3>{visibleOrders.length === 0 ? page === 'سفارشات چاپ' ? 'هنوز سفارش چاپی برای نمایش وجود ندارد' : 'هنوز سفارشی ثبت نکرده‌ای' : 'سفارشی با این جست‌وجو پیدا نشد'}</h3>
+                <p>{visibleOrders.length === 0 ? page === 'سفارشات چاپ' ? 'سفارش‌های چاپ و تکثیر ثبت‌شده در این بخش نمایش داده می‌شوند.' : 'پس از ثبت سفارش، سفارش‌هایت اینجا نمایش داده می‌شوند.' : 'عبارت جست‌وجو را تغییر بده و دوباره تلاش کن.'}</p>
+              </div>
+            ) : page === 'سفارشات چاپ' ? (
+              <div className="table-scroll">
+                <table>
+                  <thead><tr><th>{isCustomer ? 'شماره سفارش' : 'نام کاربر'}</th><th>کد سفارش</th><th>تاریخ و ساعت ثبت</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                  <tbody>{matchingOrders.map((order, index) => (
+                    <tr key={order.id}>
+                      <td>{isCustomer ? new Intl.NumberFormat('fa-IR').format(matchingOrders.length - index) : order.customer?.fullName || order.customer?.phone || '—'}</td>
+                      <td className="order-id">{order.orderNumber}</td>
+                      <td>{formatDate(order.createdAt)}</td>
+                      <td><span className={`status-pill ${order.status === 'COMPLETED' ? 'complete' : 'in-progress'}`}><i />{orderStatusLabels[order.status]}</span></td>
+                      <td><div className="dashboard-order-actions">
+                        <button type="button" className="row-more" aria-label={`عملیات سفارش ${order.orderNumber}`} aria-haspopup="menu" aria-expanded={openOrderMenuId === order.id} onClick={() => setOpenOrderMenuId((current) => current === order.id ? '' : order.id)}><Icon name="more" size={18} /></button>
+                        {openOrderMenuId === order.id && <div className="dashboard-order-menu" role="menu"><button type="button" role="menuitem" onClick={() => { setOpenOrderMenuId(''); setSelectedOrderDetails(order) }}><Icon name="receipt" size={15} />جزئیات بیشتر</button></div>}
+                      </div></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            ) : isAdmin ? (
+              <div className="table-scroll">
+                <table>
+                  <thead><tr><th>کاربر</th><th>خدمات سفارش</th><th>کد سفارش</th><th>تاریخ ثبت</th><th>مبلغ کل</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                  <tbody>{matchingOrders.map((order) => {
+                    const statusTone = order.status === 'COMPLETED' ? 'complete' : order.status === 'CANCELLED' ? 'cancelled' : 'in-progress'
+                    return <tr key={order.id}>
+                      <td>{order.customer?.fullName || order.customer?.phone || '—'}</td>
+                      <td>{order.items.map((item) => `${item.serviceName} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</td>
+                      <td className="order-id">{order.orderNumber}</td>
+                      <td>{formatDate(order.createdAt)}</td>
+                      <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(Number(order.totalRial))} ریال</td>
+                      <td><span className={`status-pill ${statusTone}`}><i />{orderStatusLabels[order.status]}</span></td>
+                      <td><div className="dashboard-order-actions">
+                        <button type="button" className="row-more" aria-label={`عملیات سفارش ${order.orderNumber}`} aria-haspopup="menu" aria-expanded={openOrderMenuId === order.id} onClick={() => setOpenOrderMenuId((current) => current === order.id ? '' : order.id)}><Icon name="more" size={18} /></button>
+                        {openOrderMenuId === order.id && <div className="dashboard-order-menu" role="menu"><button type="button" role="menuitem" onClick={() => { setOpenOrderMenuId(''); setSelectedOrderDetails(order) }}><Icon name="receipt" size={15} />جزئیات</button></div>}
+                      </div></td>
+                    </tr>
+                  })}</tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead><tr><th>خدمات سفارش</th><th>شماره سفارش</th><th>تاریخ ثبت</th><th>مبلغ کل</th><th>وضعیت</th></tr></thead>
+                  <tbody>{matchingOrders.map((order) => {
+                    const statusTone = order.status === 'COMPLETED' ? 'complete' : order.status === 'CANCELLED' ? 'cancelled' : 'in-progress'
+                    const serviceNames = order.items.map((item) => `${item.serviceName} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ') || (order.type === 'PRINT' ? 'چاپ و تکثیر' : 'سفارش خدمات')
+                    return <tr key={order.id}>
+                      <td><div className="service-cell"><span className="service-icon purple"><Icon name="receipt" size={15} /></span><strong>{serviceNames}<small>{order.operator?.fullName ? `اپراتور: ${order.operator.fullName}` : 'کافی‌نت ایکس'}</small></strong></div></td>
+                      <td><button type="button" className="order-id api-order-number-button" onClick={() => setSelectedOrderDetails(order)}>{order.orderNumber}</button></td>
+                      <td>{formatDate(order.createdAt)}</td>
+                      <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(Number(order.totalRial))} ریال</td>
+                      <td><span className={`status-pill ${statusTone}`}><i />{orderStatusLabels[order.status]}</span></td>
+                    </tr>
+                  })}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          {selectedOrderDetails && (
+            <div className="public-service-details-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedOrderDetails(null) }}>
+              <section className="public-service-details-dialog dashboard-order-details-dialog" role="dialog" aria-modal="true" aria-labelledby="api-order-details-title">
+                <div className="public-service-details-heading">
+                  <div><span className="service-category-label">سفارش {selectedOrderDetails.orderNumber}</span><h2 id="api-order-details-title">جزئیات سفارش</h2></div>
+                  <button type="button" className="close-category-dialog" aria-label="بستن جزئیات سفارش" onClick={() => setSelectedOrderDetails(null)}><Icon name="close" size={18} /></button>
+                </div>
+                <dl className="dashboard-order-details-list">
+                  <div><dt>کد سفارش</dt><dd>{selectedOrderDetails.orderNumber}</dd></div>
+                  {selectedOrderDetails.customer && <div><dt>نام کاربر</dt><dd>{selectedOrderDetails.customer.fullName || selectedOrderDetails.customer.phone || '—'}</dd></div>}
+                  <div><dt>اپراتور مسئول</dt><dd>{selectedOrderDetails.operator?.fullName || 'تعیین نشده'}</dd></div>
+                  <div><dt>خدمات</dt><dd>{selectedOrderDetails.items.map((item) => `${item.serviceName} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ')}</dd></div>
+                  <div><dt>تاریخ و ساعت ثبت</dt><dd>{formatDate(selectedOrderDetails.createdAt)}</dd></div>
+                  <div><dt>مبلغ کل</dt><dd>{formatRial(selectedOrderDetails.totalRial)}</dd></div>
+                  <div><dt>وضعیت</dt><dd><span className={`status-pill ${selectedOrderDetails.status === 'COMPLETED' ? 'complete' : selectedOrderDetails.status === 'CANCELLED' ? 'cancelled' : 'in-progress'}`}><i />{orderStatusLabels[selectedOrderDetails.status]}</span></dd></div>
+                  {selectedOrderDetails.printDetails?.notes && <div><dt>توضیحات چاپ</dt><dd>{selectedOrderDetails.printDetails.notes}</dd></div>}
+                </dl>
+                {selectedOrderDetails.printDetails?.files.map((file) => <button key={file.id} type="button" className="wallet-history-link" onClick={() => void downloadFile(file.id, file.originalName)}><Icon name="download" size={15} />دریافت {file.originalName}</button>)}
+                {(isAdmin || isOperator) && (statusTransitions[selectedOrderDetails.status]?.length ?? 0) > 0 && <div className="api-order-detail-actions">
+                  <label className="settings-field"><span>وضعیت سفارش</span><select aria-label={`وضعیت جدید سفارش ${selectedOrderDetails.orderNumber}`} value={selectedStatus(selectedOrderDetails)} onChange={(event) => setSelectedOrderStatuses((current) => ({ ...current, [selectedOrderDetails.id]: event.target.value as ApiOrderStatus }))}><option value={selectedOrderDetails.status}>{orderStatusLabels[selectedOrderDetails.status]}</option>{statusTransitions[selectedOrderDetails.status]?.map((status) => <option key={status} value={status}>{orderStatusLabels[status]}</option>)}</select></label>
+                  {selectedStatus(selectedOrderDetails) === 'CANCELLED' && selectedOrderDetails.paymentMethod === 'CARD' && selectedOrderDetails.paymentStatus === 'SUCCEEDED' && isAdmin && <label className="settings-field"><span>شناسه مرجع بازپرداخت</span><input value={refundReferences[selectedOrderDetails.id] ?? ''} onChange={(event) => setRefundReferences((current) => ({ ...current, [selectedOrderDetails.id]: event.target.value }))} /></label>}
+                  <button className="primary-button" type="button" onClick={() => void performOrderStatus(selectedOrderDetails)}>ذخیره وضعیت</button>
+                </div>}
+                {isAdmin && <div className="api-order-detail-actions">
+                  <label className="settings-field"><span>اپراتور مسئول</span><select aria-label={`اپراتور سفارش ${selectedOrderDetails.orderNumber}`} value={selectedOperatorIds[selectedOrderDetails.id] ?? selectedOrderDetails.operatorId ?? ''} onChange={(event) => setSelectedOperatorIds((current) => ({ ...current, [selectedOrderDetails.id]: event.target.value }))}><option value="">بدون اپراتور</option>{operators.map((operator) => <option key={operator.id} value={operator.id}>{operator.fullName || operator.id}</option>)}</select></label>
+                  <button className="primary-button" type="button" onClick={() => void assignOperator(selectedOrderDetails.id)}>تخصیص</button>
+                </div>}
+                {isCustomer && <div className="api-order-detail-actions">
+                  {selectedOrderDetails.status === 'AWAITING_PAYMENT' && selectedOrderDetails.paymentMethod === 'CARD' && <button type="button" className="primary-button" onClick={() => void payPendingOrder(selectedOrderDetails)}>ادامهٔ پرداخت</button>}
+                  {['AWAITING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW'].includes(selectedOrderDetails.status) && <button type="button" className="wallet-withdrawal-reject" onClick={() => void cancelOrder(selectedOrderDetails)}>لغو سفارش</button>}
+                  <button type="button" className="wallet-history-link" onClick={() => void openOrderConversation(selectedOrderDetails.id)}><Icon name="chat" size={15} />گفتگو دربارهٔ سفارش</button>
+                </div>}
+              </section>
             </div>
           )}
-        </section>
+        </>
       )}
 
       {page === 'کیف پول' && (
         <>
-          <div className="wallet-view api-wallet-view">
+          <div className="wallet-view">
             <section className="wallet-highlight">
-              <div className="wallet-card-top"><div className="wallet-card-brand"><span className="wallet-art">◈</span><div><strong>کیف پول ایکس</strong><span>موجودی حساب متصل به سرور</span></div></div><span className="wallet-card-status"><i />به‌روز</span></div>
-              <div><span className="wallet-balance-label">موجودی قابل استفاده</span><div className="wallet-balance-amount">{wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—'} <small>ریال</small></div></div>
-              <div className="wallet-card-footer"><span>تراکنش‌ها: {new Intl.NumberFormat('fa-IR').format(wallet?.transactionCount ?? 0)}</span><span>درخواست‌های برداشت: {new Intl.NumberFormat('fa-IR').format(wallet?.withdrawalCount ?? 0)}</span></div>
+              <div className="wallet-card-top">
+                <div className="wallet-card-brand"><span className="wallet-art"><Icon name="wallet" size={20} /></span><div><span>{isAdmin ? 'حساب مدیریت' : 'حساب کاربری'}</span><strong>کیف پول</strong></div></div>
+                <span className="wallet-card-status"><i />فعال</span>
+              </div>
+              <div className="wallet-balance-copy">
+                <span>{isAdmin ? 'موجودی حساب پلتفرم' : 'موجودی قابل استفاده'}</span>
+                <strong>{wallet ? new Intl.NumberFormat('fa-IR').format(Number(wallet.balanceRial)) : '—'} <small>ریال</small></strong>
+              </div>
+              <div className="wallet-card-footer"><span><Icon name="check" size={14} />{isAdmin ? 'موجودی حساب پلتفرم' : 'قابل استفاده برای سفارش‌های شما'}</span><span>کافی‌نت ایکس</span></div>
             </section>
-            <section className="wallet-actions-card panel">
-              <div className="wallet-actions-heading"><span className="wallet-actions-icon">⌁</span><div><h2>{isAdmin ? 'درخواست‌های برداشت' : 'مدیریت موجودی'}</h2><p>{isAdmin ? 'درخواست‌های ثبت‌شده کاربران را بررسی کنید.' : 'شارژ و برداشت از مسیرهای امن سامانه انجام می‌شود.'}</p></div></div>
+            <aside className="panel wallet-actions-card" aria-label="عملیات کیف پول">
+              <div className="wallet-actions-heading"><span className="wallet-actions-icon"><Icon name="plus" size={18} /></span><div><h2>مدیریت موجودی</h2><p>{isAdmin ? 'موجودی و تراکنش‌های حساب پلتفرم را مدیریت کنید.' : 'اعتبار کیف پولت را برای سفارش‌ها مدیریت کن.'}</p></div></div>
               <div className="wallet-action-buttons">
-                {!isAdmin && <button type="button" className="primary-button wallet-topup-button" onClick={() => document.getElementById('wallet-topup')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>شارژ کیف پول</button>}
-                <button type="button" className="wallet-history-link" onClick={() => document.getElementById('wallet-transactions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>مشاهدهٔ تاریخچه تراکنش‌ها</button>
+                {isCustomer && <button type="button" className="primary-button wallet-topup-button" onClick={() => { setError(''); setWalletDialog('topup') }}><Icon name="plus" size={16} />افزایش موجودی</button>}
+                {isCustomer && <button type="button" className="wallet-history-link" onClick={() => { setError(''); setWalletDialog('withdrawal') }}><Icon name="minus" size={16} />برداشت موجودی</button>}
+                {isAdmin && <button type="button" className="wallet-withdrawal-requests-button" onClick={() => setShowWithdrawalRequests((current) => !current)}>درخواست‌های برداشت{withdrawals.filter((withdrawal) => withdrawal.status === 'PENDING').length > 0 && <span className="wallet-request-alert" aria-label="درخواست‌های در انتظار">!</span>}</button>}
+                <button type="button" className="wallet-history-link" onClick={() => document.getElementById('wallet-transactions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Icon name="receipt" size={16} />مشاهدهٔ تاریخچه تراکنش‌ها</button>
               </div>
               {isAdmin && <p className="wallet-operation-notice">{new Intl.NumberFormat('fa-IR').format(withdrawals.filter((withdrawal) => withdrawal.status === 'PENDING').length)} درخواست در انتظار بررسی</p>}
-            </section>
+            </aside>
           </div>
-          {isCustomer && <div className="api-wallet-forms">
-            <form id="wallet-topup" className="wallet-actions-card panel api-workspace-form api-wallet-form" onSubmit={(event) => void topUpWallet(event)}>
-              <div className="wallet-actions-heading"><span className="wallet-actions-icon">＋</span><div><h2>شارژ کیف پول</h2><p>پرداخت از طریق درگاه زرین‌پال انجام می‌شود.</p></div></div>
-              <label>مبلغ شارژ به ریال<input inputMode="numeric" value={topUpAmount} onChange={(event) => setTopUpAmount(event.target.value)} required /></label>
-              <p>حداقل مبلغ شارژ ۱۰٬۰۰۰ ریال است. بعد از ساخت درخواست پرداخت، به درگاه هدایت می‌شوید.</p>
-              <button type="submit" className="primary-button wallet-topup-button">ادامه به درگاه پرداخت</button>
-            </form>
-            <form className="wallet-actions-card panel api-workspace-form api-wallet-form" onSubmit={(event) => void requestWithdrawal(event)}>
-              <div className="wallet-actions-heading"><span className="wallet-actions-icon">↗</span><div><h2>درخواست برداشت</h2><p>اطلاعات مقصد برای بررسی مدیر ارسال می‌شود.</p></div></div>
-              <label>مبلغ به ریال<input inputMode="numeric" value={withdrawalForm.amount} onChange={(event) => setWithdrawalForm((current) => ({ ...current, amount: event.target.value }))} required /></label>
-              <label>نام بانک<input value={withdrawalForm.bankName} onChange={(event) => setWithdrawalForm((current) => ({ ...current, bankName: event.target.value }))} required /></label>
-              <label>نام صاحب حساب<input value={withdrawalForm.accountName} onChange={(event) => setWithdrawalForm((current) => ({ ...current, accountName: event.target.value }))} required /></label>
-              <label>شماره کارت<input inputMode="numeric" autoComplete="cc-number" value={withdrawalForm.cardNumber} onChange={(event) => setWithdrawalForm((current) => ({ ...current, cardNumber: event.target.value }))} required /></label>
-              <p>شماره کارت فقط برای ثبت این درخواست ارسال می‌شود و در مرورگر ذخیره نخواهد شد.</p>
-              <button type="submit" className="primary-button wallet-topup-button">ثبت درخواست برداشت</button>
-            </form>
-          </div>}
-          <section className="wallet-transaction panel" id="wallet-transactions">
-            <div className="wallet-transaction-header"><div><h2>تراکنش‌های کیف پول</h2><p>تاریخچهٔ واقعی دریافت‌شده از سرور</p></div><div className="wallet-transaction-header-actions"><span className="wallet-transaction-count">{new Intl.NumberFormat('fa-IR').format(transactions.length)} مورد</span><button type="button" className="wallet-history-link" onClick={() => void reloadWallet()}>به‌روزرسانی</button></div></div>
-            <div className="wallet-transaction-columns"><span>شرح تراکنش</span><span>تاریخ</span><span>وضعیت</span><span>مبلغ</span></div>
-            {transactions.length ? transactions.map((transaction) => {
-              const isRefund = transaction.type === 'REFUND'
-              const isDebit = Number(transaction.amountRial) < 0
-              return <div className="wallet-transaction-row" key={transaction.id}>
-                <div className="wallet-transaction-service"><span className={`wallet-transaction-icon ${isRefund ? 'green' : isDebit ? 'blue' : 'purple'}`}>◈</span><div><strong>{transaction.description}</strong><small>موجودی پس از تراکنش: {formatRial(transaction.balanceAfterRial)}</small></div></div>
-                <span className="wallet-transaction-date">{formatDate(transaction.createdAt)}</span>
-                <span className="wallet-transaction-status complete"><i />ثبت‌شده</span>
-                <div className="wallet-transaction-amount"><strong>{formatRial(transaction.amountRial)}</strong><small>{transaction.type === 'DEPOSIT' ? 'شارژ' : transaction.type === 'WITHDRAWAL' ? 'برداشت' : transaction.type === 'REFUND' ? 'بازپرداخت' : transaction.type === 'ADJUSTMENT' ? 'اصلاح موجودی' : 'تراکنش'}</small></div>
-              </div>
-            }) : <p className="api-workspace-empty">تراکنشی برای نمایش وجود ندارد.</p>}
-          </section>
-          <section className="wallet-transaction panel api-wallet-withdrawals">
-            <div className="wallet-transaction-header"><div><h2>{isAdmin ? 'درخواست‌های برداشت کاربران' : 'درخواست‌های برداشت من'}</h2><p>وضعیت و جزئیات درخواست‌های ثبت‌شده</p></div><span className="wallet-transaction-count">{new Intl.NumberFormat('fa-IR').format(withdrawals.length)} مورد</span></div>
-            {withdrawals.length ? <div className="api-wallet-withdrawal-list">{withdrawals.map((withdrawal) => (
-              <article className="api-wallet-withdrawal" key={withdrawal.id}>
-                <div className="api-wallet-withdrawal-details"><strong>{withdrawal.user?.fullName || withdrawal.user?.phone || accountUser.fullName || 'درخواست برداشت'}</strong><span>{withdrawal.bankName} · {withdrawal.accountName}</span><b dir="ltr">{withdrawal.cardNumber}</b><small>{formatDate(withdrawal.createdAt)}</small></div>
-                <div className="api-wallet-withdrawal-state"><strong>{formatRial(withdrawal.amountRial)}</strong><span className={`wallet-transaction-status ${withdrawal.status === 'APPROVED' ? 'complete' : withdrawal.status === 'PENDING' ? 'in-progress' : 'rejected'}`}><i />{withdrawal.status === 'PENDING' ? 'در انتظار بررسی' : withdrawal.status === 'APPROVED' ? 'تأییدشده' : 'ردشده'}</span></div>
-                {isAdmin && withdrawal.status === 'PENDING' && <div className="api-workspace-actions api-wallet-withdrawal-actions"><input aria-label={`دلیل رد درخواست ${withdrawal.id}`} placeholder="دلیل رد (اختیاری)" value={rejectionReasons[withdrawal.id] ?? ''} onChange={(event) => setRejectionReasons((current) => ({ ...current, [withdrawal.id]: event.target.value }))} /><button type="button" onClick={() => void updateWithdrawal(withdrawal, 'APPROVED')}>تأیید پس از انتقال</button><button type="button" className="api-workspace-danger" onClick={() => void updateWithdrawal(withdrawal, 'REJECTED')}>رد درخواست</button></div>}
+          {isAdmin && showWithdrawalRequests && <section className="wallet-withdrawal-requests" aria-label="درخواست‌های برداشت">
+            {withdrawals.length ? withdrawals.map((withdrawal) => (
+              <article className="wallet-withdrawal-request" key={withdrawal.id}>
+                <div className="wallet-withdrawal-request-details">
+                  <strong>{withdrawal.user?.fullName || withdrawal.user?.phone || 'کاربر'}</strong>
+                  <span>{withdrawal.bankName} · {withdrawal.accountName}</span>
+                  <span className="wallet-withdrawal-card-number" dir="ltr">{withdrawal.cardNumber}</span>
+                  <span>{formatRial(withdrawal.amountRial)}</span>
+                  <time dateTime={withdrawal.createdAt}>{formatDate(withdrawal.createdAt)}</time>
+                  <span className={`wallet-withdrawal-status ${withdrawal.status.toLowerCase()}`}>{withdrawal.status === 'PENDING' ? 'در انتظار بررسی' : withdrawal.status === 'APPROVED' ? 'تأیید شده' : 'رد شده'}</span>
+                </div>
+                {withdrawal.status === 'PENDING' && <div className="wallet-withdrawal-actions">
+                  <input aria-label={`دلیل رد درخواست ${withdrawal.id}`} placeholder="دلیل رد (اختیاری)" value={rejectionReasons[withdrawal.id] ?? ''} onChange={(event) => setRejectionReasons((current) => ({ ...current, [withdrawal.id]: event.target.value }))} />
+                  <button type="button" className="wallet-withdrawal-approve" onClick={() => void updateWithdrawal(withdrawal, 'APPROVED')}>تأیید پس از انتقال</button>
+                  <button type="button" className="wallet-withdrawal-reject" onClick={() => void updateWithdrawal(withdrawal, 'REJECTED')}>رد درخواست</button>
+                </div>}
               </article>
-            ))}</div> : <p className="api-workspace-empty">درخواست برداشتی برای نمایش وجود ندارد.</p>}
+            )) : <p className="wallet-withdrawal-empty">درخواستی برای برداشت ثبت نشده است.</p>}
+          </section>}
+          <section className="panel wallet-transaction" id="wallet-transactions" aria-labelledby="wallet-transactions-heading">
+            <div className="wallet-transaction-header">
+              <div><h2 id="wallet-transactions-heading">گردش کیف پول</h2><p>{isAdmin ? 'تراکنش‌های ثبت‌شده و وضعیت درخواست‌ها' : 'پرداخت‌های ثبت‌شده و وضعیت سفارش‌ها'}</p></div>
+              <div className="wallet-transaction-header-actions">
+                {isAdmin && <button type="button" className="wallet-withdrawal-requests-button" onClick={() => setShowWithdrawalRequests((current) => !current)}>درخواست‌های برداشت{withdrawals.some((withdrawal) => withdrawal.status === 'PENDING') && <span className="wallet-request-alert" aria-label="درخواست‌های در انتظار">!</span>}</button>}
+                <span className="wallet-transaction-count"><Icon name="receipt" size={15} />{new Intl.NumberFormat('fa-IR').format(transactions.length + withdrawals.length)} تراکنش</span>
+              </div>
+            </div>
+            <div className="wallet-transaction-columns" aria-hidden="true"><span>شرح تراکنش</span><span>تاریخ</span><span>وضعیت</span><span>مبلغ</span></div>
+            <div className="wallet-transaction-list">
+              {transactions.length ? transactions.map((transaction) => {
+              const isRefund = transaction.type === 'REFUND'
+              const isDebit = transaction.type === 'WITHDRAWAL' || Number(transaction.amountRial) < 0
+              return <article className="wallet-transaction-row" key={transaction.id}>
+                <div className="wallet-transaction-service"><span className={`wallet-transaction-icon ${isRefund ? 'green' : isDebit ? 'blue' : 'purple'}`}><Icon name={isDebit ? 'minus' : isRefund ? 'check' : 'receipt'} size={17} /></span><div><strong>{transaction.description}</strong><small>موجودی پس از تراکنش: {formatRial(transaction.balanceAfterRial)}</small></div></div>
+                <time className="wallet-transaction-date" dateTime={transaction.createdAt}>{formatDate(transaction.createdAt)}</time>
+                <span className="wallet-transaction-status complete"><i />ثبت‌شده</span>
+                <div className="wallet-transaction-amount" dir="ltr"><strong>{isDebit ? '− ' : '+ '}{new Intl.NumberFormat('fa-IR').format(Math.abs(Number(transaction.amountRial)))}</strong><small>{transaction.type === 'DEPOSIT' ? 'شارژ' : transaction.type === 'WITHDRAWAL' ? 'برداشت' : transaction.type === 'REFUND' ? 'بازپرداخت' : transaction.type === 'ADJUSTMENT' ? 'اصلاح موجودی' : 'تراکنش'}</small></div>
+              </article>
+              }) : <p className="wallet-withdrawal-empty">تراکنشی برای نمایش وجود ندارد.</p>}
+              {isCustomer && withdrawals.map((withdrawal) => (
+                <article className="wallet-transaction-row wallet-withdrawal-history-row" key={withdrawal.id}>
+                  <div className="wallet-transaction-service"><span className="wallet-transaction-icon purple"><Icon name="minus" size={17} /></span><div><strong>درخواست برداشت</strong><small>{withdrawal.bankName} · {withdrawal.cardNumber}</small></div></div>
+                  <time className="wallet-transaction-date" dateTime={withdrawal.createdAt}>{formatDate(withdrawal.createdAt)}</time>
+                  <span className={`wallet-transaction-status ${withdrawal.status === 'APPROVED' ? 'complete' : withdrawal.status === 'REJECTED' ? 'rejected' : 'in-progress'}`}><i />{withdrawal.status === 'PENDING' ? 'در انتظار بررسی' : withdrawal.status === 'APPROVED' ? 'تأیید شده' : 'رد شده'}</span>
+                  <div className="wallet-transaction-amount" dir="ltr"><strong>{withdrawal.status === 'APPROVED' ? '− ' : ''}{new Intl.NumberFormat('fa-IR').format(Number(withdrawal.amountRial))}</strong><small>ریال</small></div>
+                </article>
+              ))}
+            </div>
           </section>
+          {walletDialog && isCustomer && <div className="wallet-account-dialog-backdrop" onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setWalletDialog(null)
+          }}>
+            <section className="wallet-account-dialog wallet-operation-dialog" role="dialog" aria-modal="true" aria-labelledby="api-wallet-dialog-title">
+              <header className="wallet-account-dialog-header">
+                <div><span className="wallet-account-dialog-kicker">کیف پول کاربری</span><h2 id="api-wallet-dialog-title">{walletDialog === 'topup' ? 'افزایش موجودی' : 'درخواست برداشت موجودی'}</h2><p>{walletDialog === 'topup' ? 'پرداخت از مسیر امن درگاه انجام می‌شود.' : 'درخواست برای بررسی مدیر ثبت می‌شود.'}</p></div>
+                <button type="button" className="wallet-account-dialog-close" aria-label="بستن" onClick={() => setWalletDialog(null)}><Icon name="close" size={18} /></button>
+              </header>
+              <form className="wallet-operation-form" onSubmit={(event) => void (walletDialog === 'topup' ? topUpWallet(event) : requestWithdrawal(event))}>
+                <label className="wallet-operation-field">مبلغ (ریال)<input inputMode="numeric" value={walletDialog === 'topup' ? topUpAmount : withdrawalForm.amount} onChange={(event) => walletDialog === 'topup' ? setTopUpAmount(event.target.value) : setWithdrawalForm((current) => ({ ...current, amount: event.target.value }))} required /></label>
+                {walletDialog === 'topup' ? <p className="wallet-topup-limits">حداقل مبلغ شارژ ۱۰٬۰۰۰ ریال است. بعد از ساخت درخواست، به درگاه پرداخت هدایت می‌شوید.</p> : <>
+                  <label className="wallet-operation-field">نام بانک<input value={withdrawalForm.bankName} onChange={(event) => setWithdrawalForm((current) => ({ ...current, bankName: event.target.value }))} required /></label>
+                  <label className="wallet-operation-field">نام صاحب حساب<input value={withdrawalForm.accountName} onChange={(event) => setWithdrawalForm((current) => ({ ...current, accountName: event.target.value }))} required /></label>
+                  <label className="wallet-operation-field">شماره کارت<input inputMode="numeric" autoComplete="cc-number" value={withdrawalForm.cardNumber} onChange={(event) => setWithdrawalForm((current) => ({ ...current, cardNumber: event.target.value }))} required /></label>
+                  <p className="wallet-withdrawal-processing-note">اطلاعات مقصد فقط برای بررسی این درخواست به سرور ارسال می‌شود.</p>
+                </>}
+                {error && <p className="wallet-operation-error" role="alert">{error}</p>}
+                <div className="wallet-operation-actions"><button type="button" className="wallet-withdrawal-reject" onClick={() => setWalletDialog(null)}>انصراف</button><button type="submit" className="primary-button wallet-topup-button">{walletDialog === 'topup' ? 'ادامه به درگاه پرداخت' : 'ثبت درخواست برداشت'}</button></div>
+              </form>
+            </section>
+          </div>}
         </>
       )}
 
       {(page === 'گفتگوها' || page === 'چت همکاران') && (
-        <section className="api-workspace-chat">
-          <aside className="api-workspace-panel api-workspace-conversation-list">
-            {isCustomer && <div className="api-workspace-form"><label>گفتگو دربارهٔ سفارش (اختیاری)<select value={selectedOrderForChat} onChange={(event) => setSelectedOrderForChat(event.target.value)}><option value="">پشتیبانی عمومی</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.orderNumber}</option>)}</select></label><button type="button" onClick={() => void createConversation()}>گفتگوی جدید</button></div>}
-            {isAdmin && page === 'چت همکاران' && <div className="api-workspace-form"><label>انتخاب همکاران<select multiple value={participantIds} onChange={(event) => setParticipantIds(Array.from(event.currentTarget.selectedOptions, (option) => option.value))}>{adminUsers.map((user) => <option key={user.id} value={user.id}>{user.fullName || user.phone || user.id} ({user.role === 'ADMIN' ? 'مدیر' : 'اپراتور'})</option>)}</select></label><button type="button" onClick={() => void createColleagueConversation()}>گفتگوی همکاران</button></div>}
-            <div className="api-workspace-panel-heading"><h2>{page === 'چت همکاران' ? 'گفتگوهای داخلی' : 'گفتگوها'}</h2><button type="button" onClick={() => void reloadConversations()}>تازه‌سازی</button></div>
-            {[...queue.map((conversation) => ({ ...conversation, isQueue: true })), ...conversations.map((conversation) => ({ ...conversation, isQueue: false }))].filter((conversation) => page === 'چت همکاران' ? conversation.type !== 'CUSTOMER_SUPPORT' : conversation.type === 'CUSTOMER_SUPPORT').map((conversation) => <button type="button" key={`${conversation.id}-${conversation.isQueue ? 'queue' : 'joined'}`} className={`api-workspace-conversation ${selectedConversationId === conversation.id ? 'selected' : ''}`} onClick={() => conversation.isQueue ? void joinConversation(conversation.id) : setSelectedConversationId(conversation.id)}><strong>{conversation.order?.orderNumber || (conversation.type === 'COLLEAGUE' ? 'گفتگوی همکاران' : 'پشتیبانی')}</strong><span>{conversation.messages?.[0]?.body || 'هنوز پیامی ارسال نشده'}</span><small>{conversation.status === 'OPEN' ? 'باز' : conversation.status === 'DEFERRED' ? 'به‌تعویق‌افتاده' : 'بسته'}</small>{conversation.isQueue && <em>پیوستن به گفتگو</em>}</button>)}
-            {!conversations.length && !queue.length && <p className="api-workspace-empty">گفتگویی برای نمایش وجود ندارد.</p>}
-          </aside>
-          <section className="api-workspace-panel api-workspace-chat-panel">
-            {selectedConversation ? <>
-              <div className="api-workspace-panel-heading"><div><h2>{selectedConversation.order?.orderNumber || 'گفتگو'}</h2><span>وضعیت: {selectedConversation.status === 'OPEN' ? 'باز' : selectedConversation.status === 'DEFERRED' ? 'به‌تعویق‌افتاده' : 'بسته'}</span></div><div className="api-workspace-actions"><button type="button" onClick={() => void setConversationStatus('OPEN')}>باز</button><button type="button" onClick={() => void setConversationStatus('DEFERRED')}>تعویق</button><button type="button" onClick={() => void setConversationStatus('CLOSED')}>بستن</button></div></div>
-              <div className="api-workspace-messages" aria-live="polite">{messages.map((message) => <article className={`api-workspace-message-bubble ${message.senderId === accountUser.id ? 'mine' : ''}`} key={message.id}><strong>{message.sender.fullName || (message.sender.role === 'ADMIN' ? 'مدیر' : message.sender.role === 'OPERATOR' ? 'اپراتور' : 'کاربر')}</strong>{message.body && <p>{message.body}</p>}{message.attachments.map((file) => <button type="button" key={file.id} onClick={() => void downloadFile(file.id, file.originalName)}>پیوست: {file.originalName}</button>)}<time>{formatDate(message.createdAt)}</time></article>)}</div>
-              {selectedConversation.status !== 'CLOSED' && <form className="api-workspace-message-form" onSubmit={(event) => void sendMessage(event)}><textarea aria-label="متن پیام" value={messageText} onChange={(event) => setMessageText(event.target.value)} placeholder="پیام خود را بنویسید…" /><input type="file" multiple onChange={(event: ChangeEvent<HTMLInputElement>) => setMessageFiles(Array.from(event.currentTarget.files ?? []).slice(0, 5))} ref={setMessageFileInput} /><span>{messageFiles.map((file) => file.name).join('، ')}</span><button type="submit">ارسال پیام</button></form>}
-            </> : <p className="api-workspace-empty">برای دیدن پیام‌ها یک گفتگو را انتخاب کنید.</p>}
-          </section>
-        </section>
+        page === 'چت همکاران' ? (
+          <div className="colleague-chat-layout">
+            <aside className="panel colleague-chat-list">
+              <header className="colleague-chat-list-header"><h2>گفتگوهای داخلی</h2><button type="button" className="wallet-history-link" onClick={() => void reloadConversations()}>تازه‌سازی</button></header>
+              {isAdmin && <form className="api-chat-start-form" onSubmit={(event) => { event.preventDefault(); void createColleagueConversation() }}>
+                <label className="settings-field"><span>انتخاب همکاران</span><select multiple value={participantIds} onChange={(event) => setParticipantIds(Array.from(event.currentTarget.selectedOptions, (option) => option.value))}>{adminUsers.map((user) => <option key={user.id} value={user.id}>{user.fullName || user.phone || user.id} ({user.role === 'ADMIN' ? 'مدیر' : 'اپراتور'})</option>)}</select></label>
+                <button type="submit" className="primary-button">گفتگوی همکاران</button>
+              </form>}
+              {conversationEntries.map((conversation) => {
+                const participant = conversation.participants?.find((item) => item.userId !== accountUser.id)?.user
+                const title = conversation.type === 'CUSTOMER_SUPPORT'
+                  ? participant?.fullName || conversation.order?.orderNumber || 'گفتگوی پشتیبانی'
+                  : conversation.order?.orderNumber || 'گفتگوی همکاران'
+                return <button type="button" key={`${conversation.id}-${conversation.isQueue ? 'queue' : 'joined'}`} className={`colleague-chat-room ${selectedConversationId === conversation.id ? 'active' : ''}`} onClick={() => conversation.isQueue ? void joinConversation(conversation.id) : setSelectedConversationId(conversation.id)}>
+                  <span className="colleague-chat-room-avatar"><Icon name={conversation.type === 'CUSTOMER_SUPPORT' ? 'support' : 'users'} size={19} /></span><span className="colleague-chat-room-copy"><strong>{title}</strong><small>{conversation.messages?.[0]?.body || 'هنوز پیامی ارسال نشده'}</small></span><time>{conversation.status === 'OPEN' ? 'باز' : conversation.status === 'DEFERRED' ? 'تعویق' : 'بسته'}</time>
+                </button>
+              })}
+              {!conversationEntries.length && <p className="demo-chat-empty">گفتگویی برای نمایش وجود ندارد.</p>}
+            </aside>
+            {renderChatPanel('')}
+          </div>
+        ) : (
+          <div className={`demo-conversation-page ${isOperator ? 'operator-conversation-page' : ''}`}>
+            {isOperator && <aside className="panel operator-conversation-sidebar" aria-label="دسته‌بندی گفتگوها">
+              <h2>گفتگوها</h2><nav aria-label="وضعیت گفتگوها">
+                {([
+                  { status: 'OPEN', label: 'گفتگوهای جاری' },
+                  { status: 'DEFERRED', label: 'گفتگوهای موکول‌شده' },
+                  { status: 'CLOSED', label: 'گفتگوهای بسته‌شده' },
+                ] as const).map(({ status, label }) => <button type="button" key={status} className={conversationFilter === status ? 'active' : ''} aria-pressed={conversationFilter === status} onClick={() => setConversationFilter(status)}><span>{label}</span><small>{new Intl.NumberFormat('fa-IR').format(conversations.filter((conversation) => conversation.status === status && conversation.type === 'CUSTOMER_SUPPORT').length)}</small></button>)}
+              </nav>
+            </aside>}
+            <section className="panel demo-conversation-list">
+              {isCustomer && <form className="api-chat-start-form" onSubmit={(event) => { event.preventDefault(); void createConversation() }}>
+                <label className="settings-field"><span>گفتگو دربارهٔ سفارش (اختیاری)</span><select value={selectedOrderForChat} onChange={(event) => setSelectedOrderForChat(event.target.value)}><option value="">پشتیبانی عمومی</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.orderNumber}</option>)}</select></label>
+                <button type="submit" className="primary-button">گفتگوی جدید</button>
+              </form>}
+              <header className="colleague-chat-list-header"><h2>گفتگوها</h2><button type="button" className="wallet-history-link" onClick={() => void reloadConversations()}>تازه‌سازی</button></header>
+              {conversationEntries.length ? <div className="demo-conversation-rows">
+                {conversationEntries.map((conversation) => {
+                  const participant = conversation.participants?.find((item) => item.userId !== accountUser.id)?.user
+                  const title = participant?.fullName || conversation.order?.orderNumber || (isAdmin ? 'گفتگوی پشتیبانی' : 'پشتیبانی')
+                  return <button type="button" key={`${conversation.id}-${conversation.isQueue ? 'queue' : 'joined'}`} className="demo-conversation-row" onClick={() => conversation.isQueue ? void joinConversation(conversation.id) : setSelectedConversationId(conversation.id)}>
+                    <span className="demo-conversation-copy"><strong>{title}</strong><span>{conversation.messages?.[0]?.body || 'هنوز پیامی ارسال نشده'}</span><small>{conversation.status === 'OPEN' ? 'باز' : conversation.status === 'DEFERRED' ? 'گفتگو موکول شده' : 'گفتگو بسته شده'}</small>{conversation.isQueue && <small className="demo-operator-connecting-label">پیوستن به گفتگو</small>}</span><Icon name="arrow" size={16} />
+                  </button>
+                })}
+              </div> : <div className="downloads-empty"><span className="downloads-empty-icon"><Icon name="chat" size={24} /></span><h3>{normalizedSearch ? 'گفتگویی پیدا نشد' : 'هنوز گفتگویی نداری'}</h3><p>{normalizedSearch ? 'عبارت جست‌وجو را تغییر بده.' : 'گفتگوهای پشتیبانی ثبت‌شده اینجا نمایش داده می‌شوند.'}</p></div>}
+            </section>
+            {selectedConversation && <div className="demo-chat-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedConversationId('') }}>
+              <section className={`demo-chat-dialog ${isOperator ? 'operator-chat-layout' : 'user-chat-layout'}`} role="dialog" aria-modal="true" aria-label="گفتگوی پشتیبانی" onMouseDown={(event) => event.stopPropagation()}>
+                <aside className="demo-chat-sidebar"><header className="demo-sidebar-header">جزئیات گفتگو</header><dl className="demo-sidebar-details">{selectedConversation.order && <div><dt>شماره سفارش</dt><dd>{selectedConversation.order.orderNumber}</dd></div>}<div><dt>وضعیت</dt><dd>{selectedConversation.status === 'OPEN' ? 'باز' : selectedConversation.status === 'DEFERRED' ? 'به‌تعویق‌افتاده' : 'بسته'}</dd></div></dl>
+                  {isOperator && selectedConversation.status !== 'CLOSED' && <div className="demo-sidebar-conversation-actions">
+                    <button type="button" className="demo-sidebar-defer" onClick={() => void setConversationStatus(selectedConversation.status === 'DEFERRED' ? 'OPEN' : 'DEFERRED')}>{selectedConversation.status === 'DEFERRED' ? 'بازگرداندن به گفتگوهای جاری' : 'موکول کردن گفتگو'}</button>
+                    {selectedConversation.status !== 'DEFERRED' && <button type="button" className="demo-sidebar-complete" onClick={() => void setConversationStatus('CLOSED')}>بستن گفتگو</button>}
+                  </div>}
+                </aside>
+                {renderChatPanel('')}
+              </section>
+            </div>}
+          </div>
+        )
       )}
 
       {(page === 'حساب من' || page === 'تنظیمات') && profile && (
-        <form className="api-workspace-panel api-workspace-profile" onSubmit={(event) => void submitProfile(event)}>
-          <h2>اطلاعات حساب</h2>
-          <label>نام و نام خانوادگی<input value={profile.fullName ?? ''} onChange={(event) => setProfile({ ...profile, fullName: event.target.value })} required /></label>
-          <label>شماره همراه<input value={profile.phone ?? ''} disabled /></label>
-          <label>ایمیل<input type="email" value={profile.email ?? ''} onChange={(event) => setProfile({ ...profile, email: event.target.value })} /></label>
-          <label>کد ملی<input inputMode="numeric" value={profile.nationalCode ?? ''} onChange={(event) => setProfile({ ...profile, nationalCode: event.target.value || null })} /></label>
-          <label>تاریخ تولد<input type="date" value={profile.birthDate?.slice(0, 10) ?? ''} onChange={(event) => setProfile({ ...profile, birthDate: event.target.value || null })} /></label>
-          <label>جنسیت<select value={profile.gender ?? ''} onChange={(event) => setProfile({ ...profile, gender: (event.target.value || null) as Profile['gender'] })}><option value="">انتخاب نشده</option><option value="FEMALE">زن</option><option value="MALE">مرد</option><option value="UNDISCLOSED">ترجیح می‌دهم نگویم</option></select></label>
-          <label>نشانی<textarea value={profile.address ?? ''} onChange={(event) => setProfile({ ...profile, address: event.target.value || null })} /></label>
-          <label>کد پستی<input inputMode="numeric" value={profile.postalCode ?? ''} onChange={(event) => setProfile({ ...profile, postalCode: event.target.value || null })} /></label>
-          <button type="submit">ذخیرهٔ پروفایل</button>
+        <form className="panel settings-panel settings-stack api-workspace-profile" onSubmit={(event) => void submitProfile(event)}>
+          <div className="panel-heading"><div><h2>اطلاعات حساب</h2><p>اطلاعات شخصی خود را ویرایش کنید.</p></div></div>
+          <div className="profile-fields-grid">
+            <label className="settings-field"><span>نام و نام خانوادگی</span><input value={profile.fullName ?? ''} onChange={(event) => setProfile({ ...profile, fullName: event.target.value })} required /></label>
+            <label className="settings-field"><span>شماره همراه</span><input value={profile.phone ?? ''} disabled /></label>
+            <label className="settings-field"><span>ایمیل</span><input type="email" value={profile.email ?? ''} onChange={(event) => setProfile({ ...profile, email: event.target.value })} /></label>
+            <label className="settings-field"><span>کد ملی</span><input inputMode="numeric" value={profile.nationalCode ?? ''} onChange={(event) => setProfile({ ...profile, nationalCode: event.target.value || null })} /></label>
+            <label className="settings-field"><span>تاریخ تولد</span><input type="date" value={profile.birthDate?.slice(0, 10) ?? ''} onChange={(event) => setProfile({ ...profile, birthDate: event.target.value || null })} /></label>
+            <label className="settings-field"><span>جنسیت</span><select value={profile.gender ?? ''} onChange={(event) => setProfile({ ...profile, gender: (event.target.value || null) as Profile['gender'] })}><option value="">انتخاب نشده</option><option value="FEMALE">زن</option><option value="MALE">مرد</option><option value="UNDISCLOSED">ترجیح می‌دهم نگویم</option></select></label>
+            <label className="settings-field profile-address-field"><span>نشانی</span><textarea value={profile.address ?? ''} onChange={(event) => setProfile({ ...profile, address: event.target.value || null })} /></label>
+            <label className="settings-field"><span>کد پستی</span><input inputMode="numeric" value={profile.postalCode ?? ''} onChange={(event) => setProfile({ ...profile, postalCode: event.target.value || null })} /></label>
+          </div>
+          <div className="sms-settings-actions"><button type="submit" className="primary-button settings-save">ذخیره تغییرات</button></div>
         </form>
       )}
 
       {['کاربران', 'اپراتورها', 'مدیران'].includes(page) && isAdmin && (
-        <section className="api-workspace-panel">
-          {page === 'اپراتورها' && <form className="api-workspace-inline-form" onSubmit={(event) => void createOperator(event)}><h2>افزودن اپراتور</h2><label>نام<input value={newOperator.fullName} onChange={(event) => setNewOperator((current) => ({ ...current, fullName: event.target.value }))} required /></label><label>شماره همراه<input value={newOperator.phone} onChange={(event) => setNewOperator((current) => ({ ...current, phone: event.target.value }))} required /></label><button type="submit">ساخت حساب اپراتور</button></form>}
-          {page === 'مدیران' && <p className="api-workspace-message">مدیران موجود از حساب‌های واقعی سرور خوانده می‌شوند. افزودن مدیر جدید از این صفحه پشتیبانی نمی‌شود.</p>}
-          <div className="api-workspace-panel-heading"><h2>{heading}</h2><span>{adminUsers.length} حساب</span></div>
-          <div className="api-workspace-table-wrap"><table><thead><tr><th>نام</th><th>نقش</th><th>شماره</th><th>ایمیل</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{adminUsers.map((user) => <tr key={user.id}><td>{user.fullName || '—'}</td><td>{user.role === 'ADMIN' ? 'مدیر' : user.role === 'OPERATOR' ? 'اپراتور' : 'کاربر'}</td><td>{user.phone || '—'}</td><td>{user.email || '—'}</td><td>{user.isActive ? 'فعال' : 'غیرفعال'}</td><td><button type="button" onClick={() => void toggleUserActive(user)} disabled={user.id === accountUser.id}>{user.isActive ? 'غیرفعال‌کردن' : 'فعال‌کردن'}</button>{page === 'اپراتورها' && <details className="api-workspace-blocks"><summary onClick={() => void loadOperatorBlocks(user)}>محدودیت خدمات</summary><select multiple aria-label={`خدمات مسدود اپراتور ${user.fullName || user.phone}`} value={(selectedOperatorIds[`blocks:${user.id}`] ?? '').split(',').filter(Boolean)} onChange={(event) => setSelectedOperatorIds((current) => ({ ...current, [`blocks:${user.id}`]: Array.from(event.currentTarget.selectedOptions, (option) => option.value).join(',') }))}>{catalog.services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select><button type="button" onClick={() => void updateOperatorBlocks(user)}>ذخیره محدودیت</button></details>}</td></tr>)}</tbody></table></div>
-        </section>
+        <>
+          {page === 'اپراتورها' && operatorDialogOpen && <div className="category-dialog-backdrop user-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setOperatorDialogOpen(false) }}>
+            <section className="create-user-dialog" role="dialog" aria-modal="true" aria-labelledby="create-operator-title">
+              <div className="create-user-dialog-heading">
+                <div><span className="feature-icon violet"><Icon name="support" size={21} /></span><div><h2 id="create-operator-title">افزودن اپراتور</h2><p>اطلاعات اپراتور جدید را وارد کنید.</p></div></div>
+                <button type="button" className="close-category-dialog" aria-label="بستن پنجره" onClick={() => setOperatorDialogOpen(false)}><Icon name="close" size={18} /></button>
+              </div>
+              <form className="create-user-form" onSubmit={(event) => void createOperator(event)}>
+                <label className="settings-field"><span>نام و نام خانوادگی</span><input autoFocus autoComplete="name" value={newOperator.fullName} onChange={(event) => setNewOperator((current) => ({ ...current, fullName: event.target.value }))} required maxLength={120} /></label>
+                <label className="settings-field"><span>شماره همراه</span><input type="tel" inputMode="tel" autoComplete="tel" value={newOperator.phone} onChange={(event) => setNewOperator((current) => ({ ...current, phone: event.target.value }))} required maxLength={24} /></label>
+                {error && <p className="user-form-error" role="alert">{error}</p>}
+                <div className="user-form-actions"><button type="submit" className="primary-button"><Icon name="plus" size={16} />ثبت اپراتور</button><button type="button" className="user-form-cancel" onClick={() => setOperatorDialogOpen(false)}>انصراف</button></div>
+              </form>
+            </section>
+          </div>}
+          <section className="panel orders-panel panel-list admin-people-panel">
+            <div className="panel-heading">
+              <div><h2>{page === 'کاربران' ? 'کاربران ثبت‌شده' : page === 'اپراتورها' ? 'اپراتورهای ثبت‌شده' : 'مدیران ثبت‌شده'}</h2><p>{new Intl.NumberFormat('fa-IR').format(matchingAdminUsers.length)} {page === 'کاربران' ? 'کاربر' : page === 'اپراتورها' ? 'اپراتور' : 'مدیر'}</p></div>
+            </div>
+            <p className="admin-people-presence-note">{page === 'مدیران' ? 'فهرست مدیران از حساب‌های واقعی سامانه دریافت می‌شود.' : 'اطلاعات حساب‌ها مستقیماً از سرور دریافت می‌شود.'}</p>
+            {error && <p className="user-form-error admin-people-action-error" role="alert">{error}</p>}
+            {matchingAdminUsers.length === 0 ? (
+              <div className="downloads-empty admin-users-empty">
+                <span className="downloads-empty-icon"><Icon name={page === 'اپراتورها' ? 'support' : 'users'} size={24} /></span>
+                <h3>{adminUsers.length === 0 ? `هنوز ${page === 'کاربران' ? 'کاربری' : page === 'اپراتورها' ? 'اپراتوری' : 'مدیری'} ثبت نشده` : 'حسابی با این جست‌وجو پیدا نشد'}</h3>
+                <p>{normalizedSearch ? 'عبارت جست‌وجو را تغییر بده و دوباره تلاش کن.' : 'حساب‌های واقعی ثبت‌شده در سامانه اینجا نمایش داده می‌شوند.'}</p>
+              </div>
+            ) : (
+              <div className="table-scroll">
+                <table className="admin-people-table">
+                  <thead><tr><th>نام و نام خانوادگی</th><th>شماره همراه</th><th>کد ملی</th><th>تاریخ تولد</th><th>جنسیت</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                  <tbody>{matchingAdminUsers.map((user) => (
+                    <tr key={user.id}>
+                      <td>{user.fullName || '—'}</td>
+                      <td dir="ltr">{user.phone || '—'}</td>
+                      <td>—</td>
+                      <td>—</td>
+                      <td>—</td>
+                      <td><span className={`status-pill ${user.isActive ? 'admin-user-online' : 'admin-user-offline'}`}><i />{user.isActive ? 'فعال' : 'غیرفعال'}</span></td>
+                      <td>
+                        <div className="admin-user-actions dashboard-order-actions">
+                          <button type="button" className="row-more" aria-label={`عملیات ${user.fullName || user.phone}`} aria-haspopup="menu" aria-expanded={openOrderMenuId === user.id} onClick={() => setOpenOrderMenuId((current) => current === user.id ? '' : user.id)}><Icon name="more" size={18} /></button>
+                          {openOrderMenuId === user.id && <div className="dashboard-order-menu" role="menu">
+                            <button type="button" role="menuitem" disabled={user.id === accountUser.id} onClick={() => { setOpenOrderMenuId(''); void toggleUserActive(user) }}><Icon name={user.isActive ? 'close' : 'check'} size={15} />{user.isActive ? 'غیرفعال‌کردن' : 'فعال‌کردن'}</button>
+                            {page === 'اپراتورها' && <details className="api-workspace-blocks">
+                              <summary className="admin-user-action" onClick={() => void loadOperatorBlocks(user)}>محدودیت خدمات</summary>
+                              <select multiple aria-label={`خدمات مسدود اپراتور ${user.fullName || user.phone}`} value={(selectedOperatorIds[`blocks:${user.id}`] ?? '').split(',').filter(Boolean)} onChange={(event) => setSelectedOperatorIds((current) => ({ ...current, [`blocks:${user.id}`]: Array.from(event.currentTarget.selectedOptions, (option) => option.value).join(',') }))}>{catalog.services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select>
+                              <button className="admin-user-action" type="button" onClick={() => void updateOperatorBlocks(user)}>ذخیره محدودیت</button>
+                            </details>}
+                          </div>}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
       )}
 
       {page === 'چت همکاران' && !isAdmin && <p className="api-workspace-message">مدیریت گفتگوی همکاران فقط برای حساب مدیر مجاز است.</p>}
