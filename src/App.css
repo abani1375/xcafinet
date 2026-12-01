@@ -16306,6 +16306,8 @@ html.goftino-mobile-fullscreen body {
   }
 
   .demo-chat-mobile-operator-actions {
+    position: relative;
+    z-index: 3;
     width: calc(100% - 20px);
     display: flex;
     flex: 0 0 auto;
@@ -16313,7 +16315,13 @@ html.goftino-mobile-fullscreen body {
     margin: 8px 10px 0;
   }
 
-  .demo-chat-mobile-defer,
+  .demo-chat-mobile-menu-wrap {
+    position: relative;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+
+  .demo-chat-mobile-menu-toggle,
   .demo-chat-mobile-complete {
     min-width: 0;
     min-height: 40px;
@@ -16326,10 +16334,58 @@ html.goftino-mobile-fullscreen body {
     cursor: pointer;
   }
 
-  .demo-chat-mobile-defer {
+  .demo-chat-mobile-menu-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
     border: 1px solid var(--nm-border);
     color: var(--nm-text);
     background: var(--nm-surface);
+  }
+
+  .demo-chat-mobile-menu-dropdown {
+    position: absolute;
+    z-index: 5;
+    top: calc(100% + 6px);
+    right: 0;
+    width: min(250px, calc(100vw - 32px));
+    display: grid;
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid var(--nm-border);
+    border-radius: 12px;
+    background: var(--nm-surface);
+    box-shadow: 0 12px 30px rgba(18, 19, 39, .2);
+  }
+
+  .demo-chat-mobile-menu-dropdown button {
+    min-width: 0;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--nm-text);
+    background: transparent;
+    font: inherit;
+    font-size: 11px;
+    text-align: right;
+    cursor: pointer;
+  }
+
+  .demo-chat-mobile-menu-dropdown button:hover:not(:disabled) {
+    color: var(--nm-accent);
+    background: var(--nm-accent-soft);
+  }
+
+  .demo-chat-mobile-menu-dropdown button:disabled {
+    color: var(--nm-text-muted);
+    cursor: not-allowed;
+    opacity: .58;
   }
 
   .demo-chat-mobile-complete {

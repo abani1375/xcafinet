@@ -274,6 +274,7 @@ export default function ApiWorkspace({
   const [replyingToMessage, setReplyingToMessage] = useState<ChatMessage | null>(null)
   const [openMessageMenuId, setOpenMessageMenuId] = useState('')
   const [mobileOrderDetailsOpen, setMobileOrderDetailsOpen] = useState(false)
+  const [mobileOperatorMenuOpen, setMobileOperatorMenuOpen] = useState(false)
   const [customerExitDialogOpen, setCustomerExitDialogOpen] = useState(false)
   const [customerExitError, setCustomerExitError] = useState('')
   const [exitingConversation, setExitingConversation] = useState(false)
@@ -414,6 +415,24 @@ export default function ApiWorkspace({
   }, [openOrderMenuId])
 
   useEffect(() => {
+    if (!mobileOperatorMenuOpen) return
+    const closeMenu = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.demo-chat-mobile-menu-wrap')) {
+        setMobileOperatorMenuOpen(false)
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOperatorMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeMenu)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeMenu)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [mobileOperatorMenuOpen])
+
+  useEffect(() => {
     if (error) errorMessageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [error])
 
@@ -455,6 +474,7 @@ export default function ApiWorkspace({
     setReplyingToMessage(null)
     setOpenMessageMenuId('')
     setMobileOrderDetailsOpen(false)
+    setMobileOperatorMenuOpen(false)
     setMessageText('')
     setMessageFiles([])
     if (messageFileInputRef.current) messageFileInputRef.current.value = ''
@@ -1187,9 +1207,35 @@ export default function ApiWorkspace({
           )}
           {isOperator && selectedConversation.status !== 'CLOSED' && (
             <div className="demo-chat-mobile-operator-actions">
-              <button type="button" className="demo-chat-mobile-defer" onClick={() => void setConversationStatus(selectedConversation.status === 'DEFERRED' ? 'OPEN' : 'DEFERRED')}>
-                {selectedConversation.status === 'DEFERRED' ? 'بازگرداندن' : 'موکول کردن'}
-              </button>
+              <div className="demo-chat-mobile-menu-wrap">
+                <button
+                  type="button"
+                  className="demo-chat-mobile-menu-toggle"
+                  aria-expanded={mobileOperatorMenuOpen}
+                  aria-controls={mobileOperatorMenuOpen ? 'api-mobile-operator-menu' : undefined}
+                  onClick={() => setMobileOperatorMenuOpen((open) => !open)}
+                >
+                  <Icon name="more" size={17} />
+                  منو
+                </button>
+                {mobileOperatorMenuOpen && <div className="demo-chat-mobile-menu-dropdown" id="api-mobile-operator-menu" role="group" aria-label="اقدامات گفتگو">
+                  <button type="button" onClick={() => {
+                    setMobileOperatorMenuOpen(false)
+                    messageFileInputRef.current?.click()
+                  }}><Icon name="paperclip" size={16} />ارسال مدارک مشتری</button>
+                  <button type="button" disabled={!canOfferAdditionalService} title={!canOfferAdditionalService ? 'برای این گفتگو امکان افزودن خدمت وجود ندارد' : undefined} onClick={() => {
+                    if (!canOfferAdditionalService) return
+                    setMobileOperatorMenuOpen(false)
+                    setServiceOfferError('')
+                    setServiceSearch('')
+                    setServicePickerOpen(true)
+                  }}><Icon name="plus" size={16} />افزودن خدمت</button>
+                  <button type="button" onClick={() => {
+                    setMobileOperatorMenuOpen(false)
+                    void setConversationStatus(selectedConversation.status === 'DEFERRED' ? 'OPEN' : 'DEFERRED')
+                  }}><Icon name="clock" size={16} />{selectedConversation.status === 'DEFERRED' ? 'بازگرداندن به گفتگوی جاری' : 'موکول کردن'}</button>
+                </div>}
+              </div>
               {selectedConversation.status !== 'DEFERRED' && <button type="button" className="demo-chat-mobile-complete" onClick={() => void setConversationStatus('CLOSED')}>اتمام خدمت و بستن</button>}
             </div>
           )}
