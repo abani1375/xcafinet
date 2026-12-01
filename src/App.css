@@ -1586,6 +1586,46 @@ html.logout-impact #root {
   display: none;
 }
 
+.sidebar.sidebar-collapsed .logout-animation-container {
+  width: 46px;
+  height: 46px;
+}
+
+.sidebar.sidebar-collapsed .logoutButton {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 12px;
+  transition:
+    width .32s cubic-bezier(.4, 0, .2, 1),
+    height .32s cubic-bezier(.4, 0, .2, 1),
+    padding .32s cubic-bezier(.4, 0, .2, 1);
+}
+
+.sidebar.sidebar-collapsed .logoutButton::before {
+  border-radius: 12px;
+}
+
+.sidebar.sidebar-collapsed .logoutButton .button-text {
+  display: none;
+}
+
+.sidebar.sidebar-collapsed .logoutButton .figure {
+  right: 8px;
+  width: 30px;
+}
+
+.sidebar.sidebar-collapsed .logoutButton .door,
+.sidebar.sidebar-collapsed .logoutButton .doorway {
+  right: 9px;
+  width: 28px;
+}
+
+.sidebar.sidebar-collapsed .logoutButton:focus-visible {
+  outline: 2px solid #ef394e;
+  outline-offset: 3px;
+}
+
 .sidebar-expanded .sidebar-footer {
   display: block;
   padding-top: 11px;
