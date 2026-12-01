@@ -1,3 +1,7 @@
+www.xcafinet.ir {
+  redir https://xcafinet.ir{uri} permanent
+}
+
 {$DOMAIN} {
   encode zstd gzip
   header X-Robots-Tag "noindex, nofollow, noarchive"
