@@ -104,8 +104,15 @@ function orderResponse(order: {
   paymentMethod: PaymentMethod | null
   totalRial: bigint
   createdAt: Date
+  cancellationFeeRial?: bigint | null
+  refundAmountRial?: bigint | null
 }) {
-  return { ...order, totalRial: order.totalRial.toString() }
+  return {
+    ...order,
+    totalRial: order.totalRial.toString(),
+    cancellationFeeRial: order.cancellationFeeRial?.toString() ?? null,
+    refundAmountRial: order.refundAmountRial?.toString() ?? null,
+  }
 }
 
 export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
@@ -292,15 +299,24 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
       },
     })
     if (!order) throw notFound('سفارش پیدا نشد.')
+    const processingCustomerCancellation = request.auth.role === UserRole.CUSTOMER
+      && status === OrderStatus.CANCELLED
+      && order.type === OrderType.SERVICE
+      && order.status === OrderStatus.PROCESSING
     if (request.auth.role === UserRole.CUSTOMER) {
       if (order.customerId !== request.auth.userId) throw forbidden()
       const customerMayCancel = order.status === OrderStatus.AWAITING_PAYMENT
         || order.status === OrderStatus.SUBMITTED
         || order.status === OrderStatus.UNDER_REVIEW
+        || (processingCustomerCancellation
+          && order.paymentStatus === PaymentStatus.SUCCEEDED
+          && order.paymentMethod !== null)
       if (status !== OrderStatus.CANCELLED || !customerMayCancel) {
         throw forbidden('در این مرحله امکان لغو سفارش از سمت کاربر وجود ندارد.')
       }
-      if (order.paymentStatus === PaymentStatus.SUCCEEDED && order.paymentMethod === PaymentMethod.CARD) {
+      if (order.paymentStatus === PaymentStatus.SUCCEEDED
+        && order.paymentMethod === PaymentMethod.CARD
+        && !processingCustomerCancellation) {
         throw forbidden('برای لغو سفارش پرداخت‌شده با کارت، با پشتیبانی تماس بگیرید تا بازپرداخت درگاه بررسی شود.')
       }
     }
@@ -316,8 +332,19 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
     }
     if (!transitions[order.status].includes(status)) throw badRequest('این جابه‌جایی وضعیت مجاز نیست.')
     const paid = order.paymentStatus === PaymentStatus.SUCCEEDED
-    const walletRefund = status === OrderStatus.CANCELLED && paid && order.paymentMethod === PaymentMethod.WALLET
-    const cardRefund = status === OrderStatus.CANCELLED && paid && order.paymentMethod === PaymentMethod.CARD
+    const cancellationFeeRial = processingCustomerCancellation
+      ? (order.totalRial * 35n + 50n) / 100n
+      : null
+    const refundAmountRial = cancellationFeeRial === null
+      ? order.totalRial
+      : order.totalRial - cancellationFeeRial
+    const walletRefund = status === OrderStatus.CANCELLED
+      && paid
+      && (order.paymentMethod === PaymentMethod.WALLET || processingCustomerCancellation)
+    const cardRefund = status === OrderStatus.CANCELLED
+      && paid
+      && order.paymentMethod === PaymentMethod.CARD
+      && !processingCustomerCancellation
     if (cardRefund && request.auth.role !== UserRole.ADMIN) {
       throw forbidden('بازپرداخت پرداخت کارتی فقط توسط مدیر ثبت می‌شود.')
     }
@@ -331,7 +358,8 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
         where: { id, status: order.status, paymentStatus: order.paymentStatus },
         data: {
           status,
-          ...(walletRefund || cardRefund ? { refundAmountRial: order.totalRial } : {}),
+          ...(walletRefund || cardRefund ? { refundAmountRial } : {}),
+          ...(cancellationFeeRial !== null ? { cancellationFeeRial } : {}),
         },
       })
       if (changed.count !== 1) throw badRequest('وضعیت سفارش هم‌زمان تغییر کرده است؛ دوباره تلاش کنید.')
@@ -339,18 +367,20 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
       if (walletRefund) {
         const wallet = await tx.wallet.upsert({
           where: { userId: order.customerId },
-          create: { userId: order.customerId, balanceRial: order.totalRial },
-          update: { balanceRial: { increment: order.totalRial } },
+          create: { userId: order.customerId, balanceRial: refundAmountRial },
+          update: { balanceRial: { increment: refundAmountRial } },
           select: { id: true, balanceRial: true },
         })
         await tx.walletTransaction.create({
           data: {
             walletId: wallet.id,
             orderId: order.id,
-            amountRial: order.totalRial,
+            amountRial: refundAmountRial,
             balanceAfterRial: wallet.balanceRial,
             type: 'REFUND',
-            description: 'بازپرداخت کامل سفارش لغوشده',
+            description: processingCustomerCancellation
+              ? 'انصراف از خدمت پس از کسر ۳۵٪ خسارت'
+              : 'بازپرداخت کامل سفارش لغوشده',
             referenceKey: `order-cancellation-refund:${order.id}`,
           },
         })
@@ -379,6 +409,8 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
           paymentMethod: true,
           totalRial: true,
           createdAt: true,
+          cancellationFeeRial: true,
+          refundAmountRial: true,
         },
       })
       return orderResponse(updated)

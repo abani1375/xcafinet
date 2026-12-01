@@ -237,6 +237,9 @@ export default function ApiWorkspace({
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([])
   const [selectedOrderStatuses, setSelectedOrderStatuses] = useState<Record<string, ApiOrderStatus>>({})
   const [refundReferences, setRefundReferences] = useState<Record<string, string>>({})
+  const [cancelDialogOrder, setCancelDialogOrder] = useState<ApiOrder | null>(null)
+  const [cancelError, setCancelError] = useState('')
+  const [cancellingOrderId, setCancellingOrderId] = useState('')
   const [selectedOperatorIds, setSelectedOperatorIds] = useState<Record<string, string>>({})
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<ApiOrder | null>(null)
   const [openOrderMenuId, setOpenOrderMenuId] = useState('')
@@ -252,6 +255,7 @@ export default function ApiWorkspace({
   const [messageText, setMessageText] = useState('')
   const [messageFiles, setMessageFiles] = useState<File[]>([])
   const messageFileInputRef = useRef<HTMLInputElement | null>(null)
+  const messageRevisionRef = useRef(0)
   const chatDialogRef = useRef<HTMLElement | null>(null)
   const [replyingToMessage, setReplyingToMessage] = useState<ChatMessage | null>(null)
   const [openMessageMenuId, setOpenMessageMenuId] = useState('')
@@ -309,6 +313,7 @@ export default function ApiWorkspace({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
+        if (cancelDialogOrder && !cancellingOrderId) setCancelDialogOrder(null)
         return
       }
       if (event.key !== 'Tab') return
@@ -334,7 +339,7 @@ export default function ApiWorkspace({
     }
     document.addEventListener('keydown', trapChatFocus, true)
     return () => document.removeEventListener('keydown', trapChatFocus, true)
-  }, [isCustomerChatLocked, selectedConversationId])
+  }, [cancelDialogOrder, cancellingOrderId, isCustomerChatLocked, selectedConversationId])
 
   useEffect(() => {
     if (!openOrderMenuId) return
@@ -494,20 +499,45 @@ export default function ApiWorkspace({
       return
     }
     let active = true
+    let loading = false
+    let loadErrorReported = false
+    const controller = new AbortController()
     const loadMessages = async () => {
+      if (!active || loading || document.visibilityState === 'hidden') return
+      loading = true
+      const requestRevision = messageRevisionRef.current
       try {
-        const result = await apiRequest<ChatMessage[]>(`/chat/conversations/${encodeURIComponent(selectedConversationId)}/messages`)
-        if (active) setMessages(result)
+        const result = await apiRequest<ChatMessage[]>(
+          `/chat/conversations/${encodeURIComponent(selectedConversationId)}/messages`,
+          { signal: controller.signal },
+        )
+        if (active && requestRevision === messageRevisionRef.current) {
+          setMessages((current) => [
+            ...result,
+            ...current.filter((message) => message.id.startsWith('pending-')),
+          ])
+        }
       } catch (cause) {
-        console.error('Could not load conversation messages.', cause)
-        if (active) setError(messageOf(cause, 'دریافت پیام‌ها انجام نشد.'))
+        if (active && !controller.signal.aborted && !loadErrorReported) {
+          loadErrorReported = true
+          console.error('Could not load conversation messages.', cause)
+          setError(messageOf(cause, 'دریافت پیام‌ها انجام نشد.'))
+        }
+      } finally {
+        loading = false
       }
     }
     void loadMessages()
-    const interval = window.setInterval(() => { void loadMessages() }, 10_000)
+    const interval = window.setInterval(() => { void loadMessages() }, 1000)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void loadMessages()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       active = false
+      controller.abort()
       window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [page, selectedConversationId])
 
@@ -563,8 +593,8 @@ export default function ApiWorkspace({
     }
   }
 
-  const cancelOrder = async (order: ApiOrder) => {
-    if (!window.confirm(`سفارش ${order.orderNumber} لغو شود؟`)) return
+  const cancelOrder = async (order: ApiOrder, skipConfirmation = false) => {
+    if (cancellingOrderId || (!skipConfirmation && !window.confirm(`سفارش ${order.orderNumber} لغو شود؟`))) return
     const body: { status: ApiOrderStatus; refundReference?: string } = { status: 'CANCELLED' }
     const reference = refundReferences[order.id]?.trim()
     if (isAdmin && order.paymentMethod === 'CARD' && order.paymentStatus === 'SUCCEEDED') {
@@ -575,16 +605,29 @@ export default function ApiWorkspace({
       body.refundReference = reference
     }
     setError('')
+    setCancelError('')
+    setCancellingOrderId(order.id)
+    let cancellationResult: { cancellationFeeRial?: string | null; refundAmountRial?: string | null }
     try {
-      await apiRequest(`/orders/${encodeURIComponent(order.id)}/status`, { method: 'PATCH', body: JSON.stringify(body) })
+      cancellationResult = await apiRequest<{ cancellationFeeRial?: string | null; refundAmountRial?: string | null }>(
+        `/orders/${encodeURIComponent(order.id)}/status`,
+        { method: 'PATCH', body: JSON.stringify(body) },
+      )
     } catch (cause) {
       console.error('Could not cancel order.', cause)
-      setError(messageOf(cause, 'لغو سفارش انجام نشد.'))
+      const errorMessage = messageOf(cause, 'لغو سفارش انجام نشد.')
+      setError(errorMessage)
+      if (skipConfirmation) setCancelError(errorMessage)
+      setCancellingOrderId('')
       return
     }
+    setCancellingOrderId('')
+    setCancelDialogOrder(null)
 
     setSelectedOrderStatuses((current) => ({ ...current, [order.id]: 'CANCELLED' }))
-    setNotice(order.paymentMethod === 'WALLET' && order.paymentStatus === 'SUCCEEDED'
+    setNotice(cancellationResult.cancellationFeeRial && cancellationResult.refundAmountRial
+      ? `انصراف ثبت شد؛ ${formatRial(cancellationResult.cancellationFeeRial)} بابت خسارت کسر شد و ${formatRial(cancellationResult.refundAmountRial)} به موجودی کیف پول افزوده شد.`
+      : order.paymentMethod === 'WALLET' && order.paymentStatus === 'SUCCEEDED'
       ? 'سفارش لغو شد و مبلغ به کیف پول برگشت.'
       : 'سفارش لغو شد.')
     try {
@@ -626,12 +669,37 @@ export default function ApiWorkspace({
     setError('')
     const uploadedIds: string[] = []
     let messageCreated = false
+    const optimisticId = messageFiles.length === 0 && messageText.trim()
+      ? `pending-${crypto.randomUUID()}`
+      : null
+    if (optimisticId) {
+      messageRevisionRef.current += 1
+      setMessages((current) => [...current, {
+        id: optimisticId,
+        body: messageText.trim(),
+        createdAt: new Date().toISOString(),
+        senderId: accountUser.id,
+        sender: { id: accountUser.id, role: accountUser.role, fullName: accountUser.fullName },
+        attachments: [],
+        ...(replyingToMessage ? {
+          replyTo: {
+            id: replyingToMessage.id,
+            body: replyingToMessage.body,
+            sender: { fullName: replyingToMessage.sender.fullName },
+          },
+        } : {}),
+      }])
+    }
     try {
-      for (const file of messageFiles) {
-        const uploaded = await uploadFile(file)
-        uploadedIds.push(uploaded.id)
+      if (messageFiles.length) {
+        const uploadResults = await Promise.allSettled(messageFiles.map(uploadFile))
+        for (const result of uploadResults) {
+          if (result.status === 'fulfilled') uploadedIds.push(result.value.id)
+        }
+        const failedUpload = uploadResults.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+        if (failedUpload) throw failedUpload.reason
       }
-      await apiRequest(`/chat/conversations/${encodeURIComponent(selectedConversationId)}/messages`, {
+      const createdMessage = await apiRequest<ChatMessage>(`/chat/conversations/${encodeURIComponent(selectedConversationId)}/messages`, {
         method: 'POST',
         body: JSON.stringify({
           body: messageText.trim(),
@@ -640,16 +708,21 @@ export default function ApiWorkspace({
         }),
       })
       messageCreated = true
+      messageRevisionRef.current += 1
+      setMessages((current) => [
+        ...current.filter((message) => message.id !== optimisticId && message.id !== createdMessage.id),
+        createdMessage,
+      ])
       setMessageText('')
       setMessageFiles([])
       setReplyingToMessage(null)
       setOpenMessageMenuId('')
       if (messageFileInputRef.current) messageFileInputRef.current.value = ''
-      const updatedMessages = await apiRequest<ChatMessage[]>(`/chat/conversations/${encodeURIComponent(selectedConversationId)}/messages`)
-      setMessages(updatedMessages)
-      await reloadConversations()
     } catch (cause) {
       console.error('Could not send conversation message.', cause)
+      if (optimisticId) {
+        setMessages((current) => current.filter((message) => message.id !== optimisticId))
+      }
       if (!messageCreated) {
         await Promise.all(uploadedIds.map((id) => apiRequest<void>(`/files/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((cleanupError: unknown) => {
           console.error('Could not clean up an unused message attachment.', cleanupError)
@@ -959,8 +1032,9 @@ export default function ApiWorkspace({
     && selectedConversation?.type === 'CUSTOMER_SUPPORT'
     && selectedConversation.status !== 'CLOSED'
     && selectedConversationOrder?.type === 'SERVICE'
-    && ['AWAITING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW'].includes(selectedConversationOrder.status)
-    && !(selectedConversationOrder.paymentMethod === 'CARD' && selectedConversationOrder.paymentStatus === 'SUCCEEDED')
+    && selectedConversationOrder.status === 'PROCESSING'
+    && selectedConversationOrder.paymentStatus === 'SUCCEEDED'
+    && selectedConversationOrder.paymentMethod !== null
   const cardPaidOrderNeedsSupport = isCustomer
     && selectedConversationOrder?.type === 'SERVICE'
     && ['AWAITING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW'].includes(selectedConversationOrder.status)
@@ -1016,7 +1090,7 @@ export default function ApiWorkspace({
               )}
               {canCancelConversationOrder && selectedConversationOrder && (
                 <div className="demo-chat-mobile-actions">
-                  <button type="button" className="cancel" onClick={() => void cancelOrder(selectedConversationOrder)}>انصراف از خدمت</button>
+                  <button type="button" className="cancel" onClick={() => { setCancelError(''); setCancelDialogOrder(selectedConversationOrder) }}>انصراف از خدمت</button>
                 </div>
               )}
             </>
@@ -1508,7 +1582,7 @@ export default function ApiWorkspace({
                       </dl>
                     </section>
                   </>}
-                  {canCancelConversationOrder && selectedConversationOrder && <button type="button" className="demo-sidebar-cancel" onClick={() => void cancelOrder(selectedConversationOrder)}>انصراف از خدمت</button>}
+                  {canCancelConversationOrder && selectedConversationOrder && <button type="button" className="demo-sidebar-cancel" onClick={() => { setCancelError(''); setCancelDialogOrder(selectedConversationOrder) }}>انصراف از خدمت</button>}
                   {cardPaidOrderNeedsSupport && <p className="demo-sidebar-action-hint">برای لغو سفارش پرداخت‌شده با کارت، از همین گفتگو با اپراتور هماهنگ کنید.</p>}
                   {isOperator && selectedConversation.status !== 'CLOSED' && <div className="demo-sidebar-conversation-actions">
                     <button type="button" className="demo-sidebar-defer" onClick={() => void setConversationStatus(selectedConversation.status === 'DEFERRED' ? 'OPEN' : 'DEFERRED')}>{selectedConversation.status === 'DEFERRED' ? 'بازگرداندن به گفتگوهای جاری' : 'موکول کردن گفتگو'}</button>
@@ -1540,6 +1614,21 @@ export default function ApiWorkspace({
                         ))}
                       </div>
                     )}
+                  </section>
+                </div>}
+                {cancelDialogOrder && <div className="demo-cancel-warning-backdrop" onMouseDown={(event) => {
+                  if (event.target === event.currentTarget && !cancellingOrderId) setCancelDialogOrder(null)
+                }}>
+                  <section className="demo-cancel-warning" role="alertdialog" aria-modal="true" aria-labelledby="api-cancel-warning-title" aria-describedby="api-cancel-warning-message" onMouseDown={(event) => event.stopPropagation()}>
+                    <h2 id="api-cancel-warning-title">تأیید انصراف از خدمت</h2>
+                    <p id="api-cancel-warning-message">با تأیید انصراف، ۳۵٪ از مبلغ کل خدمت به‌عنوان خسارت کسر می‌شود و ۶۵٪ باقی‌مانده به موجودی کیف پول شما افزوده خواهد شد.</p>
+                    {cancelError && <p className="demo-chat-action-error" role="alert">{cancelError}</p>}
+                    <div>
+                      <button type="button" className="demo-cancel-continue" autoFocus disabled={Boolean(cancellingOrderId)} onClick={() => setCancelDialogOrder(null)}>ادامه می‌دهم</button>
+                      <button type="button" className="demo-cancel-confirm" disabled={Boolean(cancellingOrderId)} onClick={() => void cancelOrder(cancelDialogOrder, true)}>
+                        {cancellingOrderId === cancelDialogOrder.id ? 'در حال ثبت…' : 'تأیید انصراف'}
+                      </button>
+                    </div>
                   </section>
                 </div>}
               </section>

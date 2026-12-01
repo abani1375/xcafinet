@@ -41,6 +41,19 @@ test('builds the API with health and catalog routes registered', async (t) => {
   const joinTestConversationId = '823e4567-e89b-42d3-a456-426614174000'
   const additionalServiceConversationId = '923e4567-e89b-42d3-a456-426614174000'
   const additionalServiceId = '323e4567-e89b-42d3-a456-426614174000'
+  const processingCancellationOrderId = '423e4567-e89b-42d3-a456-426614174000'
+  const processingCancellationOrder: Record<string, unknown> = {
+    id: processingCancellationOrderId,
+    orderNumber: 'XC-PROCESSING-CANCEL',
+    type: 'SERVICE',
+    status: 'PROCESSING',
+    paymentStatus: 'SUCCEEDED',
+    paymentMethod: 'CARD',
+    totalRial: 101n,
+    customerId: 'customer-1',
+    operatorId: 'operator-1',
+    createdAt: new Date('2026-01-03T00:00:00.000Z'),
+  }
   const servicePayment = {
     id: servicePaymentId,
     userId: 'customer-1',
@@ -62,9 +75,13 @@ test('builds the API with health and catalog routes registered', async (t) => {
   let conversationOperatorId: string | null = null
   let paymentStatusAfterFailure: string | null = null
   const createdAdditionalOrderData: { value: Record<string, unknown> | null } = { value: null }
+  let cancellationWalletBalance = 0n
+  let cancellationWalletTransaction: Record<string, unknown> | null = null
   const prisma = {
     $queryRaw: async () => 1,
-    $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
+    $transaction: async (operations: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) => (
+      typeof operations === 'function' ? operations(prisma) : Promise.all(operations)
+    ),
     serviceCategory: { findMany: async () => [] },
     service: {
       findMany: async () => [{
@@ -105,7 +122,31 @@ test('builds the API with health and catalog routes registered', async (t) => {
         lastOrderScope = where
         return []
       },
+      findUnique: async ({ where }: { where: { id: string } }) => (
+        where.id === processingCancellationOrderId ? processingCancellationOrder : null
+      ),
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
+        assert.equal(where.id, processingCancellationOrderId)
+        return processingCancellationOrder
+      },
+      updateMany: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        if (where.id !== processingCancellationOrderId) return { count: 0 }
+        Object.assign(processingCancellationOrder, data)
+        return { count: 1 }
+      },
       count: async () => 0,
+    },
+    wallet: {
+      upsert: async ({ update }: { update: { balanceRial?: { increment?: bigint } } }) => {
+        cancellationWalletBalance += update.balanceRial?.increment ?? 0n
+        return { id: 'wallet-1', balanceRial: cancellationWalletBalance }
+      },
+    },
+    walletTransaction: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        cancellationWalletTransaction = data
+        return { id: 'wallet-transaction-1' }
+      },
     },
     conversation: {
       findMany: async ({ where }: { where: Record<string, unknown> }) => {
@@ -283,6 +324,27 @@ test('builds the API with health and catalog routes registered', async (t) => {
 
     const customerToken = app.jwt.sign({ sub: 'customer-1', sid: 'session-1' })
     const operatorToken = app.jwt.sign({ sub: 'operator-1', sid: 'session-1' })
+    const processingCancellation = await app.inject({
+      method: 'PATCH',
+      url: `/api/orders/${processingCancellationOrderId}/status`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { status: 'CANCELLED' },
+    })
+    assert.equal(processingCancellation.statusCode, 200)
+    assert.equal(processingCancellation.json().status, 'CANCELLED')
+    assert.equal(processingCancellation.json().cancellationFeeRial, '35')
+    assert.equal(processingCancellation.json().refundAmountRial, '66')
+    assert.equal(cancellationWalletBalance, 66n)
+    assert.deepEqual(cancellationWalletTransaction, {
+      walletId: 'wallet-1',
+      orderId: processingCancellationOrderId,
+      amountRial: 66n,
+      balanceAfterRial: 66n,
+      type: 'REFUND',
+      description: 'انصراف از خدمت پس از کسر ۳۵٪ خسارت',
+      referenceKey: `order-cancellation-refund:${processingCancellationOrderId}`,
+    })
+
     const operatorQueue = await app.inject({
       method: 'GET',
       url: '/api/operator/chat/queue',
