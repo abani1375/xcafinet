@@ -6800,7 +6800,7 @@ function HomeLandingPage({
       </section>
 
       <section className="home-about-strip" aria-label="دربارهٔ کافی‌نت ایکس">
-        <div className="home-about-mark"><img src="/kafinet-x-logo.png" alt="" /></div>
+        <div className="home-about-mark"><img src="/kafinet-x-wordmark.webp" alt="" /></div>
         <div>
           <span className="home-section-kicker">کافی‌نت ایکس</span>
           <h2>وقت شما ارزشمند است</h2>
