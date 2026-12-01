@@ -55,6 +55,7 @@ type Conversation = {
   status: 'OPEN' | 'DEFERRED' | 'CLOSED'
   operatorId: string | null
   orderId?: string | null
+  customerExitAt: string | null
   order?: ConversationOrder | null
   createdAt: string
   updatedAt: string
@@ -276,6 +277,7 @@ export default function ApiWorkspace({
   const [customerExitDialogOpen, setCustomerExitDialogOpen] = useState(false)
   const [customerExitError, setCustomerExitError] = useState('')
   const [exitingConversation, setExitingConversation] = useState(false)
+  const [customerExitCountdownNow, setCustomerExitCountdownNow] = useState(() => Date.now())
   const [chartDays] = useState(recentTehranDateKeys)
   const [selectedOrderForChat, setSelectedOrderForChat] = useState('')
   const [participantIds, setParticipantIds] = useState<string[]>([])
@@ -311,10 +313,28 @@ export default function ApiWorkspace({
     .filter((conversation) => !isOperator || page === 'چت همکاران' || conversation.status === conversationFilter)
     .filter((conversation) => !normalizedSearch || `${conversation.order?.orderNumber ?? ''} ${conversation.messages?.[0]?.body ?? ''} ${conversation.type}`.toLocaleLowerCase().includes(normalizedSearch))
   const selectedConversation = conversations.find((conversation) => conversation.id === selectedConversationId)
+  const customerExitDeadline = isOperator
+    && selectedConversation?.type === 'CUSTOMER_SUPPORT'
+    && selectedConversation.status === 'OPEN'
+    && selectedConversation.customerExitAt
+    ? Date.parse(selectedConversation.customerExitAt) + 5 * 60 * 1000
+    : null
+  const customerExitSecondsRemaining = customerExitDeadline !== null && Number.isFinite(customerExitDeadline)
+    ? Math.max(0, Math.ceil((customerExitDeadline - customerExitCountdownNow) / 1000))
+    : null
+  const customerExitCountdownLabel = customerExitSecondsRemaining === null
+    ? ''
+    : `${Math.floor(customerExitSecondsRemaining / 60).toString().padStart(2, '0')}:${(customerExitSecondsRemaining % 60).toString().padStart(2, '0')}`
   const selectedStatus = (order: ApiOrder) => selectedOrderStatuses[order.id] ?? order.status
   const isCustomerChatLocked = isCustomer
     && selectedConversation?.type === 'CUSTOMER_SUPPORT'
     && selectedConversation.status === 'OPEN'
+
+  useEffect(() => {
+    if (customerExitDeadline === null || !Number.isFinite(customerExitDeadline)) return
+    const intervalId = window.setInterval(() => setCustomerExitCountdownNow(Date.now()), 1000)
+    return () => window.clearInterval(intervalId)
+  }, [customerExitDeadline])
 
   useEffect(() => {
     if (!isCustomerChatLocked) return
@@ -419,6 +439,7 @@ export default function ApiWorkspace({
     const result = await apiRequest<Conversation[]>('/chat/conversations')
     setConversations(result)
     if (isOperator) {
+      setCustomerExitCountdownNow(Date.now())
       const available = await apiRequest<Conversation[]>('/operator/chat/queue')
       setQueue(available)
     } else {
@@ -1249,6 +1270,18 @@ export default function ApiWorkspace({
             <div className="demo-chat-composer-context">
               <div><strong>پاسخ به {replyingToMessage.sender.fullName || 'کاربر'}</strong><span>{replyingToMessage.body || replyingToMessage.attachments[0]?.originalName || 'پیوست'}</span></div>
               <button type="button" aria-label="لغو پاسخ" onClick={() => setReplyingToMessage(null)}><Icon name="close" size={16} /></button>
+            </div>
+          )}
+          {customerExitSecondsRemaining !== null && selectedConversation.status === 'OPEN' && (
+            <div className={`demo-chat-exit-countdown ${customerExitSecondsRemaining === 0 ? 'expired' : ''}`} role="status" aria-live="off">
+              <span className="demo-chat-exit-countdown-icon"><Icon name="clock" size={16} /></span>
+              <span className="demo-chat-exit-countdown-copy">
+                <strong>{customerExitSecondsRemaining === 0 ? 'مهلت بازگشت کاربر به پایان رسیده است.' : 'کاربر از گفتگو خارج شده است.'}</strong>
+                <span>{customerExitSecondsRemaining === 0
+                  ? 'گفتگو در حال بسته‌شدن خودکار است.'
+                  : 'اگر کاربر تا پایان این مهلت بازنگردد، گفتگو به‌طور خودکار بسته خواهد شد.'}</span>
+              </span>
+              <span className="demo-chat-exit-countdown-time" aria-label={`زمان باقی‌مانده ${customerExitCountdownLabel}`}>{customerExitCountdownLabel}</span>
             </div>
           )}
           {selectedConversation.status !== 'CLOSED' && <form className="demo-chat-composer" onSubmit={(event) => void sendMessage(event)}>

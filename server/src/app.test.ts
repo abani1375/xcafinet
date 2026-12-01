@@ -423,6 +423,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
       status: 'OPEN',
       operatorId: 'operator-1',
       orderId: null,
+      customerExitAt: new Date('2026-12-01T18:00:00.000Z'),
       order: null,
       createdAt: new Date('2026-01-03T00:00:00.000Z'),
       updatedAt: new Date('2026-01-03T00:00:00.000Z'),
@@ -450,6 +451,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
     })
     assert.equal(operatorConversations.statusCode, 200)
     assert.equal(operatorConversations.headers['x-ratelimit-limit'], '600')
+    assert.equal(operatorConversations.json()[0].customerExitAt, '2026-12-01T18:00:00.000Z')
     const operatorCustomer = operatorConversations.json()[0].participants[0].user
     assert.equal(operatorCustomer.phone, '+989123456789')
     assert.equal(operatorCustomer.email, 'customer@example.com')

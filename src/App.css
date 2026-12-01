@@ -15758,6 +15758,74 @@ html.goftino-mobile-fullscreen body {
   font-size: 9px;
 }
 
+.demo-chat-exit-countdown {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 15px;
+  border-top: 1px solid rgba(164, 100, 17, .14);
+  color: #70440d;
+  background: #fff8e9;
+}
+
+.demo-chat-exit-countdown-icon {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: #9a5d0b;
+  background: rgba(224, 153, 43, .14);
+}
+
+.demo-chat-exit-countdown-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+
+.demo-chat-exit-countdown-copy strong {
+  font-size: 11px;
+}
+
+.demo-chat-exit-countdown-copy > span {
+  color: #89642e;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.demo-chat-exit-countdown-time {
+  min-width: 55px;
+  padding: 5px 8px;
+  border: 1px solid rgba(164, 100, 17, .18);
+  border-radius: 8px;
+  color: #70440d;
+  background: rgba(255, 255, 255, .72);
+  direction: ltr;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: center;
+}
+
+.demo-chat-exit-countdown.expired {
+  border-color: rgba(180, 35, 24, .16);
+  color: #8e241c;
+  background: #fff1ef;
+}
+
+.demo-chat-exit-countdown.expired .demo-chat-exit-countdown-icon {
+  color: #a52e24;
+  background: rgba(180, 35, 24, .1);
+}
+
+.demo-chat-exit-countdown.expired .demo-chat-exit-countdown-copy > span,
+.demo-chat-exit-countdown.expired .demo-chat-exit-countdown-time {
+  color: #a52e24;
+}
+
 .demo-chat-composer {
   display: flex;
   align-items: center;
@@ -16317,6 +16385,31 @@ html.goftino-mobile-fullscreen body {
 
   .demo-chat-message-area {
     padding: 12px;
+  }
+
+  .demo-chat-exit-countdown {
+    gap: 7px;
+    padding: 8px 10px;
+  }
+
+  .demo-chat-exit-countdown-icon {
+    width: 26px;
+    height: 26px;
+    flex-basis: 26px;
+  }
+
+  .demo-chat-exit-countdown-copy strong {
+    font-size: 10px;
+  }
+
+  .demo-chat-exit-countdown-copy > span {
+    font-size: 9px;
+  }
+
+  .demo-chat-exit-countdown-time {
+    min-width: 48px;
+    padding: 4px 6px;
+    font-size: 12px;
   }
 
   .demo-chat-composer {
