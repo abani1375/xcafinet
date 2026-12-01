@@ -2500,12 +2500,9 @@ function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [supportMenuOpen, setSupportMenuOpen] = useState(false)
   const [supportWidgetError, setSupportWidgetError] = useState('')
-  const reloadCatalog = async () => {
-    const response = await apiRequest<unknown>('/catalog')
-    const nextCatalog = mapApiCatalog(response)
+  const syncCartWithCatalog = (nextCatalog: ServiceCatalogData) => {
     const servicesById = new Map(nextCatalog.services.map((service) => [service.id, service]))
     const categoryNamesById = new Map(nextCatalog.categories.map((category) => [category.id, category.name]))
-    setCatalog(nextCatalog)
     setCart((current) => {
       let changed = false
       const syncedCart = current.map((item) => {
@@ -2530,6 +2527,12 @@ function App() {
       })
       return changed ? syncedCart : current
     })
+  }
+  const reloadCatalog = async () => {
+    const response = await apiRequest<unknown>('/catalog')
+    const nextCatalog = mapApiCatalog(response)
+    setCatalog(nextCatalog)
+    syncCartWithCatalog(nextCatalog)
     setPublicDataError('')
   }
   const reloadEvents = async () => {
@@ -2547,6 +2550,7 @@ function App() {
     ]).then(([nextCatalog, nextEvents, nextPrintSettings, siteSettings]) => {
       if (!active) return
       setCatalog(nextCatalog)
+      syncCartWithCatalog(nextCatalog)
       setEvents(nextEvents)
       setPrintSettings(nextPrintSettings)
       const savedContactInfo = siteSettings['site.contactInfo']
