@@ -94,6 +94,12 @@
   width: 100%;
 }
 
+.dashboard-order-file-name {
+  margin: 8px 0 0;
+  color: var(--nm-text-secondary);
+  font-size: 12px;
+}
+
 @media (max-width: 760px) {
   .api-chat-start-form {
     align-items: stretch;

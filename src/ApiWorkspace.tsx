@@ -780,18 +780,6 @@ export default function ApiWorkspace({
     }
   }
 
-  const openOrderConversation = async (orderId: string) => {
-    setError('')
-    try {
-      await apiRequest('/chat/conversations', { method: 'POST', body: JSON.stringify({ orderId }) })
-      await reloadConversations()
-      onNavigate('گفتگوها')
-    } catch (cause) {
-      console.error('Could not open an order conversation.', cause)
-      setError(messageOf(cause, 'ایجاد گفتگوی سفارش انجام نشد.'))
-    }
-  }
-
   const dashboardName = accountUser.fullName?.trim() || (isAdmin ? 'مدیر' : isOperator ? 'همکار' : 'کاربر')
   const pageDescription = page === 'کیف پول'
     ? isAdmin ? 'موجودی حساب پلتفرم و گردش مالی را یک‌جا بررسی کنید.' : 'موجودی و گردش حساب خودت را یک‌جا مدیریت کن.'
@@ -1042,9 +1030,11 @@ export default function ApiWorkspace({
                       <td>{formatDate(order.createdAt)}</td>
                       <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(Number(order.totalRial))} ریال</td>
                       <td><span className={`status-pill ${statusTone}`}><i />{orderStatusLabels[order.status]}</span></td>
-                      <td>{isCustomer && order.status === 'AWAITING_PAYMENT' && order.paymentMethod === 'CARD'
-                        ? <button type="button" className="primary-button" disabled={Boolean(payingOrderId)} onClick={() => void payPendingOrder(order)}>{payingOrderId === order.id ? 'در حال انتقال…' : 'ادامهٔ پرداخت'}</button>
-                        : isCustomer ? null : <button type="button" className="wallet-history-link" onClick={() => setSelectedOrderDetails(order)}>جزئیات</button>}</td>
+                      <td><div className="dashboard-order-actions">
+                        {isCustomer && order.status === 'AWAITING_PAYMENT' && order.paymentMethod === 'CARD' && <button type="button" className="primary-button" disabled={Boolean(payingOrderId)} onClick={() => void payPendingOrder(order)}>{payingOrderId === order.id ? 'در حال انتقال…' : 'ادامهٔ پرداخت'}</button>}
+                        {isCustomer && ['AWAITING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW'].includes(order.status) && <button type="button" className="wallet-withdrawal-reject" onClick={() => void cancelOrder(order)}>لغو سفارش</button>}
+                        <button type="button" className="wallet-history-link" onClick={() => setSelectedOrderDetails(order)}>جزئیات</button>
+                      </div></td>
                     </tr>
                   })}</tbody>
                 </table>
@@ -1068,7 +1058,9 @@ export default function ApiWorkspace({
                   <div><dt>وضعیت</dt><dd><span className={`status-pill ${selectedOrderDetails.status === 'COMPLETED' ? 'complete' : selectedOrderDetails.status === 'CANCELLED' ? 'cancelled' : 'in-progress'}`}><i />{orderStatusLabels[selectedOrderDetails.status]}</span></dd></div>
                   {selectedOrderDetails.printDetails?.notes && <div><dt>توضیحات چاپ</dt><dd>{selectedOrderDetails.printDetails.notes}</dd></div>}
                 </dl>
-                {selectedOrderDetails.printDetails?.files.map((file) => <button key={file.id} type="button" className="wallet-history-link" onClick={() => void downloadFile(file.id, file.originalName)}><Icon name="download" size={15} />دریافت {file.originalName}</button>)}
+                {selectedOrderDetails.printDetails?.files.map((file) => isCustomer
+                  ? <p key={file.id} className="dashboard-order-file-name">{file.originalName}</p>
+                  : <button key={file.id} type="button" className="wallet-history-link" onClick={() => void downloadFile(file.id, file.originalName)}><Icon name="download" size={15} />دریافت {file.originalName}</button>)}
                 {(isAdmin || isOperator) && (statusTransitions[selectedOrderDetails.status]?.length ?? 0) > 0 && <div className="api-order-detail-actions">
                   <label className="settings-field"><span>وضعیت سفارش</span><select aria-label={`وضعیت جدید سفارش ${selectedOrderDetails.orderNumber}`} value={selectedStatus(selectedOrderDetails)} onChange={(event) => setSelectedOrderStatuses((current) => ({ ...current, [selectedOrderDetails.id]: event.target.value as ApiOrderStatus }))}><option value={selectedOrderDetails.status}>{orderStatusLabels[selectedOrderDetails.status]}</option>{statusTransitions[selectedOrderDetails.status]?.map((status) => <option key={status} value={status}>{orderStatusLabels[status]}</option>)}</select></label>
                   {selectedStatus(selectedOrderDetails) === 'CANCELLED' && selectedOrderDetails.paymentMethod === 'CARD' && selectedOrderDetails.paymentStatus === 'SUCCEEDED' && isAdmin && <label className="settings-field"><span>شناسه مرجع بازپرداخت</span><input value={refundReferences[selectedOrderDetails.id] ?? ''} onChange={(event) => setRefundReferences((current) => ({ ...current, [selectedOrderDetails.id]: event.target.value }))} /></label>}
@@ -1077,11 +1069,6 @@ export default function ApiWorkspace({
                 {isAdmin && <div className="api-order-detail-actions">
                   <label className="settings-field"><span>اپراتور مسئول</span><select aria-label={`اپراتور سفارش ${selectedOrderDetails.orderNumber}`} value={selectedOperatorIds[selectedOrderDetails.id] ?? selectedOrderDetails.operatorId ?? ''} onChange={(event) => setSelectedOperatorIds((current) => ({ ...current, [selectedOrderDetails.id]: event.target.value }))}><option value="">بدون اپراتور</option>{operators.map((operator) => <option key={operator.id} value={operator.id}>{operator.fullName || operator.id}</option>)}</select></label>
                   <button className="primary-button" type="button" onClick={() => void assignOperator(selectedOrderDetails.id)}>تخصیص</button>
-                </div>}
-                {isCustomer && <div className="api-order-detail-actions">
-                  {selectedOrderDetails.status === 'AWAITING_PAYMENT' && selectedOrderDetails.paymentMethod === 'CARD' && <button type="button" className="primary-button" disabled={Boolean(payingOrderId)} onClick={() => { setSelectedOrderDetails(null); void payPendingOrder(selectedOrderDetails) }}>{payingOrderId === selectedOrderDetails.id ? 'در حال انتقال…' : 'ادامهٔ پرداخت'}</button>}
-                  {['AWAITING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW'].includes(selectedOrderDetails.status) && <button type="button" className="wallet-withdrawal-reject" onClick={() => void cancelOrder(selectedOrderDetails)}>لغو سفارش</button>}
-                  <button type="button" className="wallet-history-link" onClick={() => void openOrderConversation(selectedOrderDetails.id)}><Icon name="chat" size={15} />گفتگو دربارهٔ سفارش</button>
                 </div>}
               </section>
             </div>

@@ -3387,26 +3387,25 @@ function App() {
     return true
   }
 
-  const acknowledgeApiOperatorAlert = async (): Promise<boolean> => {
-    if (!apiOperatorAlert || apiOperatorAlert.userId !== accountUser?.id) {
-      console.error('Could not acknowledge an API operator alert without an active conversation.')
+  const acknowledgeApiOperatorAlert = async (conversationId: string): Promise<boolean> => {
+    if (!accountUser || role !== 'operator' || accountUser.role !== 'OPERATOR') {
+      console.error('Could not acknowledge an API operator alert without an active operator account.')
       return false
     }
-    const alert = apiOperatorAlert
     try {
-      await apiRequest(`/chat/conversations/${encodeURIComponent(alert.conversationId)}/join`, {
+      await apiRequest(`/chat/conversations/${encodeURIComponent(conversationId)}/join`, {
         method: 'POST',
         body: JSON.stringify({}),
       })
-      setRequestedConversationId(alert.conversationId)
-      setApiOperatorAlert(null)
+      setRequestedConversationId(conversationId)
+      setApiOperatorAlert((current) => current?.conversationId === conversationId ? null : current)
       setActivePage('گفتگوها')
       setActiveNavState('حساب کاربری')
       return true
     } catch (error) {
       console.error('Could not join the incoming API conversation.', error)
       setOperatorChatQueueError(error instanceof Error ? error.message : 'پیوستن به گفتگوی تازه انجام نشد.')
-      return false
+      throw error
     }
   }
 
@@ -3793,7 +3792,7 @@ function App() {
 
       {paymentNotice && <p ref={paymentNoticeRef} className="catalog-feedback" role="status">{paymentNotice}<button type="button" className="text-button" onClick={() => setPaymentNotice('')}>بستن</button></p>}
       {operatorChatQueueError && role === 'operator' && <p className="catalog-feedback error" role="alert">{operatorChatQueueError}</p>}
-      {apiOperatorAlert && apiOperatorAlert.userId === accountUser?.id && role === 'operator' && <DemoIncomingOrderAlert customerName={apiOperatorAlert.customerName} onStop={acknowledgeApiOperatorAlert} />}
+      {apiOperatorAlert && apiOperatorAlert.userId === accountUser?.id && role === 'operator' && <DemoIncomingOrderAlert customerName={apiOperatorAlert.customerName} onStop={() => acknowledgeApiOperatorAlert(apiOperatorAlert.conversationId)} />}
       {publicDataLoading && <p className="catalog-feedback" role="status">در حال دریافت خدمات و رویدادها از سرور…</p>}
       {publicDataError && <p className="catalog-feedback error" role="alert">{publicDataError}</p>}
 

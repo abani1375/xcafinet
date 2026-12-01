@@ -54,6 +54,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
   let pendingPayments = 0
   let createdOrderCount = 0
   let lastOrderScope: Record<string, unknown> | null = null
+  let lastOperatorQueueScope: Record<string, unknown> | null = null
   let paymentStatusAfterFailure: string | null = null
   const prisma = {
     $queryRaw: async () => 1,
@@ -79,6 +80,12 @@ test('builds the API with health and catalog routes registered', async (t) => {
         return []
       },
       count: async () => 0,
+    },
+    conversation: {
+      findMany: async ({ where }: { where: Record<string, unknown> }) => {
+        lastOperatorQueueScope = where
+        return []
+      },
     },
     user: {
       create: async ({ data }: { data: { phone: string; email?: string; fullName: string; role: string } }) => {
@@ -118,7 +125,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
       findFirst: async ({ where }: { where: { userId: string } }) => ({
         id: 'session-1',
         userId: where.userId,
-        user: { role: where.userId === 'customer-1' ? 'CUSTOMER' : 'ADMIN' },
+        user: { role: where.userId === 'customer-1' ? 'CUSTOMER' : where.userId === 'operator-1' ? 'OPERATOR' : 'ADMIN' },
       }),
     },
   } as unknown as DatabaseClient
@@ -222,6 +229,24 @@ test('builds the API with health and catalog routes registered', async (t) => {
     assert.equal(genericGatewayUpdate.statusCode, 400)
 
     const customerToken = app.jwt.sign({ sub: 'customer-1', sid: 'session-1' })
+    const operatorToken = app.jwt.sign({ sub: 'operator-1', sid: 'session-1' })
+    const operatorQueue = await app.inject({
+      method: 'GET',
+      url: '/api/operator/chat/queue',
+      headers: { authorization: `Bearer ${operatorToken}` },
+    })
+    assert.equal(operatorQueue.statusCode, 200)
+    assert.deepEqual(lastOperatorQueueScope, {
+      type: 'CUSTOMER_SUPPORT',
+      status: 'OPEN',
+      operatorId: null,
+      OR: [
+        { orderId: null },
+        { order: { is: { operatorId: null } } },
+        { order: { is: { operatorId: 'operator-1' } } },
+      ],
+    })
+
     const servicePaymentStatus = await app.inject({
       method: 'GET',
       url: `/api/payments/${servicePaymentId}`,

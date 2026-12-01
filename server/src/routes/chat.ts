@@ -125,23 +125,31 @@ export function registerChatRoutes(app: FastifyInstance) {
 
   app.get('/api/operator/chat/queue', {
     preHandler: [app.authenticate, app.authorize([UserRole.OPERATOR])],
-  }, async () => app.prisma.conversation.findMany({
-    where: {
-      type: 'CUSTOMER_SUPPORT',
-      status: 'OPEN',
-      operatorId: null,
-    },
-    include: {
-      participants: { include: { user: { select: { id: true, role: true, fullName: true } } } },
-      messages: {
-        take: 1,
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, body: true, createdAt: true },
+  }, async (request) => {
+    if (!request.auth) throw unauthorized()
+    return app.prisma.conversation.findMany({
+      where: {
+        type: 'CUSTOMER_SUPPORT',
+        status: 'OPEN',
+        operatorId: null,
+        OR: [
+          { orderId: null },
+          { order: { is: { operatorId: null } } },
+          { order: { is: { operatorId: request.auth.userId } } },
+        ],
       },
-    },
-    orderBy: { updatedAt: 'asc' },
-    take: 100,
-  }))
+      include: {
+        participants: { include: { user: { select: { id: true, role: true, fullName: true } } } },
+        messages: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, body: true, createdAt: true },
+        },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: 100,
+    })
+  })
 
   app.get('/api/chat/conversations/:id/messages', { preHandler: app.authenticate }, async (request) => {
     if (!request.auth) throw unauthorized()
