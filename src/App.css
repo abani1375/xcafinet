@@ -3395,7 +3395,7 @@ td:last-child {
 .dashboard-order-menu {
   position: absolute;
   z-index: 12;
-  bottom: calc(100% + 6px);
+  top: calc(100% + 6px);
   left: 0;
   min-width: 154px;
   padding: 4px;

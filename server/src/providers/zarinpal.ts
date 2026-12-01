@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
-import { serviceUnavailable } from '../errors.js'
+import { AppError, serviceUnavailable } from '../errors.js'
 
 const requestResponseSchema = z.object({
   data: z.object({
@@ -20,8 +20,14 @@ const verifyResponseSchema = z.object({
 
 export type ZarinpalVerification = { code: number; refId: string | null }
 
+export class ZarinpalHttpError extends AppError {
+  constructor(public readonly providerStatusCode: number) {
+    super(503, 'PAYMENT_PROVIDER_ERROR', 'زرین‌پال درخواست را نپذیرفت.')
+  }
+}
+
 export class ZarinpalGateway {
-  constructor(private readonly config: AppConfig) {}
+  constructor(private readonly config: Pick<AppConfig, 'zarinpalMerchantId' | 'zarinpalApiBaseUrl' | 'zarinpalStartPayBaseUrl'>) {}
 
   async createPayment(input: {
     amountRial: bigint
@@ -90,7 +96,7 @@ export class ZarinpalGateway {
     } catch {
       throw serviceUnavailable('ارتباط با زرین‌پال برقرار نشد.', 'PAYMENT_PROVIDER_UNAVAILABLE')
     }
-    if (!response.ok) throw serviceUnavailable('زرین‌پال درخواست را نپذیرفت.', 'PAYMENT_PROVIDER_ERROR')
+    if (!response.ok) throw new ZarinpalHttpError(response.status)
     return response.json() as Promise<unknown>
   }
 }

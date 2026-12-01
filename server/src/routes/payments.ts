@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import { AppError, badRequest, forbidden, notFound, serviceUnavailable, unauthorized } from '../errors.js'
 import { decryptSecret, encryptSecret, type EncryptedSecret } from '../security/crypto.js'
-import type { ZarinpalGateway } from '../providers/zarinpal.js'
+import { ZarinpalHttpError, type ZarinpalGateway } from '../providers/zarinpal.js'
 
 const paymentGatewaySettingKey = 'payment.gateway'
 const paymentGatewayProviders = [{ id: 'zarinpal', name: 'زرین‌پال' }] as const
@@ -278,6 +278,7 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
       request.log.warn({
         provider: 'zarinpal',
         errorCode: error instanceof AppError ? error.code : 'UNEXPECTED_PROVIDER_ERROR',
+        ...(error instanceof ZarinpalHttpError ? { providerStatusCode: error.providerStatusCode } : {}),
       }, 'Zarinpal payment initiation failed')
       await app.prisma.payment.updateMany({
         where: { id: payment.id, status: PaymentStatus.PENDING },

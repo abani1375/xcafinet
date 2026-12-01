@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { apiRequest, apiRequestBlob, type AccountUser } from './api'
 import Icon, { type IconName } from './Icon'
 import './ApiWorkspace.css'
@@ -206,6 +206,7 @@ export default function ApiWorkspace({
   onProfileUpdated: (profile: Pick<Profile, 'fullName' | 'phone' | 'email'>) => void
 }) {
   const [error, setError] = useState('')
+  const errorMessageRef = useRef<HTMLParagraphElement>(null)
   const [notice, setNotice] = useState('')
   const [orders, setOrders] = useState<ApiOrder[]>([])
   const [orderTotal, setOrderTotal] = useState(0)
@@ -225,6 +226,7 @@ export default function ApiWorkspace({
   const [selectedOperatorIds, setSelectedOperatorIds] = useState<Record<string, string>>({})
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<ApiOrder | null>(null)
   const [openOrderMenuId, setOpenOrderMenuId] = useState('')
+  const [payingOrderId, setPayingOrderId] = useState('')
   const [topUpAmount, setTopUpAmount] = useState('')
   const [withdrawalForm, setWithdrawalForm] = useState({ amount: '', bankName: '', accountName: '', cardNumber: '' })
   const [walletDialog, setWalletDialog] = useState<'topup' | 'withdrawal' | null>(null)
@@ -286,6 +288,10 @@ export default function ApiWorkspace({
       window.removeEventListener('keydown', closeOnEscape)
     }
   }, [openOrderMenuId])
+
+  useEffect(() => {
+    if (error) errorMessageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [error])
 
   useEffect(() => {
     if (!selectedOrderDetails) return
@@ -435,12 +441,16 @@ export default function ApiWorkspace({
   }
 
   const payPendingOrder = async (order: ApiOrder) => {
+    if (payingOrderId) return
     setError('')
+    setPayingOrderId(order.id)
     try {
       await beginPayment({ purpose: 'ORDER', orderId: order.id })
     } catch (cause) {
       console.error('Could not start order payment.', cause)
       setError(messageOf(cause, 'شروع پرداخت سفارش انجام نشد.'))
+    } finally {
+      setPayingOrderId('')
     }
   }
 
@@ -828,7 +838,7 @@ export default function ApiWorkspace({
           </div>}
         </header>
       )}
-      {error && <p className="api-workspace-message api-workspace-error" role="alert">{error}</p>}
+      {error && <p ref={errorMessageRef} className="api-workspace-message api-workspace-error" role="alert">{error}</p>}
       {notice && <p className="api-workspace-message api-workspace-success" role="status">{notice}</p>}
 
       {page === 'داشبورد' && (
@@ -955,7 +965,7 @@ export default function ApiWorkspace({
             ) : (
               <div className="table-scroll">
                 <table>
-                  <thead><tr><th>خدمات سفارش</th><th>شماره سفارش</th><th>تاریخ ثبت</th><th>مبلغ کل</th><th>وضعیت</th></tr></thead>
+                  <thead><tr><th>خدمات سفارش</th><th>شماره سفارش</th><th>تاریخ ثبت</th><th>مبلغ کل</th><th>وضعیت</th><th>عملیات</th></tr></thead>
                   <tbody>{matchingOrders.map((order) => {
                     const statusTone = order.status === 'COMPLETED' ? 'complete' : order.status === 'CANCELLED' ? 'cancelled' : 'in-progress'
                     const serviceNames = order.items.map((item) => `${item.serviceName} × ${new Intl.NumberFormat('fa-IR').format(item.quantity)}`).join('، ') || (order.type === 'PRINT' ? 'چاپ و تکثیر' : 'سفارش خدمات')
@@ -965,6 +975,9 @@ export default function ApiWorkspace({
                       <td>{formatDate(order.createdAt)}</td>
                       <td className="amount-cell">{new Intl.NumberFormat('fa-IR').format(Number(order.totalRial))} ریال</td>
                       <td><span className={`status-pill ${statusTone}`}><i />{orderStatusLabels[order.status]}</span></td>
+                      <td>{isCustomer && order.status === 'AWAITING_PAYMENT' && order.paymentMethod === 'CARD'
+                        ? <button type="button" className="primary-button" disabled={Boolean(payingOrderId)} onClick={() => void payPendingOrder(order)}>{payingOrderId === order.id ? 'در حال انتقال…' : 'ادامهٔ پرداخت'}</button>
+                        : <button type="button" className="wallet-history-link" onClick={() => setSelectedOrderDetails(order)}>جزئیات</button>}</td>
                     </tr>
                   })}</tbody>
                 </table>
@@ -999,7 +1012,7 @@ export default function ApiWorkspace({
                   <button className="primary-button" type="button" onClick={() => void assignOperator(selectedOrderDetails.id)}>تخصیص</button>
                 </div>}
                 {isCustomer && <div className="api-order-detail-actions">
-                  {selectedOrderDetails.status === 'AWAITING_PAYMENT' && selectedOrderDetails.paymentMethod === 'CARD' && <button type="button" className="primary-button" onClick={() => void payPendingOrder(selectedOrderDetails)}>ادامهٔ پرداخت</button>}
+                  {selectedOrderDetails.status === 'AWAITING_PAYMENT' && selectedOrderDetails.paymentMethod === 'CARD' && <button type="button" className="primary-button" disabled={Boolean(payingOrderId)} onClick={() => { setSelectedOrderDetails(null); void payPendingOrder(selectedOrderDetails) }}>{payingOrderId === selectedOrderDetails.id ? 'در حال انتقال…' : 'ادامهٔ پرداخت'}</button>}
                   {['AWAITING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW'].includes(selectedOrderDetails.status) && <button type="button" className="wallet-withdrawal-reject" onClick={() => void cancelOrder(selectedOrderDetails)}>لغو سفارش</button>}
                   <button type="button" className="wallet-history-link" onClick={() => void openOrderConversation(selectedOrderDetails.id)}><Icon name="chat" size={15} />گفتگو دربارهٔ سفارش</button>
                 </div>}
