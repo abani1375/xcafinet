@@ -2440,10 +2440,14 @@ function App() {
   const [apiWalletBalance, setApiWalletBalance] = useState(0)
   const [pendingWithdrawalCount, setPendingWithdrawalCount] = useState(0)
   const [paymentNotice, setPaymentNotice] = useState('')
+  const paymentNoticeRef = useRef<HTMLParagraphElement>(null)
   const [profileImages, setProfileImages] = useState<Partial<Record<Role, string>>>(loadProfileImages)
   const [loginState, setLoginState] = useState<LoginState>({ pageOpen: false })
   const [loginNotice, setLoginNotice] = useState('')
   const paymentReturnHandled = useRef(false)
+  useEffect(() => {
+    if (paymentNotice) paymentNoticeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [paymentNotice])
   const [collapsedSidebars, setCollapsedSidebars] = useState<Record<Role, boolean>>({
     user: false,
     operator: false,
@@ -3655,7 +3659,7 @@ function App() {
         </div>
       </header>
 
-      {paymentNotice && <p className="catalog-feedback" role="status">{paymentNotice}<button type="button" className="text-button" onClick={() => setPaymentNotice('')}>بستن</button></p>}
+      {paymentNotice && <p ref={paymentNoticeRef} className="catalog-feedback" role="status">{paymentNotice}<button type="button" className="text-button" onClick={() => setPaymentNotice('')}>بستن</button></p>}
       {publicDataLoading && <p className="catalog-feedback" role="status">در حال دریافت خدمات و رویدادها از سرور…</p>}
       {publicDataError && <p className="catalog-feedback error" role="alert">{publicDataError}</p>}
 
@@ -4764,12 +4768,24 @@ function CartPage({
 }) {
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
   const [paymentError, setPaymentError] = useState('')
+  const [checkoutError, setCheckoutError] = useState('')
   const [paymentChoiceError, setPaymentChoiceError] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const totalQuantity = items.reduce((total, item) => total + item.quantity, 0)
   const totalPrice = items.reduce((total, item) => total + item.price * item.quantity, 0)
   const formatPrice = (price: number) => new Intl.NumberFormat('fa-IR').format(price)
+  const submitCheckout = (method: PaymentMethod) => {
+    setIsSubmitting(true)
+    void onCheckout(method).then(() => {
+      if (method === 'wallet') setPaymentDialogOpen(false)
+    }).catch((error: unknown) => {
+      console.error('Could not complete the order checkout.', error)
+      const message = error instanceof Error ? error.message : 'ثبت سفارش انجام نشد؛ دوباره تلاش کنید.'
+      if (method === 'wallet') setPaymentError(message)
+      else setCheckoutError(message)
+    }).finally(() => setIsSubmitting(false))
+  }
 
   return (
     <section className="cart-page">
@@ -4823,14 +4839,14 @@ function CartPage({
                 <p className="payment-method-instruction">لطفاً یکی از روش‌های زیر را انتخاب کنید.</p>
                 <div className="payment-method-options" role="radiogroup" aria-label="روش پرداخت" aria-required="true">
                   <label className={`payment-method-option cart-payment-method-option ${paymentMethod === 'wallet' ? 'selected' : ''}`}>
-                    <input type="radio" name="cart-payment-method" value="wallet" required checked={paymentMethod === 'wallet'} onChange={() => { setPaymentMethod('wallet'); setPaymentChoiceError('') }} />
+                    <input type="radio" name="cart-payment-method" value="wallet" required checked={paymentMethod === 'wallet'} disabled={isSubmitting} onChange={() => { setPaymentMethod('wallet'); setPaymentChoiceError(''); setCheckoutError('') }} />
                     <Icon name="wallet" size={18} />
                     <strong>کیف پول</strong>
                     {paymentMethod === 'wallet' && <small className="cart-payment-wallet-balance">موجودی: {new Intl.NumberFormat('fa-IR').format(walletBalance)} ریال</small>}
                     {paymentMethod === 'wallet' && <Icon className="payment-method-check" name="check" size={15} />}
                   </label>
                   <label className={`payment-method-option cart-payment-method-option ${paymentMethod === 'bankCard' ? 'selected' : ''}`}>
-                    <input type="radio" name="cart-payment-method" value="bankCard" required checked={paymentMethod === 'bankCard'} onChange={() => { setPaymentMethod('bankCard'); setPaymentChoiceError('') }} />
+                    <input type="radio" name="cart-payment-method" value="bankCard" required checked={paymentMethod === 'bankCard'} disabled={isSubmitting} onChange={() => { setPaymentMethod('bankCard'); setPaymentChoiceError(''); setCheckoutError('') }} />
                     <Icon name="creditCard" size={18} />
                     <strong>کارت بانکی</strong>
                     {paymentMethod === 'bankCard' && <Icon className="payment-method-check" name="check" size={15} />}
@@ -4839,13 +4855,20 @@ function CartPage({
                 {paymentChoiceError && <p className="user-form-error" role="alert">{paymentChoiceError}</p>}
               </div>
               <div className="cart-total"><span>مبلغ کل</span><strong>{formatPrice(totalPrice)} <small>ریال</small></strong></div>
-              <p>مبلغ نهایی از قیمت‌های سرور محاسبه می‌شود. پرداخت کارتی پس از تأیید شما به درگاه زرین‌پال منتقل خواهد شد.</p>
-              <button className="primary-button cart-pay-button" type="button" onClick={() => {
+              <p>مبلغ نهایی از قیمت‌های سرور محاسبه می‌شود. پرداخت کارتی پس از ثبت سفارش به درگاه زرین‌پال منتقل می‌شود.</p>
+              {checkoutError && <p className="user-form-error" role="alert">{checkoutError}</p>}
+              <button className="primary-button cart-pay-button" type="button" disabled={isSubmitting} onClick={() => {
                 if (!paymentMethod) {
                   setPaymentChoiceError('لطفاً روش پرداخت را انتخاب کنید.')
                   return
                 }
                 setPaymentChoiceError('')
+                if (paymentMethod === 'bankCard') {
+                  setCheckoutError('')
+                  submitCheckout(paymentMethod)
+                  return
+                }
+                setPaymentError('')
                 setPaymentDialogOpen(true)
               }}><Icon name="wallet" size={16} /> پرداخت</button>
             </section>
@@ -4859,25 +4882,15 @@ function CartPage({
           <section className="category-delete-dialog payment-unavailable-dialog" role="dialog" aria-modal="true" aria-labelledby="payment-unavailable-title">
             <span className="feature-icon violet payment-unavailable-icon"><Icon name="wallet" size={21} /></span>
             <h3 id="payment-unavailable-title">تأیید سفارش و پرداخت</h3>
-            <p>با تأیید، سفارش در سرور ثبت می‌شود. پرداخت کیف پول از موجودی واقعی شما کسر می‌شود و پرداخت کارتی به درگاه زرین‌پال منتقل خواهد شد.</p>
-            <p>روش انتخاب‌شده: {paymentMethod === 'wallet' ? 'کیف پول' : 'کارت بانکی'}</p>
+            <p>با تأیید، سفارش در سرور ثبت و مبلغ از موجودی واقعی کیف پول شما کسر می‌شود.</p>
+            <p>روش انتخاب‌شده: کیف پول</p>
             {paymentError && <p className="user-form-error" role="alert">{paymentError}</p>}
             <div className="category-dialog-actions">
               <button type="button" className="cancel-delete-button" disabled={isSubmitting} onClick={() => { setPaymentError(''); setPaymentDialogOpen(false) }}>انصراف</button>
               <button type="button" className="confirm-delete-button demo-payment-confirm" disabled={isSubmitting} onClick={() => {
                 setPaymentError('')
-                if (!paymentMethod) {
-                  setPaymentError('لطفاً روش پرداخت را انتخاب کنید.')
-                  return
-                }
-                setIsSubmitting(true)
-                void onCheckout(paymentMethod).then(() => {
-                  setPaymentDialogOpen(false)
-                }).catch((error: unknown) => {
-                  console.error('Could not complete the order checkout.', error)
-                  setPaymentError(error instanceof Error ? error.message : 'ثبت سفارش انجام نشد؛ دوباره تلاش کنید.')
-                }).finally(() => setIsSubmitting(false))
-              }}>{isSubmitting ? 'در حال ثبت…' : paymentMethod === 'bankCard' ? 'تأیید و رفتن به درگاه' : 'تأیید و پرداخت از کیف پول'}</button>
+                submitCheckout('wallet')
+              }}>{isSubmitting ? 'در حال ثبت…' : 'تأیید و پرداخت از کیف پول'}</button>
             </div>
           </section>
         </div>

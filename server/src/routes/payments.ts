@@ -2,7 +2,7 @@ import { PaymentPurpose, PaymentStatus, Prisma, UserRole } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
-import { badRequest, forbidden, notFound, serviceUnavailable, unauthorized } from '../errors.js'
+import { AppError, badRequest, forbidden, notFound, serviceUnavailable, unauthorized } from '../errors.js'
 import { decryptSecret, encryptSecret, type EncryptedSecret } from '../security/crypto.js'
 import type { ZarinpalGateway } from '../providers/zarinpal.js'
 
@@ -275,6 +275,10 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
         }))?.phone ?? undefined,
       }, gatewaySettings.merchantId)
     } catch (error) {
+      request.log.warn({
+        provider: 'zarinpal',
+        errorCode: error instanceof AppError ? error.code : 'UNEXPECTED_PROVIDER_ERROR',
+      }, 'Zarinpal payment initiation failed')
       await app.prisma.payment.updateMany({
         where: { id: payment.id, status: PaymentStatus.PENDING },
         data: { status: PaymentStatus.FAILED, activeOrderPaymentKey: null },
