@@ -1,9 +1,71 @@
-import { PaymentPurpose, PaymentStatus, UserRole } from '@prisma/client'
+import { PaymentPurpose, PaymentStatus, Prisma, UserRole } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
-import { badRequest, forbidden, notFound, unauthorized } from '../errors.js'
+import { badRequest, forbidden, notFound, serviceUnavailable, unauthorized } from '../errors.js'
+import { decryptSecret, encryptSecret, type EncryptedSecret } from '../security/crypto.js'
 import type { ZarinpalGateway } from '../providers/zarinpal.js'
+
+const paymentGatewaySettingKey = 'payment.gateway'
+const paymentGatewayProviders = [{ id: 'zarinpal', name: 'زرین‌پال' }] as const
+const encryptedSecretSchema = z.object({
+  ciphertext: z.string(),
+  iv: z.string(),
+  authTag: z.string(),
+}).strict()
+const storedGatewaySchema = z.object({
+  provider: z.literal('zarinpal'),
+  enabled: z.boolean(),
+  merchantId: encryptedSecretSchema.optional(),
+}).strict()
+const paymentGatewayUpdateSchema = z.object({
+  provider: z.literal('zarinpal'),
+  enabled: z.boolean(),
+  merchantId: z.string().trim().uuid().optional(),
+}).strict()
+
+async function loadPaymentGatewaySettings(app: FastifyInstance, config: AppConfig) {
+  const setting = await app.prisma.adminSetting.findUnique({
+    where: { key: paymentGatewaySettingKey },
+    select: { value: true, updatedAt: true },
+  })
+  if (!setting) {
+    return {
+      provider: 'zarinpal' as const,
+      enabled: Boolean(config.zarinpalMerchantId),
+      merchantId: config.zarinpalMerchantId || null,
+      encryptedMerchantId: null as EncryptedSecret | null,
+      updatedAt: null as Date | null,
+    }
+  }
+
+  const parsed = storedGatewaySchema.safeParse(setting.value)
+  if (!parsed.success) {
+    throw serviceUnavailable('تنظیمات درگاه پرداخت معتبر نیست.', 'PAYMENT_CONFIGURATION_INVALID')
+  }
+  const encryptedMerchantId = parsed.data.merchantId ?? null
+  const merchantId = encryptedMerchantId
+    ? decryptSecret(encryptedMerchantId, config.bankDataEncryptionKey)
+    : config.zarinpalMerchantId || null
+  return {
+    provider: parsed.data.provider,
+    enabled: parsed.data.enabled,
+    merchantId,
+    encryptedMerchantId,
+    updatedAt: setting.updatedAt,
+  }
+}
+
+function publicPaymentGatewaySettings(settings: Awaited<ReturnType<typeof loadPaymentGatewaySettings>>) {
+  return {
+    provider: settings.provider,
+    enabled: settings.enabled,
+    configured: Boolean(settings.merchantId),
+    active: settings.enabled && Boolean(settings.merchantId),
+    updatedAt: settings.updatedAt,
+    providers: paymentGatewayProviders,
+  }
+}
 
 const paymentRequestSchema = z.discriminatedUnion('purpose', [
   z.object({
@@ -25,11 +87,60 @@ function isPrismaUniqueError(error: unknown) {
 export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, zarinpal: ZarinpalGateway) {
   app.get('/api/admin/integration-status', {
     preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
-  }, async () => ({
-    payment: { provider: 'zarinpal', configured: Boolean(config.zarinpalMerchantId) },
-    sms: { driver: config.smsDriver, configured: config.smsDriver === 'melipayamak' },
-    email: { driver: config.emailDriver, configured: config.emailDriver === 'resend' },
-  }))
+  }, async () => {
+    const payment = await loadPaymentGatewaySettings(app, config)
+    return {
+      payment: { provider: payment.provider, configured: Boolean(payment.merchantId), enabled: payment.enabled },
+      sms: { driver: config.smsDriver, configured: config.smsDriver === 'melipayamak' },
+      email: { driver: config.emailDriver, configured: config.emailDriver === 'resend' },
+    }
+  })
+
+  app.get('/api/admin/payment-gateway', {
+    preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
+  }, async () => {
+    const settings = await loadPaymentGatewaySettings(app, config)
+    return publicPaymentGatewaySettings(settings)
+  })
+
+  app.put('/api/admin/payment-gateway', {
+    preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
+  }, async (request) => {
+    const body = paymentGatewayUpdateSchema.parse(request.body)
+    const current = await loadPaymentGatewaySettings(app, config)
+    const nextMerchantId = body.merchantId ?? current.merchantId
+    if (body.enabled && !nextMerchantId) {
+      throw badRequest('برای فعال‌کردن درگاه، شناسهٔ پذیرندهٔ زرین‌پال را وارد کنید.', 'PAYMENT_GATEWAY_CREDENTIAL_REQUIRED')
+    }
+
+    const credentialChanged = body.merchantId !== undefined && body.merchantId !== current.merchantId
+    if (credentialChanged && await app.prisma.payment.count({ where: { status: PaymentStatus.PENDING } }) > 0) {
+      throw badRequest('تا تعیین‌تکلیف پرداخت‌های در انتظار، شناسهٔ پذیرنده را تغییر ندهید.', 'PAYMENT_GATEWAY_HAS_PENDING_PAYMENTS')
+    }
+
+    const encryptedMerchantId = body.merchantId
+      ? credentialChanged || !current.encryptedMerchantId
+        ? encryptSecret(body.merchantId, config.bankDataEncryptionKey)
+        : current.encryptedMerchantId
+      : current.encryptedMerchantId
+    const value = {
+      provider: body.provider,
+      enabled: body.enabled,
+      ...(encryptedMerchantId ? { merchantId: encryptedMerchantId } : {}),
+    }
+    await app.prisma.adminSetting.upsert({
+      where: { key: paymentGatewaySettingKey },
+      create: { key: paymentGatewaySettingKey, value: value as Prisma.InputJsonValue },
+      update: { value: value as Prisma.InputJsonValue },
+    })
+    return publicPaymentGatewaySettings({
+      provider: body.provider,
+      enabled: body.enabled,
+      merchantId: nextMerchantId,
+      encryptedMerchantId,
+      updatedAt: new Date(),
+    })
+  })
 
   app.post('/api/payments', { preHandler: app.authenticate }, async (request, reply) => {
     if (!request.auth) throw unauthorized()
@@ -93,6 +204,11 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
       }
     }
 
+    const gatewaySettings = await loadPaymentGatewaySettings(app, config)
+    if (!gatewaySettings.enabled || !gatewaySettings.merchantId) {
+      throw serviceUnavailable('درگاه زرین‌پال فعال یا پیکربندی نشده است.', 'PAYMENT_GATEWAY_INACTIVE')
+    }
+
     let payment
     try {
       payment = await app.prisma.payment.create({
@@ -154,10 +270,10 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
           : 'شارژ کیف پول کافی‌نت ایکس',
         callbackUrl: `${config.apiPublicUrl.replace(/\/+$/, '')}/api/payments/zarinpal/callback`,
         mobile: (await app.prisma.user.findUnique({
-        where: { id: request.auth.userId },
-        select: { phone: true },
+          where: { id: request.auth.userId },
+          select: { phone: true },
         }))?.phone ?? undefined,
-      })
+      }, gatewaySettings.merchantId)
     } catch (error) {
       await app.prisma.payment.updateMany({
         where: { id: payment.id, status: PaymentStatus.PENDING },
@@ -206,7 +322,11 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
       return browserReturn('cancelled', payment.id)
     }
 
-    const verification = await zarinpal.verifyPayment(payment.amountRial, payment.authority!)
+    const gatewaySettings = await loadPaymentGatewaySettings(app, config)
+    if (!gatewaySettings.merchantId) {
+      throw serviceUnavailable('شناسهٔ پذیرندهٔ زرین‌پال برای تأیید پرداخت تنظیم نشده است.', 'PAYMENT_NOT_CONFIGURED')
+    }
+    const verification = await zarinpal.verifyPayment(payment.amountRial, payment.authority!, gatewaySettings.merchantId)
     if (verification.code !== 100 && verification.code !== 101) {
       await app.prisma.payment.updateMany({
         where: { id: payment.id, status: PaymentStatus.PENDING },

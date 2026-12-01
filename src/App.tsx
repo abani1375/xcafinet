@@ -10440,7 +10440,7 @@ function SupportSettingsPage({ code, onSave, onPreview, onOpenGoftino }: {
   )
 }
 
-function ServerIntegrationSettingsPage({ kind }: { kind: 'payment' | 'sms' }) {
+function ServerIntegrationSettingsPage() {
   const [status, setStatus] = useState<{
     payment: { provider: string; configured: boolean }
     sms: { driver: string; configured: boolean }
@@ -10463,37 +10463,32 @@ function ServerIntegrationSettingsPage({ kind }: { kind: 'payment' | 'sms' }) {
     return () => { active = false }
   }, [])
 
-  const configured = kind === 'payment' ? status?.payment.configured : status?.sms.configured
-  const driver = kind === 'payment' ? status?.payment.provider : status?.sms.driver
-  const title = kind === 'payment' ? 'درگاه پرداخت زرین‌پال' : 'پنل پیامکی ورود'
-  const configuredLabel = kind === 'payment' ? 'شناسهٔ پذیرنده در تنظیمات سرور ثبت شده است.' : 'درایور پیامک در تنظیمات سرور فعال است.'
+  const configured = status?.sms.configured
+  const driver = status?.sms.driver
 
   return (
     <section className="panel appearance-panel print-settings-panel">
       <div className="panel-heading">
         <div className="catalog-manager-heading">
-          <span className="metric-icon purple"><Icon name={kind === 'payment' ? 'wallet' : 'phone'} size={19} /></span>
-          <div><h2>{title}</h2><p>وضعیت اتصال از پیکربندی امن سرور خوانده می‌شود؛ کلید یا رمز محرمانه در مرورگر ذخیره نمی‌شود.</p></div>
+          <span className="metric-icon purple"><Icon name="phone" size={19} /></span>
+          <div><h2>پنل پیامکی ورود</h2><p>وضعیت اتصال از پیکربندی امن سرور خوانده می‌شود؛ کلید یا رمز محرمانه در مرورگر ذخیره نمی‌شود.</p></div>
         </div>
       </div>
       {error && <p className="catalog-feedback error" role="alert">{error}</p>}
       {!status && !error && <p role="status">در حال بررسی وضعیت اتصال…</p>}
       {status && configured !== undefined && <div className="api-integration-status">
         <strong className={configured ? 'configured' : 'not-configured'}>{configured ? 'پیکربندی شده' : 'پیکربندی نشده'}</strong>
-        <p>{configured ? configuredLabel : kind === 'payment'
-          ? 'برای فعال‌شدن پرداخت، شناسهٔ پذیرندهٔ زرین‌پال را در متغیر ZARINPAL_MERCHANT_ID سرور تنظیم و سرویس API را راه‌اندازی مجدد کنید.'
-          : 'برای ارسال پیامک، SMS_DRIVER و متغیرهای محرمانهٔ سرویس پیامکی را در محیط سرور تنظیم کنید.'}</p>
+        <p>{configured ? 'درایور پیامک در تنظیمات سرور فعال است.' : 'برای ارسال پیامک، SMS_DRIVER و متغیرهای محرمانهٔ سرویس پیامکی را در محیط سرور تنظیم کنید.'}</p>
         <small>درایور سرور: {driver}</small>
-        {kind === 'payment' && <p>بازپرداخت کارت بانکی باید ابتدا در پنل درگاه انجام شود؛ سپس مدیر می‌تواند شناسهٔ مرجع را در سفارش ثبت کند.</p>}
-        {kind === 'sms' && <p>تنظیمات OTP و کلیدهای ارائه‌دهنده فقط از متغیرهای امن سرور مدیریت می‌شوند. وضعیت پیکربندی، موفقیت تحویل پیام را تضمین نمی‌کند.</p>}
-        {kind === 'sms' && <p>ایمیل OTP: {status.email.configured ? 'پیکربندی شده' : 'پیکربندی نشده'} (درایور: {status.email.driver})</p>}
+        <p>تنظیمات OTP و کلیدهای ارائه‌دهنده فقط از متغیرهای امن سرور مدیریت می‌شوند. وضعیت پیکربندی، موفقیت تحویل پیام را تضمین نمی‌کند.</p>
+        <p>ایمیل OTP: {status.email.configured ? 'پیکربندی شده' : 'پیکربندی نشده'} (درایور: {status.email.driver})</p>
       </div>}
     </section>
   )
 }
 
 function SmsOtpSettingsPage() {
-  return <ServerIntegrationSettingsPage kind='sms' />
+  return <ServerIntegrationSettingsPage />
 }
 
 function OperatorPayslipPage() {
@@ -11199,7 +11194,119 @@ function AdminReportsPage() {
 }
 
 function PaymentGatewaySettingsPage() {
-  return <ServerIntegrationSettingsPage kind='payment' />
+  const [settings, setSettings] = useState<{
+    provider: string
+    enabled: boolean
+    configured: boolean
+    active: boolean
+    updatedAt: string | null
+    providers: Array<{ id: string; name: string }>
+  } | null>(null)
+  const [provider, setProvider] = useState('zarinpal')
+  const [merchantId, setMerchantId] = useState('')
+  const [enabled, setEnabled] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void apiRequest<NonNullable<typeof settings>>('/admin/payment-gateway').then((nextSettings) => {
+      if (!active) return
+      setSettings(nextSettings)
+      setProvider(nextSettings.provider)
+      setEnabled(nextSettings.enabled)
+    }).catch((cause: unknown) => {
+      console.error('Could not load payment gateway settings.', cause)
+      if (active) setError(cause instanceof Error ? cause.message : 'تنظیمات درگاه دریافت نشد.')
+    }).finally(() => {
+      if (active) setIsLoading(false)
+    })
+    return () => { active = false }
+  }, [])
+
+  const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError('')
+    setFeedback('')
+    setIsSaving(true)
+    try {
+      const nextSettings = await apiRequest<NonNullable<typeof settings>>('/admin/payment-gateway', {
+        method: 'PUT',
+        body: JSON.stringify({
+          provider,
+          enabled,
+          ...(merchantId.trim() ? { merchantId: merchantId.trim() } : {}),
+        }),
+      })
+      setSettings(nextSettings)
+      setProvider(nextSettings.provider)
+      setEnabled(nextSettings.enabled)
+      setMerchantId('')
+      setFeedback('تنظیمات درگاه با موفقیت ذخیره شد.')
+    } catch (cause) {
+      console.error('Could not save payment gateway settings.', cause)
+      setError(cause instanceof Error ? cause.message : 'ذخیرهٔ تنظیمات درگاه انجام نشد.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <section className="panel appearance-panel print-settings-panel payment-gateway-panel">
+      <div className="panel-heading">
+        <div className="catalog-manager-heading">
+          <span className="metric-icon purple"><Icon name="wallet" size={19} /></span>
+          <div><h2>تنظیمات درگاه پرداخت</h2><p>درگاه را از پنل مدیریت کنید؛ اطلاعات پذیرنده به‌صورت رمزگذاری‌شده روی سرور ذخیره می‌شود.</p></div>
+        </div>
+      </div>
+      {error && <p className="catalog-feedback error" role="alert">{error}</p>}
+      {feedback && <p className="catalog-feedback success" role="status">{feedback}</p>}
+      {isLoading ? <p role="status">در حال دریافت تنظیمات درگاه…</p> : settings ? (
+        <form className="payment-gateway-form" onSubmit={saveSettings}>
+          <label className="settings-field">
+            <span>درگاه پرداخت</span>
+            <select value={provider} onChange={(event) => setProvider(event.target.value)} disabled={settings?.providers.length === 1}>
+              {settings?.providers.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label className="settings-field">
+            <span>شناسهٔ پذیرندهٔ زرین‌پال</span>
+            <input
+              type="password"
+              value={merchantId}
+              onChange={(event) => setMerchantId(event.target.value)}
+              placeholder={settings?.configured ? 'برای حفظ شناسهٔ ذخیره‌شده خالی بگذارید' : 'شناسهٔ پذیرنده را وارد کنید'}
+              autoComplete="new-password"
+              spellCheck={false}
+            />
+          </label>
+          <label className="payment-gateway-toggle">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(event) => setEnabled(event.target.checked)}
+              disabled={!settings?.configured && !merchantId.trim()}
+            />
+            <span>فعال‌سازی درگاه زرین‌پال</span>
+          </label>
+          <button className="primary-button" type="submit" disabled={isSaving}>
+            {isSaving ? 'در حال ذخیره…' : 'ذخیره تنظیمات'}
+          </button>
+        </form>
+      ) : null}
+      {settings && <div className={`payment-gateway-status-box ${settings.active ? 'active' : settings.configured ? 'inactive' : 'unconfigured'}`} role="status">
+        <strong>{settings.active ? 'درگاه زرین‌پال فعال است' : settings.configured ? 'درگاه زرین‌پال غیرفعال است' : 'درگاه زرین‌پال پیکربندی نشده است'}</strong>
+        <p>{settings.active
+          ? 'پرداخت‌های جدید از طریق زرین‌پال قابل انجام هستند.'
+          : settings.configured
+            ? 'پرداخت‌های جدید غیرفعال هستند؛ اطلاعات پرداخت‌های در انتظار همچنان قابل تأیید است.'
+            : 'برای فعال‌کردن پرداخت، شناسهٔ پذیرنده را وارد و درگاه را فعال کنید.'}</p>
+      </div>}
+      <p className="payment-gateway-future-note">در این نسخه فقط زرین‌پال پشتیبانی می‌شود. درگاه‌های دیگر پس از افزوده‌شدن اتصال فنی، از همین بخش قابل پیکربندی خواهند بود.</p>
+    </section>
+  )
 }
 
 

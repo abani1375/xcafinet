@@ -28,8 +28,8 @@ export class ZarinpalGateway {
     description: string
     callbackUrl: string
     mobile?: string
-  }) {
-    if (!this.config.zarinpalMerchantId) {
+  }, merchantId = this.config.zarinpalMerchantId) {
+    if (!merchantId) {
       throw serviceUnavailable('شناسهٔ پذیرندهٔ زرین‌پال روی سرور تنظیم نشده است.', 'PAYMENT_NOT_CONFIGURED')
     }
     const amount = Number(input.amountRial)
@@ -38,7 +38,7 @@ export class ZarinpalGateway {
     }
 
     const response = await this.request('request.json', {
-      merchant_id: this.config.zarinpalMerchantId,
+      merchant_id: merchantId,
       amount,
       description: input.description.slice(0, 255),
       callback_url: input.callbackUrl,
@@ -55,8 +55,8 @@ export class ZarinpalGateway {
     }
   }
 
-  async verifyPayment(amountRial: bigint, authority: string): Promise<ZarinpalVerification> {
-    if (!this.config.zarinpalMerchantId) {
+  async verifyPayment(amountRial: bigint, authority: string, merchantId = this.config.zarinpalMerchantId): Promise<ZarinpalVerification> {
+    if (!merchantId) {
       throw serviceUnavailable('شناسهٔ پذیرندهٔ زرین‌پال روی سرور تنظیم نشده است.', 'PAYMENT_NOT_CONFIGURED')
     }
     const amount = Number(amountRial)
@@ -65,7 +65,7 @@ export class ZarinpalGateway {
     }
 
     const response = await this.request('verify.json', {
-      merchant_id: this.config.zarinpalMerchantId,
+      merchant_id: merchantId,
       amount,
       authority,
     })
