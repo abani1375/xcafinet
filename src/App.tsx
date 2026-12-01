@@ -50,6 +50,54 @@ type SeoManagedPage = {
 }
 type SeoKeyword = { term: string }
 type SeoSettingsResponse = { pages: SeoManagedPage[]; robotsText: string; keywords: string[] }
+type SecurityStatusResponse = {
+  sampledAt: string
+  features: Array<{ id: string; title: string; status: 'active' | 'attention'; details: string }>
+  externalControls: Array<{ id: string; title: string; status: 'not-observed'; details: string }>
+}
+type FileSystemUsage = {
+  available: boolean
+  totalBytes: number | null
+  usedBytes: number | null
+  availableBytes: number | null
+  usagePercent: number | null
+}
+type ServerStatusResponse = {
+  sampledAt: string
+  runtime: {
+    nodeVersion: string
+    platform: string
+    architecture: string
+    hostUptimeSeconds: number
+    processUptimeSeconds: number
+  }
+  cpu: {
+    usagePercent: number | null
+    availableCores: number
+    effectiveCores: number
+    loadAverage: number[]
+  }
+  memory: {
+    usedBytes: number
+    totalBytes: number
+    availableBytes: number
+    usagePercent: number | null
+    source: 'cgroup' | 'system'
+    processRssBytes: number
+    processHeapUsedBytes: number
+    processHeapTotalBytes: number
+  }
+  storage: { root: FileSystemUsage; uploads: FileSystemUsage }
+  network: {
+    available: boolean
+    receivedBytes: number | null
+    sentBytes: number | null
+    receiveBytesPerSecond: number | null
+    sendBytesPerSecond: number | null
+  }
+  database: { ready: boolean; responseTimeMs: number | null }
+  scope: string
+}
 type AppearanceTab = 'site' | 'header'
 type AppearanceStyleGroup = 'simple' | 'neumorphic'
 type ColleagueChatSettings = { enabled: boolean; maxFileSizeMb: 1 | 2; retentionHours: 12 | 24 }
@@ -12616,33 +12664,118 @@ function AdminSettingsNoticePage({ icon, title, description, notice }: {
   )
 }
 
+function formatSystemBytes(value: number | null) {
+  if (value === null || !Number.isFinite(value)) return 'نامشخص'
+  const units = ['بایت', 'کیلوبایت', 'مگابایت', 'گیگابایت', 'ترابایت']
+  let amount = value
+  let unitIndex = 0
+  while (amount >= 1024 && unitIndex < units.length - 1) {
+    amount /= 1024
+    unitIndex += 1
+  }
+  return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(amount)} ${units[unitIndex]}`
+}
+
+function formatSystemRate(value: number | null) {
+  return value === null ? 'در حال نمونه‌گیری' : `${formatSystemBytes(value)} / ثانیه`
+}
+
+function formatSystemPercent(value: number | null) {
+  return value === null ? 'در حال نمونه‌گیری' : `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(value)}٪`
+}
+
+function formatSystemDuration(seconds: number) {
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  return [days > 0 ? `${days} روز` : '', hours > 0 ? `${hours} ساعت` : '', `${minutes} دقیقه`].filter(Boolean).join(' و ')
+}
+
 function AdminSecurityDashboard() {
-  const recommendedControls: { icon: IconName; title: string; tool: string; description: string }[] = [
-    {
-      icon: 'browser',
-      title: 'فایروال وب و مقابله با DDoS',
-      tool: 'Cloudflare WAF و Managed Rules',
-      description: 'فیلتر ترافیک مخرب در لبهٔ شبکه، پیش از رسیدن درخواست به سرور.',
-    },
-    {
-      icon: 'clock',
-      title: 'محدودسازی درخواست‌ها',
-      tool: 'Rate limiting روی WAF و API',
-      description: 'کاهش حملات پرتکرار و تلاش‌های خودکار روی مسیرهای حساس.',
-    },
-    {
-      icon: 'lock',
-      title: 'محافظت از حساب مدیر',
-      tool: 'MFA و نشست امن در سرویس احراز هویت',
-      description: 'ورود دومرحله‌ای، نشست کوتاه‌عمر و محدودیت دسترسی مدیران.',
-    },
-    {
-      icon: 'check',
-      title: 'هدرهای امنیتی',
-      tool: 'CSP، HSTS و جلوگیری از MIME sniffing',
-      description: 'تنظیم در پاسخ‌های HTTP هاست؛ HSTS فقط پس از فعال‌سازی HTTPS.',
-    },
-  ]
+  const [activeTab, setActiveTab] = useState<'security' | 'server'>('security')
+  const [securityStatus, setSecurityStatus] = useState<SecurityStatusResponse | null>(null)
+  const [securityError, setSecurityError] = useState('')
+  const [securityLoading, setSecurityLoading] = useState(true)
+  const [securityRefresh, setSecurityRefresh] = useState(0)
+  const [serverStatus, setServerStatus] = useState<ServerStatusResponse | null>(null)
+  const [serverError, setServerError] = useState('')
+  const [serverRefreshing, setServerRefreshing] = useState(false)
+  const [serverRefresh, setServerRefresh] = useState(0)
+  const serverRequestInFlight = useRef(false)
+
+  useEffect(() => {
+    let active = true
+    void apiRequest<SecurityStatusResponse>('/admin/security-status').then((result) => {
+      if (!active) return
+      setSecurityStatus(result)
+      setSecurityError('')
+    }).catch((error: unknown) => {
+      if (!active) return
+      console.error('Could not load active security controls.', error)
+      setSecurityError(error instanceof Error ? error.message : 'دریافت وضعیت امنیت انجام نشد.')
+    }).finally(() => {
+      if (active) setSecurityLoading(false)
+    })
+    return () => { active = false }
+  }, [securityRefresh])
+
+  useEffect(() => {
+    if (activeTab !== 'server') return
+    let active = true
+    const refresh = async () => {
+      if (serverRequestInFlight.current) return
+      serverRequestInFlight.current = true
+      setServerRefreshing(true)
+      try {
+        const result = await apiRequest<ServerStatusResponse>('/admin/server-status')
+        if (!active) return
+        setServerStatus(result)
+        setServerError('')
+      } catch (error) {
+        if (!active) return
+        console.error('Could not load server resource metrics.', error)
+        setServerError(error instanceof Error ? error.message : 'دریافت وضعیت سرور انجام نشد.')
+      } finally {
+        serverRequestInFlight.current = false
+        if (active) setServerRefreshing(false)
+      }
+    }
+    void refresh()
+    const intervalId = window.setInterval(() => { void refresh() }, 10_000)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+    }
+  }, [activeTab, serverRefresh])
+
+  const activeFeatures = securityStatus?.features.filter((feature) => feature.status === 'active') ?? []
+  const attentionFeatures = securityStatus?.features.filter((feature) => feature.status === 'attention') ?? []
+  const securityIcons: Record<string, IconName> = {
+    https: 'lock',
+    auth: 'user',
+    'rate-limit': 'clock',
+    'security-headers': 'check',
+    cors: 'globe',
+    'secret-encryption': 'lock',
+  }
+  const formatPercentValue = (value: number | null) => value === null ? null : Math.max(0, Math.min(100, value))
+  const latestUpdated = serverStatus?.sampledAt
+    ? new Intl.DateTimeFormat('fa-IR', { timeStyle: 'medium' }).format(new Date(serverStatus.sampledAt))
+    : 'هنوز نمونه‌ای دریافت نشده'
+  const loadAverage = serverStatus?.cpu.loadAverage ?? []
+  const pressureSamples = [
+    { value: serverStatus?.cpu.usagePercent, limit: 85 },
+    { value: serverStatus?.memory.usagePercent, limit: 90 },
+    { value: serverStatus?.storage.root.usagePercent, limit: 92 },
+  ].filter((sample): sample is { value: number; limit: number } => typeof sample.value === 'number')
+  const highPressure = pressureSamples.some((sample) => sample.value >= sample.limit)
+  const pressureUnknown = pressureSamples.length === 0
+  const apiConnectionReady = activeTab === 'security'
+    ? securityStatus !== null && !securityError
+    : serverStatus !== null && !serverError
+  const apiConnectionLoading = activeTab === 'security'
+    ? securityLoading
+    : (!serverStatus && !serverError) || (serverRefreshing && !serverError)
 
   return (
     <section className="security-dashboard" aria-labelledby="admin-security-heading">
@@ -12650,75 +12783,197 @@ function AdminSecurityDashboard() {
         <div className="catalog-manager-heading">
           <span className="metric-icon purple"><Icon name="lock" size={19} /></span>
           <div>
-            <h2 id="admin-security-heading">امنیت سایت و پایش</h2>
-            <p>وضعیت لایه‌های دفاعی و رویدادهای امنیتی</p>
+            <h2 id="admin-security-heading">امنیت سایت و پایش سرور</h2>
+            <p>کنترل‌های فعال امنیتی و منابع واقعی سرویس</p>
           </div>
         </div>
-        <span className="site-traffic-demo-badge"><i /> داشبورد نمایشی</span>
+        <span className={`site-traffic-live-badge ${apiConnectionReady ? '' : 'offline'}`}><i />{apiConnectionReady ? 'متصل به API' : apiConnectionLoading ? 'در حال اتصال' : 'قطع اتصال'}</span>
       </header>
 
-      <div className="security-demo-warning" role="note">
-        <Icon name="lock" size={20} />
-        <div>
-          <strong>هیچ لایهٔ دفاعی یا پایشی از این پنل فعال نمی‌شود</strong>
-          <p>این پروژه رابط React/Vite است و به سرور، WAF یا لاگ‌های امنیتی وصل نیست. اطلاعات این صفحه راهنمای پیشنهادی است؛ ترافیک واقعی فیلتر یا مانیتور نمی‌شود.</p>
-        </div>
+      <div className="security-tabs" role="tablist" aria-label="امنیت و وضعیت سرور">
+        <button type="button" role="tab" aria-selected={activeTab === 'security'} className={activeTab === 'security' ? 'active' : ''} onClick={() => setActiveTab('security')}>
+          <Icon name="lock" size={16} /> امنیت
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === 'server'} className={activeTab === 'server' ? 'active' : ''} onClick={() => setActiveTab('server')}>
+          <Icon name="settings" size={16} /> وضعیت سرور
+        </button>
       </div>
 
-      <div className="security-overview-grid">
-        <article className="panel security-overview-card">
-          <div className="security-card-label"><Icon name="browser" size={16} /><span>فایروال و مقابله با حمله</span></div>
-          <strong>متصل نیست</strong>
-          <p>WAF و محافظت DDoS هنوز روی هاست تنظیم نشده‌اند.</p>
-        </article>
-        <article className="panel security-overview-card">
-          <div className="security-card-label"><Icon name="chart" size={16} /><span>پایش و هشدار</span></div>
-          <strong>داده‌ای دریافت نمی‌شود</strong>
-          <p>منبع رخداد یا سامانهٔ هشدار به سایت متصل نیست.</p>
-        </article>
-        <article className="panel security-overview-card">
-          <div className="security-card-label"><Icon name="clock" size={16} /><span>آخرین رویداد</span></div>
-          <strong>نامشخص</strong>
-          <p>بدون لاگ سمت سرور، زمان و جزئیات رویداد قابل نمایش نیست.</p>
-        </article>
-      </div>
-
-      <section className="panel security-controls-panel" aria-labelledby="security-controls-heading">
-        <div className="site-traffic-panel-heading">
-          <div>
-            <h3 id="security-controls-heading">لایه‌های دفاعی پیشنهادی</h3>
-            <p>برای فعال‌سازی، این موارد باید روی سرویس میزبانی و بک‌اند پیاده شوند.</p>
-          </div>
-          <span className="security-state-pill">نیازمند اتصال</span>
-        </div>
-        <div className="security-control-grid">
-          {recommendedControls.map((control) => (
-            <article className="security-control-card" key={control.title}>
-              <div className="security-control-title">
-                <span><Icon name={control.icon} size={16} />{control.title}</span>
-                <span className="security-state-pill">{control.tool}</span>
+      {activeTab === 'security' ? (
+        <div className="security-tab-content" role="tabpanel">
+          {securityError && (
+            <div className="site-traffic-error" role="alert">
+              <span>{securityError}</span>
+              <button type="button" onClick={() => { setSecurityLoading(true); setSecurityRefresh((current) => current + 1) }}>تلاش دوباره</button>
+            </div>
+          )}
+          {securityLoading && !securityStatus ? (
+            <div className="panel security-loading-state" role="status">در حال دریافت وضعیت امنیت از سرور...</div>
+          ) : securityStatus ? (
+            <>
+              <div className="security-overview-grid">
+                <article className="panel security-overview-card">
+                  <div className="security-card-label"><Icon name="check" size={16} /><span>قابلیت‌های فعال</span></div>
+                  <strong className="security-count-active">{new Intl.NumberFormat('fa-IR').format(activeFeatures.length)} مورد</strong>
+                  <p>کنترل‌هایی که API از فعال‌بودنشان گزارش می‌دهد.</p>
+                </article>
+                <article className="panel security-overview-card">
+                  <div className="security-card-label"><Icon name="bell" size={16} /><span>نیازمند توجه</span></div>
+                  <strong>{new Intl.NumberFormat('fa-IR').format(attentionFeatures.length)} مورد</strong>
+                  <p>تنظیمات ناقص یا مسیرهایی که در اتصال فعلی امن نیستند.</p>
+                </article>
+                <article className="panel security-overview-card">
+                  <div className="security-card-label"><Icon name="browser" size={16} /><span>کنترل‌های بیرونی</span></div>
+                  <strong>قابل مشاهده نیست</strong>
+                  <p>وضعیت WAF و هشدارهای خارج از برنامه به این API گزارش نمی‌شود.</p>
+                </article>
               </div>
-              <p>{control.description}</p>
-              <small>وضعیت: متصل نیست</small>
-            </article>
-          ))}
-        </div>
-      </section>
 
-      <section className="panel security-monitor-panel" aria-labelledby="security-monitor-heading">
-        <div className="site-traffic-panel-heading">
-          <div>
-            <h3 id="security-monitor-heading">مانیتورینگ رویدادها</h3>
-            <p>گزارش ورودها، مسدودسازی‌ها و هشدارهای امنیتی</p>
-          </div>
-          <span className="security-state-pill">آفلاین</span>
+              <section className="panel security-controls-panel" aria-labelledby="security-controls-heading">
+                <div className="site-traffic-panel-heading">
+                  <div>
+                    <h3 id="security-controls-heading">قابلیت‌های امنیتی فعال</h3>
+                    <p>وضعیت از پیکربندی و کنترل‌های واقعی بک‌اند خوانده شده است.</p>
+                  </div>
+                  <button type="button" className="site-traffic-tool-button" disabled={securityLoading} onClick={() => { setSecurityLoading(true); setSecurityRefresh((current) => current + 1) }}>
+                    <Icon name="arrow" size={15} /> به‌روزرسانی
+                  </button>
+                </div>
+                <div className="security-control-grid">
+                  {securityStatus.features.map((feature) => (
+                    <article className={`security-control-card ${feature.status === 'active' ? 'is-active' : 'needs-attention'}`} key={feature.id}>
+                      <div className="security-control-title">
+                        <span><Icon name={securityIcons[feature.id] ?? 'check'} size={16} />{feature.title}</span>
+                        <span className={`security-state-pill ${feature.status}`}>{feature.status === 'active' ? 'فعال' : 'نیازمند توجه'}</span>
+                      </div>
+                      <p>{feature.details}</p>
+                    </article>
+                  ))}
+                </div>
+              </section>
+
+              <section className="panel security-monitor-panel" aria-labelledby="security-external-heading">
+                <div className="site-traffic-panel-heading">
+                  <div>
+                    <h3 id="security-external-heading">یکپارچگی‌های خارج از برنامه</h3>
+                    <p>برای جلوگیری از نمایش وضعیت ساختگی، فقط دادهٔ قابل مشاهده از API نمایش داده می‌شود.</p>
+                  </div>
+                </div>
+                <div className="security-control-grid">
+                  {securityStatus.externalControls.map((control) => (
+                    <article className="security-control-card needs-attention" key={control.id}>
+                      <div className="security-control-title">
+                        <span><Icon name={control.id === 'waf' ? 'browser' : 'bell'} size={16} />{control.title}</span>
+                        <span className="security-state-pill">گزارش نمی‌شود</span>
+                      </div>
+                      <p>{control.details}</p>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            </>
+          ) : null}
         </div>
-        <div className="security-empty-state">
-          <Icon name="chart" size={25} />
-          <strong>هنوز رویدادی برای نمایش وجود ندارد</strong>
-          <p>پس از اتصال WAF و لاگ‌های سرور، رویدادهای واقعی در این بخش نمایش داده می‌شوند.</p>
+      ) : (
+        <div className="security-tab-content" role="tabpanel">
+          <section className="panel security-server-summary">
+            <div className="site-traffic-panel-heading">
+              <div>
+                <h3>مانیتورینگ زندهٔ منابع</h3>
+                <p>نمونه‌گیری دوره‌ای از پردازنده، حافظه، دیسک، شبکه و پایگاه داده</p>
+              </div>
+              <div className="security-server-actions">
+                <span className={`security-state-pill ${highPressure || pressureUnknown ? 'attention' : 'active'}`}>{highPressure ? 'فشار بالا' : pressureUnknown ? 'دادهٔ کافی نیست' : 'وضعیت عادی'}</span>
+                <button type="button" className="site-traffic-tool-button" disabled={serverRefreshing} onClick={() => { setServerError(''); setServerRefresh((current) => current + 1) }}>
+                  <Icon name="arrow" size={15} /> {serverRefreshing ? 'در حال به‌روزرسانی' : 'به‌روزرسانی'}
+                </button>
+              </div>
+            </div>
+            <div className="security-server-updated">
+              <span><i className={serverError ? 'error' : ''} />{serverError ? 'دریافت اطلاعات ناموفق بود' : serverRefreshing ? 'در حال نمونه‌گیری...' : 'اتصال زنده'}</span>
+              <span>آخرین نمونه: {latestUpdated}</span>
+            </div>
+          </section>
+
+          {serverError && (
+            <div className="site-traffic-error" role="alert">
+              <span>{serverError}</span>
+              <button type="button" onClick={() => { setServerError(''); setServerRefresh((current) => current + 1) }}>تلاش دوباره</button>
+            </div>
+          )}
+          {!serverStatus && !serverError ? (
+            <div className="panel security-loading-state" role="status">در حال دریافت اطلاعات منابع از سرور...</div>
+          ) : serverStatus ? (
+            <>
+              <div className="security-resource-grid">
+                <article className="panel security-resource-card">
+                  <div className="security-resource-heading"><span className="metric-icon purple"><Icon name="chart" size={17} /></span><span>پردازنده (CPU)</span></div>
+                  <strong>{formatSystemPercent(serverStatus.cpu.usagePercent)}</strong>
+                  <div className="security-resource-progress"><i className={serverStatus.cpu.usagePercent !== null && serverStatus.cpu.usagePercent >= 85 ? 'high' : ''} style={{ width: `${formatPercentValue(serverStatus.cpu.usagePercent) ?? 0}%` }} /></div>
+                  <p>{new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(serverStatus.cpu.effectiveCores)} هستهٔ مؤثر از {new Intl.NumberFormat('fa-IR').format(serverStatus.cpu.availableCores)} هستهٔ در دسترس</p>
+                  <small>بار سیستم در ۱ / ۵ / ۱۵ دقیقه: {loadAverage.map((value) => new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(value)).join(' / ') || 'نامشخص'}</small>
+                </article>
+                <article className="panel security-resource-card">
+                  <div className="security-resource-heading"><span className="metric-icon blue"><Icon name="grid" size={17} /></span><span>حافظه (RAM)</span></div>
+                  <strong>{formatSystemPercent(serverStatus.memory.usagePercent)}</strong>
+                  <div className="security-resource-progress"><i className={serverStatus.memory.usagePercent !== null && serverStatus.memory.usagePercent >= 90 ? 'high' : ''} style={{ width: `${formatPercentValue(serverStatus.memory.usagePercent) ?? 0}%` }} /></div>
+                  <p>{formatSystemBytes(serverStatus.memory.usedBytes)} از {formatSystemBytes(serverStatus.memory.totalBytes)} · آزاد {formatSystemBytes(serverStatus.memory.availableBytes)}</p>
+                  <small>مصرف فرایند API: RSS {formatSystemBytes(serverStatus.memory.processRssBytes)} · Heap {formatSystemBytes(serverStatus.memory.processHeapUsedBytes)} از {formatSystemBytes(serverStatus.memory.processHeapTotalBytes)}</small>
+                </article>
+                <article className="panel security-resource-card">
+                  <div className="security-resource-heading"><span className="metric-icon orange"><Icon name="wallet" size={17} /></span><span>دیسک سیستم</span></div>
+                  <strong>{formatSystemPercent(serverStatus.storage.root.usagePercent)}</strong>
+                  <div className="security-resource-progress"><i className={serverStatus.storage.root.usagePercent !== null && serverStatus.storage.root.usagePercent >= 92 ? 'high' : ''} style={{ width: `${formatPercentValue(serverStatus.storage.root.usagePercent) ?? 0}%` }} /></div>
+                  <p>{formatSystemBytes(serverStatus.storage.root.usedBytes)} مصرف‌شده از {formatSystemBytes(serverStatus.storage.root.totalBytes)}</p>
+                  <small>فضای قابل استفاده: {formatSystemBytes(serverStatus.storage.root.availableBytes)}</small>
+                </article>
+                <article className="panel security-resource-card">
+                  <div className="security-resource-heading"><span className="metric-icon mint"><Icon name="arrow" size={17} /></span><span>ترافیک شبکه</span></div>
+                  <strong className="security-network-rate">{serverStatus.network.available ? formatSystemRate(serverStatus.network.receiveBytesPerSecond) : 'نامشخص'}</strong>
+                  <div className="security-network-details">
+                    <span>دریافت: {formatSystemBytes(serverStatus.network.receivedBytes)}</span>
+                    <span>ارسال: {formatSystemBytes(serverStatus.network.sentBytes)}</span>
+                  </div>
+                  <p>ارسال لحظه‌ای: {serverStatus.network.available ? formatSystemRate(serverStatus.network.sendBytesPerSecond) : 'نامشخص'}</p>
+                  <small>{serverStatus.network.available ? 'شمارنده‌های رابط‌های شبکهٔ کانتینر' : 'شمارندهٔ شبکه در محیط اجرا در دسترس نیست'}</small>
+                </article>
+              </div>
+
+              <div className="security-server-detail-grid">
+                <section className="panel security-server-detail-panel">
+                  <div className="site-traffic-panel-heading">
+                    <div><h3>وضعیت سرویس‌ها</h3><p>زمان فعالیت و اتصال اجزای اصلی</p></div>
+                  </div>
+                  <div className="security-server-facts">
+                    <div><span>پایگاه داده</span><strong className={serverStatus.database.ready ? 'good' : 'warning'}>{serverStatus.database.ready ? `متصل · ${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(serverStatus.database.responseTimeMs ?? 0)} میلی‌ثانیه` : 'در دسترس نیست'}</strong></div>
+                    <div><span>فعالیت سرور</span><strong>{formatSystemDuration(serverStatus.runtime.hostUptimeSeconds)}</strong></div>
+                    <div><span>فعالیت فرایند API</span><strong>{formatSystemDuration(serverStatus.runtime.processUptimeSeconds)}</strong></div>
+                    <div><span>سیستم‌عامل / معماری</span><strong dir="ltr">{serverStatus.runtime.platform} · {serverStatus.runtime.architecture}</strong></div>
+                    <div><span>نسخهٔ Node.js</span><strong dir="ltr">{serverStatus.runtime.nodeVersion}</strong></div>
+                    <div><span>محل داده</span><strong>{serverStatus.memory.source === 'cgroup' ? 'محدودهٔ کانتینر (cgroup)' : 'حافظهٔ سیستم در دسترس کانتینر'}</strong></div>
+                  </div>
+                </section>
+
+                <section className="panel security-server-detail-panel">
+                  <div className="site-traffic-panel-heading">
+                    <div><h3>فضای ذخیره‌سازی</h3><p>ظرفیت mount اصلی و پوشهٔ بارگذاری فایل‌ها</p></div>
+                  </div>
+                  {([
+                    { id: 'root', label: 'سیستم‌فایل اصلی', usage: serverStatus.storage.root },
+                    { id: 'uploads', label: 'ذخیره‌سازی فایل‌ها', usage: serverStatus.storage.uploads },
+                  ]).map(({ id, label, usage }) => (
+                    <div className="security-storage-row" key={id}>
+                      <div><strong>{label}</strong><span>{usage.available ? `${formatSystemBytes(usage.usedBytes)} مصرف‌شده از ${formatSystemBytes(usage.totalBytes)}` : 'اطلاعات این مسیر در محیط اجرا در دسترس نیست'}</span></div>
+                      {usage.available && <span className="security-state-pill">{formatSystemPercent(usage.usagePercent)}</span>}
+                    </div>
+                  ))}
+                  <p className="security-scope-note">{serverStatus.scope}</p>
+                </section>
+              </div>
+            </>
+          ) : null}
         </div>
-      </section>
+      )}
     </section>
   )
 }

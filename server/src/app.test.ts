@@ -301,6 +301,18 @@ test('builds the API with health and catalog routes registered', async (t) => {
       url: '/api/admin/integration-status',
       headers: { authorization: `Bearer ${adminToken}` },
     })
+    const unauthorizedSecurityStatus = await app.inject({ method: 'GET', url: '/api/admin/security-status' })
+    const adminSecurityStatus = await app.inject({
+      method: 'GET',
+      url: '/api/admin/security-status',
+      headers: { authorization: `Bearer ${adminToken}` },
+    })
+    const unauthorizedServerStatus = await app.inject({ method: 'GET', url: '/api/admin/server-status' })
+    const adminServerStatus = await app.inject({
+      method: 'GET',
+      url: '/api/admin/server-status',
+      headers: { authorization: `Bearer ${adminToken}` },
+    })
     const gatewayStatus = await app.inject({
       method: 'GET',
       url: '/api/admin/payment-gateway',
@@ -314,6 +326,19 @@ test('builds the API with health and catalog routes registered', async (t) => {
     assert.equal(protectedRoute.json().error.code, 'UNAUTHORIZED')
     assert.equal(integrationStatus.statusCode, 401)
     assert.equal(adminIntegrationStatus.statusCode, 200)
+    assert.equal(unauthorizedSecurityStatus.statusCode, 401)
+    assert.equal(adminSecurityStatus.statusCode, 200)
+    assert.equal(adminSecurityStatus.headers['cache-control'], 'no-store')
+    assert.ok(adminSecurityStatus.json().features.some((feature: { id: string }) => feature.id === 'rate-limit'))
+    assert.equal(unauthorizedServerStatus.statusCode, 401)
+    assert.equal(adminServerStatus.statusCode, 200)
+    assert.equal(adminServerStatus.headers['cache-control'], 'no-store')
+    assert.ok(adminServerStatus.json().cpu.availableCores > 0)
+    assert.ok(adminServerStatus.json().memory.totalBytes > 0)
+    assert.ok(adminServerStatus.json().cpu.usagePercent === null
+      || (adminServerStatus.json().cpu.usagePercent >= 0 && adminServerStatus.json().cpu.usagePercent <= 100))
+    assert.equal(typeof adminServerStatus.json().storage.root.available, 'boolean')
+    assert.equal(typeof adminServerStatus.json().network.available, 'boolean')
     assert.deepEqual(adminIntegrationStatus.json(), {
       payment: { provider: 'zarinpal', configured: false, enabled: false },
       sms: { driver: 'disabled', configured: false },

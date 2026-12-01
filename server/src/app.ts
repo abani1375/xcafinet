@@ -18,6 +18,9 @@ import { registerPaymentRoutes } from './routes/payments.js'
 import { registerAnalyticsRoutes } from './routes/analytics.js'
 import { loadStoredMessagingSettings, registerMessagingSettingsRoutes } from './routes/messaging-settings.js'
 import { registerSeoRoutes } from './routes/seo.js'
+import { registerSystemStatusRoutes } from './routes/system-status.js'
+
+const globalApiRateLimit = 100
 
 type BuildAppOptions = {
   config: AppConfig
@@ -53,7 +56,7 @@ export async function buildApp({ config, prisma, closeDatabase, emailGateway, sm
   })
   await app.register(cookie)
   await app.register(jwt, { secret: config.jwtAccessSecret })
-  await app.register(rateLimit, { global: true, max: 100, timeWindow: '1 minute' })
+  await app.register(rateLimit, { global: true, max: globalApiRateLimit, timeWindow: '1 minute' })
   await app.register(multipart, {
     limits: { fileSize: config.maxFileSizeBytes, files: 1, fields: 10 },
   })
@@ -140,6 +143,7 @@ export async function buildApp({ config, prisma, closeDatabase, emailGateway, sm
   registerAnalyticsRoutes(app)
   registerMessagingSettingsRoutes(app, config)
   registerSeoRoutes(app)
+  registerSystemStatusRoutes(app, config, globalApiRateLimit)
 
   app.addHook('onClose', async () => {
     if (closeDatabase) await closeDatabase()
