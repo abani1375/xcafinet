@@ -304,9 +304,12 @@ export default function ApiWorkspace({
 
   const reloadOrders = useCallback(async () => {
     const result = await apiRequest<ApiPageResponse<ApiOrder>>('/orders?page=1&pageSize=100')
-    setOrders(result.items)
-    setOrderTotal(result.total)
-  }, [])
+    const visibleOrders = accountUser.role === 'CUSTOMER'
+      ? result.items.filter((order) => order.customerId === accountUser.id)
+      : result.items
+    setOrders(visibleOrders)
+    setOrderTotal(accountUser.role === 'CUSTOMER' ? visibleOrders.length : result.total)
+  }, [accountUser.id, accountUser.role])
 
   const reloadConversations = useCallback(async () => {
     const result = await apiRequest<Conversation[]>('/chat/conversations')

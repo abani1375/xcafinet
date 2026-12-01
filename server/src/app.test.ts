@@ -4,7 +4,7 @@ import type { AppConfig } from './config.js'
 import { buildApp } from './app.js'
 import type { DatabaseClient } from './db.js'
 
-test('builds the API with health and catalog routes registered', async () => {
+test('builds the API with health and catalog routes registered', async (t) => {
   const config: AppConfig = {
     nodeEnv: 'test',
     databaseUrl: 'postgresql://test:test@localhost:5432/xcafinet',
@@ -38,9 +38,34 @@ test('builds the API with health and catalog routes registered', async () => {
   }
   const storedGateway: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
   let pendingPayments = 0
+  let createdOrderCount = 0
+  let lastOrderScope: Record<string, unknown> | null = null
+  let paymentStatusAfterFailure: string | null = null
   const prisma = {
     $queryRaw: async () => 1,
+    $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
     serviceCategory: { findMany: async () => [] },
+    service: {
+      findMany: async () => [{
+        id: '323e4567-e89b-42d3-a456-426614174000',
+        isActive: true,
+        name: 'خدمت آزمایشی',
+        description: '',
+        priceRial: 10_000n,
+        category: { name: 'آزمایشی' },
+      }],
+    },
+    order: {
+      create: async () => {
+        createdOrderCount += 1
+        return { id: 'order-1' }
+      },
+      findMany: async ({ where }: { where: Record<string, unknown> }) => {
+        lastOrderScope = where
+        return []
+      },
+      count: async () => 0,
+    },
     adminSetting: {
       findUnique: async () => storedGateway.record,
       findMany: async ({ where }: { where?: { key?: { not?: string } } } = {}) => (
@@ -51,9 +76,25 @@ test('builds the API with health and catalog routes registered', async () => {
         return storedGateway.record
       },
     },
-    payment: { count: async () => pendingPayments },
+    payment: {
+      count: async () => pendingPayments,
+      findUnique: async () => null,
+      create: async ({ data }: { data: { idempotencyKey: string } }) => ({
+        id: 'payment-1',
+        ...data,
+        status: 'PENDING',
+      }),
+      updateMany: async ({ data }: { data: { status: string } }) => {
+        paymentStatusAfterFailure = data.status
+        return { count: 1 }
+      },
+    },
     authSession: {
-      findFirst: async () => ({ id: 'session-1', userId: 'admin-1', user: { role: 'ADMIN' } }),
+      findFirst: async ({ where }: { where: { userId: string } }) => ({
+        id: 'session-1',
+        userId: where.userId,
+        user: { role: where.userId === 'customer-1' ? 'CUSTOMER' : 'ADMIN' },
+      }),
     },
   } as unknown as DatabaseClient
   const app = await buildApp({ config, prisma })
@@ -134,6 +175,52 @@ test('builds the API with health and catalog routes registered', async () => {
       payload: { value: { enabled: false } },
     })
     assert.equal(genericGatewayUpdate.statusCode, 400)
+
+    const customerToken = app.jwt.sign({ sub: 'customer-1', sid: 'session-1' })
+    const customerOrders = await app.inject({
+      method: 'GET',
+      url: '/api/orders',
+      headers: { authorization: `Bearer ${customerToken}` },
+    })
+    assert.equal(customerOrders.statusCode, 200)
+    assert.deepEqual(lastOrderScope, { customerId: 'customer-1' })
+
+    const adminOrders = await app.inject({
+      method: 'GET',
+      url: '/api/orders',
+      headers: { authorization: `Bearer ${adminToken}` },
+    })
+    assert.equal(adminOrders.statusCode, 200)
+    assert.deepEqual(lastOrderScope, {})
+
+    const legacyCardOrder = await app.inject({
+      method: 'POST',
+      url: '/api/orders',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: {
+        paymentMethod: 'CARD',
+        items: [{ serviceId: '323e4567-e89b-42d3-a456-426614174000', quantity: 1 }],
+      },
+    })
+    assert.equal(legacyCardOrder.statusCode, 400)
+    assert.equal(createdOrderCount, 0)
+
+    t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+      errors: { code: -9, validations: { 'metadata.mobile': ['invalid'] } },
+    }), { status: 422 }))
+    const rejectedCheckout = await app.inject({
+      method: 'POST',
+      url: '/api/payments/order-checkout',
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: {
+        items: [{ serviceId: '323e4567-e89b-42d3-a456-426614174000', quantity: 1 }],
+        idempotencyKey: 'checkout-test-key-0001',
+      },
+    })
+    assert.equal(rejectedCheckout.statusCode, 503)
+    assert.equal(rejectedCheckout.json().error.code, 'PAYMENT_PROVIDER_ERROR')
+    assert.equal(createdOrderCount, 0)
+    assert.equal(paymentStatusAfterFailure, 'FAILED')
   } finally {
     await app.close()
   }

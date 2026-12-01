@@ -20,10 +20,53 @@ const verifyResponseSchema = z.object({
 
 export type ZarinpalVerification = { code: number; refId: string | null }
 
+type ZarinpalErrorDetails = {
+  providerErrorCode?: string
+  providerValidationFields: string[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function safeProviderErrorDetails(payload: unknown): ZarinpalErrorDetails {
+  const errors = isRecord(payload) && isRecord(payload.errors) ? payload.errors : null
+  if (!errors) return { providerValidationFields: [] }
+
+  const rawCode = errors.code
+  const providerErrorCode = typeof rawCode === 'number' && Number.isSafeInteger(rawCode)
+    ? String(rawCode)
+    : typeof rawCode === 'string' && /^[A-Z0-9_-]{1,32}$/i.test(rawCode)
+      ? rawCode
+      : undefined
+  const validations = isRecord(errors.validations) ? errors.validations : {}
+  const providerValidationFields = Object.keys(validations)
+    .filter((field) => /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/.test(field))
+    .slice(0, 12)
+
+  return { ...(providerErrorCode ? { providerErrorCode } : {}), providerValidationFields }
+}
+
+function normalizeIranianMobile(value: string) {
+  let digits = value.replace(/\D/g, '')
+  if (digits.startsWith('0098')) digits = digits.slice(4)
+  else if (digits.startsWith('98')) digits = digits.slice(2)
+  if (digits.startsWith('0')) digits = digits.slice(1)
+  return /^9\d{9}$/.test(digits) ? `0${digits}` : undefined
+}
+
 export class ZarinpalHttpError extends AppError {
-  constructor(public readonly providerStatusCode: number) {
+  constructor(
+    public readonly providerStatusCode: number,
+    details: ZarinpalErrorDetails = { providerValidationFields: [] },
+  ) {
     super(503, 'PAYMENT_PROVIDER_ERROR', 'زرین‌پال درخواست را نپذیرفت.')
+    this.providerErrorCode = details.providerErrorCode
+    this.providerValidationFields = details.providerValidationFields
   }
+
+  readonly providerErrorCode?: string
+  readonly providerValidationFields: string[]
 }
 
 export class ZarinpalGateway {
@@ -43,12 +86,13 @@ export class ZarinpalGateway {
       throw serviceUnavailable('مبلغ پرداخت خارج از محدودهٔ مجاز است.', 'PAYMENT_AMOUNT_INVALID')
     }
 
+    const mobile = input.mobile ? normalizeIranianMobile(input.mobile) : undefined
     const response = await this.request('request.json', {
       merchant_id: merchantId,
       amount,
       description: input.description.slice(0, 255),
       callback_url: input.callbackUrl,
-      metadata: input.mobile ? { mobile: input.mobile } : {},
+      ...(mobile ? { metadata: { mobile } } : {}),
     })
     const parsed = requestResponseSchema.safeParse(response)
     if (!parsed.success || parsed.data.data?.code !== 100 || !parsed.data.data.authority) {
@@ -96,7 +140,15 @@ export class ZarinpalGateway {
     } catch {
       throw serviceUnavailable('ارتباط با زرین‌پال برقرار نشد.', 'PAYMENT_PROVIDER_UNAVAILABLE')
     }
-    if (!response.ok) throw new ZarinpalHttpError(response.status)
+    if (!response.ok) {
+      let payload: unknown = null
+      try {
+        payload = await response.json() as unknown
+      } catch {
+        payload = null
+      }
+      throw new ZarinpalHttpError(response.status, safeProviderErrorDetails(payload))
+    }
     return response.json() as Promise<unknown>
   }
 }

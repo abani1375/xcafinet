@@ -6,12 +6,14 @@ import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import { badRequest, forbidden, notFound, unauthorized } from '../errors.js'
 
+export const serviceOrderItemsSchema = z.array(z.object({
+  serviceId: z.string().uuid(),
+  quantity: z.number().int().min(1).max(100),
+}).strict()).min(1).max(30)
+
 const serviceOrderSchema = z.object({
-  paymentMethod: z.enum(['WALLET', 'CARD']),
-  items: z.array(z.object({
-    serviceId: z.string().uuid(),
-    quantity: z.number().int().min(1).max(100),
-  }).strict()).min(1).max(30),
+  paymentMethod: z.literal('WALLET'),
+  items: serviceOrderItemsSchema,
 }).strict()
 
 const printOrderSchema = z.object({
@@ -31,12 +33,40 @@ const orderStatusSchema = z.object({
   refundReference: z.string().trim().min(3).max(120).optional(),
 }).strict()
 
-const orderNumber = () => `XC-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`
+export const generateOrderNumber = () => `XC-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`
 
 function assertSafeRial(value: bigint) {
   if (value <= 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw badRequest('مبلغ سفارش خارج از محدودهٔ مجاز است.', 'ORDER_AMOUNT_INVALID')
   }
+}
+
+export async function loadServiceOrderItems(
+  app: FastifyInstance,
+  requestedItems: z.infer<typeof serviceOrderItemsSchema>,
+) {
+  const serviceIds = [...new Set(requestedItems.map((item) => item.serviceId))]
+  const services = await app.prisma.service.findMany({
+    where: { id: { in: serviceIds }, isActive: true, category: { isActive: true } },
+    include: { category: { select: { name: true } } },
+  })
+  if (services.length !== serviceIds.length) throw badRequest('یک یا چند خدمت در دسترس نیست.')
+  const serviceMap = new Map(services.map((service) => [service.id, service]))
+  const items = requestedItems.map((item) => {
+    const service = serviceMap.get(item.serviceId)
+    if (!service) throw badRequest('خدمت پیدا نشد.')
+    return {
+      serviceId: service.id,
+      categoryName: service.category.name,
+      serviceName: service.name,
+      description: service.description,
+      unitPriceRial: service.priceRial,
+      quantity: item.quantity,
+    }
+  })
+  const totalRial = items.reduce((total, item) => total + item.unitPriceRial * BigInt(item.quantity), 0n)
+  assertSafeRial(totalRial)
+  return { items, totalRial }
 }
 
 async function debitWallet(tx: Prisma.TransactionClient, userId: string, amountRial: bigint, orderId: string) {
@@ -82,43 +112,23 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
   app.post('/api/orders', { preHandler: app.authenticate }, async (request, reply) => {
     if (!request.auth) throw unauthorized()
     const body = serviceOrderSchema.parse(request.body)
-    const serviceIds = [...new Set(body.items.map((item) => item.serviceId))]
-    const services = await app.prisma.service.findMany({
-      where: { id: { in: serviceIds }, isActive: true, category: { isActive: true } },
-      include: { category: { select: { name: true } } },
-    })
-    if (services.length !== serviceIds.length) throw badRequest('یک یا چند خدمت در دسترس نیست.')
-    const serviceMap = new Map(services.map((service) => [service.id, service]))
-    const items = body.items.map((item) => {
-      const service = serviceMap.get(item.serviceId)
-      if (!service) throw badRequest('خدمت پیدا نشد.')
-      return {
-        serviceId: service.id,
-        categoryName: service.category.name,
-        serviceName: service.name,
-        description: service.description,
-        unitPriceRial: service.priceRial,
-        quantity: item.quantity,
-      }
-    })
-    const totalRial = items.reduce((total, item) => total + item.unitPriceRial * BigInt(item.quantity), 0n)
-    assertSafeRial(totalRial)
+    const { items, totalRial } = await loadServiceOrderItems(app, body.items)
 
     const order = await app.prisma.$transaction(async (tx) => {
       const created = await tx.order.create({
         data: {
-          orderNumber: orderNumber(),
+          orderNumber: generateOrderNumber(),
           customerId: request.auth!.userId,
           type: OrderType.SERVICE,
-          status: body.paymentMethod === 'WALLET' ? OrderStatus.SUBMITTED : OrderStatus.AWAITING_PAYMENT,
-          paymentStatus: body.paymentMethod === 'WALLET' ? PaymentStatus.SUCCEEDED : PaymentStatus.PENDING,
-          paymentMethod: body.paymentMethod === 'WALLET' ? PaymentMethod.WALLET : PaymentMethod.CARD,
+          status: OrderStatus.SUBMITTED,
+          paymentStatus: PaymentStatus.SUCCEEDED,
+          paymentMethod: PaymentMethod.WALLET,
           totalRial,
           items: { create: items },
         },
         select: { id: true, orderNumber: true, type: true, status: true, paymentStatus: true, paymentMethod: true, totalRial: true, createdAt: true },
       })
-      if (body.paymentMethod === 'WALLET') await debitWallet(tx, request.auth!.userId, totalRial, created.id)
+      await debitWallet(tx, request.auth!.userId, totalRial, created.id)
       return created
     })
 
@@ -157,7 +167,7 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
     const order = await app.prisma.$transaction(async (tx) => {
       const created = await tx.order.create({
         data: {
-          orderNumber: orderNumber(),
+          orderNumber: generateOrderNumber(),
           customerId: request.auth!.userId,
           type: OrderType.PRINT,
           status: body.paymentMethod === 'WALLET' ? OrderStatus.SUBMITTED : OrderStatus.AWAITING_PAYMENT,
@@ -198,9 +208,13 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
       pageSize: z.coerce.number().int().min(1).max(100).default(25),
       status: z.nativeEnum(OrderStatus).optional(),
     }).parse(request.query)
+    const scope = request.auth.role === UserRole.ADMIN
+      ? {}
+      : request.auth.role === UserRole.CUSTOMER
+        ? { customerId: request.auth.userId }
+        : { operatorId: request.auth.userId }
     const where = {
-      ...(request.auth.role === UserRole.CUSTOMER ? { customerId: request.auth.userId } : {}),
-      ...(request.auth.role === UserRole.OPERATOR ? { operatorId: request.auth.userId } : {}),
+      ...scope,
       ...(query.status ? { status: query.status } : {}),
     }
     const [orders, total] = await app.prisma.$transaction([

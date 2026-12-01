@@ -3173,37 +3173,35 @@ function App() {
     }
     if (cart.length === 0) throw new Error('سبد خرید خالی است.')
     try {
-      const order = await apiRequest<{ id: string; orderNumber: string }>('/orders', {
+      if (paymentMethod === 'bankCard') {
+        const checkout = await apiRequest<{ startUrl?: string }>('/payments/order-checkout', {
+          method: 'POST',
+          body: JSON.stringify({
+            items: cart.map((item) => ({ serviceId: item.serviceId, quantity: item.quantity })),
+            idempotencyKey: crypto.randomUUID(),
+          }),
+        })
+        if (!checkout.startUrl) throw new Error('درگاه پرداخت نشانی شروع پرداخت را برنگرداند.')
+        setCart([])
+        window.location.assign(checkout.startUrl)
+        return
+      }
+
+      await apiRequest('/orders', {
         method: 'POST',
         body: JSON.stringify({
-          paymentMethod: paymentMethod === 'wallet' ? 'WALLET' : 'CARD',
+          paymentMethod: 'WALLET',
           items: cart.map((item) => ({ serviceId: item.serviceId, quantity: item.quantity })),
         }),
       })
       setCart([])
-      if (paymentMethod === 'bankCard') {
-        try {
-          const payment = await apiRequest<{ startUrl?: string }>('/payments', {
-            method: 'POST',
-            body: JSON.stringify({ purpose: 'ORDER', orderId: order.id, idempotencyKey: crypto.randomUUID() }),
-          })
-          if (!payment.startUrl) throw new Error('درگاه پرداخت نشانی شروع پرداخت را برنگرداند.')
-          window.location.assign(payment.startUrl)
-        } catch (error) {
-          console.error('The service order was created, but its card payment could not be started.', error)
-          setPaymentNotice(`سفارش ${order.orderNumber} ثبت شد؛ پرداخت آغاز نشد. از صفحهٔ سفارش‌ها پرداخت را ادامه دهید. ${error instanceof Error ? error.message : ''}`)
-          setActivePage('سفارشات')
-          setActiveNav('حساب کاربری')
-        }
-      } else {
-        setActivePage('سفارشات')
-        setActiveNav('حساب کاربری')
-        void apiRequest<{ balanceRial: string }>('/wallet').then((wallet) => setApiWalletBalance(Number(wallet.balanceRial))).catch((error: unknown) => {
-          console.error('Could not refresh wallet after a service order.', error)
-        })
-      }
+      setActivePage('سفارشات')
+      setActiveNav('حساب کاربری')
+      void apiRequest<{ balanceRial: string }>('/wallet').then((wallet) => setApiWalletBalance(Number(wallet.balanceRial))).catch((error: unknown) => {
+        console.error('Could not refresh wallet after a service order.', error)
+      })
     } catch (error) {
-      console.error('Could not create the service order through the API.', error)
+      console.error('Could not complete the service checkout through the API.', error)
       throw error
     }
   }
@@ -3769,12 +3767,12 @@ function App() {
             {activeNav !== 'خانه' && activeNav !== 'حساب کاربری' ? (
               <SectionPage section={activeNav} role={role} events={events} catalog={catalog} onOpenService={openEventService} onOpenContact={openSupportConversations} contactInfo={contactInfo} walletBalance={demoWalletBalance} />
             ) : displayedActivePage === 'داشبورد' && accountUser ? (
-              <ApiWorkspace page="داشبورد" accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} />
+              <ApiWorkspace key={accountUser.id} page="داشبورد" accountUser={accountUser} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} />
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} demoOrders={demoOrders} />
             ) : ['سفارشات', 'سفارشات چاپ', 'کیف پول', 'گفتگوها', 'کاربران', 'اپراتورها', 'مدیران'].includes(displayedActivePage)
               || displayedActivePage === 'چت همکاران' ? (
-              <ApiWorkspace page={displayedActivePage} accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} />
+              <ApiWorkspace key={accountUser!.id} page={displayedActivePage} accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} />
             ) : (
               <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={updateSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} operatorAlertOrderId={operatorAlertOrderId} onStopOperatorAlert={acknowledgeOperatorAlert} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onDeferDemoConversation={deferDemoConversation} onRateDemoConversation={submitDemoOperatorRating} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
             )}
@@ -4855,7 +4853,7 @@ function CartPage({
                 {paymentChoiceError && <p className="user-form-error" role="alert">{paymentChoiceError}</p>}
               </div>
               <div className="cart-total"><span>مبلغ کل</span><strong>{formatPrice(totalPrice)} <small>ریال</small></strong></div>
-              <p>مبلغ نهایی از قیمت‌های سرور محاسبه می‌شود. پرداخت کارتی پس از ثبت سفارش به درگاه زرین‌پال منتقل می‌شود.</p>
+              <p>مبلغ نهایی از قیمت‌های سرور محاسبه می‌شود. سفارش کارتی پس از پذیرش درخواست پرداخت به زرین‌پال ثبت می‌شود.</p>
               {checkoutError && <p className="user-form-error" role="alert">{checkoutError}</p>}
               <button className="primary-button cart-pay-button" type="button" disabled={isSubmitting} onClick={() => {
                 if (!paymentMethod) {

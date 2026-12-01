@@ -1,10 +1,11 @@
-import { PaymentPurpose, PaymentStatus, Prisma, UserRole } from '@prisma/client'
-import type { FastifyInstance } from 'fastify'
+import { OrderStatus, OrderType, PaymentMethod, PaymentPurpose, PaymentStatus, Prisma, UserRole } from '@prisma/client'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import { AppError, badRequest, forbidden, notFound, serviceUnavailable, unauthorized } from '../errors.js'
 import { decryptSecret, encryptSecret, type EncryptedSecret } from '../security/crypto.js'
 import { ZarinpalHttpError, type ZarinpalGateway } from '../providers/zarinpal.js'
+import { generateOrderNumber, loadServiceOrderItems, serviceOrderItemsSchema } from './orders.js'
 
 const paymentGatewaySettingKey = 'payment.gateway'
 const paymentGatewayProviders = [{ id: 'zarinpal', name: 'زرین‌پال' }] as const
@@ -80,8 +81,25 @@ const paymentRequestSchema = z.discriminatedUnion('purpose', [
   }).strict(),
 ])
 
+const cardOrderCheckoutSchema = z.object({
+  items: serviceOrderItemsSchema,
+  idempotencyKey: z.string().trim().min(16).max(128),
+}).strict()
+
 function isPrismaUniqueError(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002'
+}
+
+function logZarinpalInitiationFailure(request: FastifyRequest, error: unknown) {
+  request.log.warn({
+    provider: 'zarinpal',
+    errorCode: error instanceof AppError ? error.code : 'UNEXPECTED_PROVIDER_ERROR',
+    ...(error instanceof ZarinpalHttpError ? {
+      providerStatusCode: error.providerStatusCode,
+      ...(error.providerErrorCode ? { providerErrorCode: error.providerErrorCode } : {}),
+      ...(error.providerValidationFields.length ? { providerValidationFields: error.providerValidationFields } : {}),
+    } : {}),
+  }, 'Zarinpal payment initiation failed')
 }
 
 export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, zarinpal: ZarinpalGateway) {
@@ -139,6 +157,128 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
       merchantId: nextMerchantId,
       encryptedMerchantId,
       updatedAt: new Date(),
+    })
+  })
+
+  app.post('/api/payments/order-checkout', { preHandler: app.authenticate }, async (request, reply) => {
+    if (!request.auth) throw unauthorized()
+    const body = cardOrderCheckoutSchema.parse(request.body)
+    const { items, totalRial } = await loadServiceOrderItems(app, body.items)
+    const existing = await app.prisma.payment.findUnique({ where: { idempotencyKey: body.idempotencyKey } })
+    if (existing) {
+      if (existing.userId !== request.auth.userId
+        || existing.purpose !== PaymentPurpose.ORDER
+        || existing.amountRial !== totalRial) {
+        throw badRequest('کلید تکرارنشدنی قبلاً برای پرداخت دیگری استفاده شده است.', 'IDEMPOTENCY_KEY_REUSED')
+      }
+      if (existing.status === PaymentStatus.PENDING && existing.authority) {
+        return {
+          id: existing.id,
+          status: existing.status,
+          amountRial: existing.amountRial.toString(),
+          startUrl: `${config.zarinpalStartPayBaseUrl.replace(/\/+$/, '')}/${encodeURIComponent(existing.authority)}`,
+        }
+      }
+      if (existing.status === PaymentStatus.PENDING) {
+        throw badRequest('درخواست پرداخت در حال آماده‌سازی است؛ کمی بعد دوباره تلاش کنید.')
+      }
+      throw badRequest('این درخواست پرداخت قبلاً ناموفق بوده است؛ برای تلاش دوباره کلید جدید بفرستید.')
+    }
+
+    const gatewaySettings = await loadPaymentGatewaySettings(app, config)
+    if (!gatewaySettings.enabled || !gatewaySettings.merchantId) {
+      throw serviceUnavailable('درگاه زرین‌پال فعال یا پیکربندی نشده است.', 'PAYMENT_GATEWAY_INACTIVE')
+    }
+
+    let payment
+    try {
+      payment = await app.prisma.payment.create({
+        data: {
+          userId: request.auth.userId,
+          purpose: PaymentPurpose.ORDER,
+          amountRial: totalRial,
+          idempotencyKey: body.idempotencyKey,
+        },
+      })
+    } catch (error) {
+      if (!isPrismaUniqueError(error)) throw error
+      const sameKey = await app.prisma.payment.findUnique({ where: { idempotencyKey: body.idempotencyKey } })
+      if (!sameKey) throw error
+      if (sameKey.userId !== request.auth.userId
+        || sameKey.purpose !== PaymentPurpose.ORDER
+        || sameKey.amountRial !== totalRial) {
+        throw badRequest('کلید تکرارنشدنی قبلاً برای پرداخت دیگری استفاده شده است.', 'IDEMPOTENCY_KEY_REUSED')
+      }
+      if (sameKey.status === PaymentStatus.PENDING && sameKey.authority) {
+        return {
+          id: sameKey.id,
+          status: sameKey.status,
+          amountRial: sameKey.amountRial.toString(),
+          startUrl: `${config.zarinpalStartPayBaseUrl.replace(/\/+$/, '')}/${encodeURIComponent(sameKey.authority)}`,
+        }
+      }
+      throw badRequest('درخواست پرداخت در حال آماده‌سازی است؛ کمی بعد دوباره تلاش کنید.')
+    }
+
+    const orderNumber = generateOrderNumber()
+    let checkout: Awaited<ReturnType<ZarinpalGateway['createPayment']>>
+    try {
+      checkout = await zarinpal.createPayment({
+        amountRial: totalRial,
+        description: `پرداخت سفارش ${orderNumber}`,
+        callbackUrl: `${config.apiPublicUrl.replace(/\/+$/, '')}/api/payments/zarinpal/callback`,
+      }, gatewaySettings.merchantId)
+    } catch (error) {
+      logZarinpalInitiationFailure(request, error)
+      await app.prisma.payment.updateMany({
+        where: { id: payment.id, status: PaymentStatus.PENDING },
+        data: { status: PaymentStatus.FAILED },
+      })
+      throw error
+    }
+
+    try {
+      await app.prisma.$transaction(async (tx) => {
+        const order = await tx.order.create({
+          data: {
+            orderNumber,
+            customerId: request.auth!.userId,
+            type: OrderType.SERVICE,
+            status: OrderStatus.AWAITING_PAYMENT,
+            paymentStatus: PaymentStatus.PENDING,
+            paymentMethod: PaymentMethod.CARD,
+            totalRial,
+            items: { create: items },
+          },
+          select: { id: true },
+        })
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: {
+            orderId: order.id,
+            authority: checkout.authority,
+            activeOrderPaymentKey: order.id,
+          },
+        })
+      })
+    } catch (error) {
+      try {
+        await app.prisma.payment.updateMany({
+          where: { id: payment.id, status: PaymentStatus.PENDING, orderId: null },
+          data: { status: PaymentStatus.FAILED },
+        })
+      } catch (cleanupError) {
+        request.log.error({ err: cleanupError, paymentId: payment.id }, 'Could not mark an unlinked checkout payment as failed')
+      }
+      throw error
+    }
+
+    return reply.code(201).send({
+      id: payment.id,
+      status: PaymentStatus.PENDING,
+      amountRial: totalRial.toString(),
+      authority: checkout.authority,
+      startUrl: checkout.startUrl,
     })
   })
 
@@ -275,11 +415,7 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
         }))?.phone ?? undefined,
       }, gatewaySettings.merchantId)
     } catch (error) {
-      request.log.warn({
-        provider: 'zarinpal',
-        errorCode: error instanceof AppError ? error.code : 'UNEXPECTED_PROVIDER_ERROR',
-        ...(error instanceof ZarinpalHttpError ? { providerStatusCode: error.providerStatusCode } : {}),
-      }, 'Zarinpal payment initiation failed')
+      logZarinpalInitiationFailure(request, error)
       await app.prisma.payment.updateMany({
         where: { id: payment.id, status: PaymentStatus.PENDING },
         data: { status: PaymentStatus.FAILED, activeOrderPaymentKey: null },
