@@ -2497,6 +2497,8 @@ function App() {
   const [requestedConversationId, setRequestedConversationId] = useState<string | null>(null)
   const [apiOperatorAlert, setApiOperatorAlert] = useState<{ conversationId: string; customerName: string; userId: string } | null>(null)
   const [operatorChatQueueError, setOperatorChatQueueError] = useState('')
+  const [operatorChatJoinError, setOperatorChatJoinError] = useState('')
+  const dismissedApiOperatorConversationIds = useRef(new Set<string>())
   const [requestedServiceId, setRequestedServiceId] = useState<string | null>(null)
   const [cartNotice, setCartNotice] = useState('')
   const [activePage, setActivePage] = useState('داشبورد')
@@ -2640,7 +2642,11 @@ function App() {
         const queue = await apiRequest<OperatorQueueConversation[]>('/operator/chat/queue')
         if (!active) return
         setOperatorChatQueueError('')
-        const incoming = queue[0]
+        const queuedIds = new Set(queue.map((conversation) => conversation.id))
+        for (const dismissedId of dismissedApiOperatorConversationIds.current) {
+          if (!queuedIds.has(dismissedId)) dismissedApiOperatorConversationIds.current.delete(dismissedId)
+        }
+        const incoming = queue.find((conversation) => !dismissedApiOperatorConversationIds.current.has(conversation.id))
         if (!incoming) {
           setApiOperatorAlert((current) => current?.userId === operatorUserId ? null : current)
           return
@@ -3390,13 +3396,16 @@ function App() {
   const acknowledgeApiOperatorAlert = async (conversationId: string): Promise<boolean> => {
     if (!accountUser || role !== 'operator' || accountUser.role !== 'OPERATOR') {
       console.error('Could not acknowledge an API operator alert without an active operator account.')
-      return false
+      setOperatorChatJoinError('حساب اپراتور برای اتصال به این گفتگو در دسترس نیست.')
+      dismissApiOperatorAlert(conversationId)
+      return true
     }
     try {
       await apiRequest(`/chat/conversations/${encodeURIComponent(conversationId)}/join`, {
         method: 'POST',
         body: JSON.stringify({}),
       })
+      setOperatorChatJoinError('')
       setRequestedConversationId(conversationId)
       setApiOperatorAlert((current) => current?.conversationId === conversationId ? null : current)
       setActivePage('گفتگوها')
@@ -3404,9 +3413,16 @@ function App() {
       return true
     } catch (error) {
       console.error('Could not join the incoming API conversation.', error)
-      setOperatorChatQueueError(error instanceof Error ? error.message : 'پیوستن به گفتگوی تازه انجام نشد.')
-      throw error
+      dismissedApiOperatorConversationIds.current.add(conversationId)
+      setOperatorChatJoinError(error instanceof Error ? error.message : 'پیوستن به گفتگوی تازه انجام نشد.')
+      setApiOperatorAlert((current) => current?.conversationId === conversationId ? null : current)
+      return true
     }
+  }
+
+  const dismissApiOperatorAlert = (conversationId: string) => {
+    dismissedApiOperatorConversationIds.current.add(conversationId)
+    setApiOperatorAlert((current) => current?.conversationId === conversationId ? null : current)
   }
 
   const submitDemoOperatorRating = (orderId: string, ratingDetails: Omit<DemoOperatorRating, 'createdAt'>): boolean => {
@@ -3792,7 +3808,8 @@ function App() {
 
       {paymentNotice && <p ref={paymentNoticeRef} className="catalog-feedback" role="status">{paymentNotice}<button type="button" className="text-button" onClick={() => setPaymentNotice('')}>بستن</button></p>}
       {operatorChatQueueError && role === 'operator' && <p className="catalog-feedback error" role="alert">{operatorChatQueueError}</p>}
-      {apiOperatorAlert && apiOperatorAlert.userId === accountUser?.id && role === 'operator' && <DemoIncomingOrderAlert customerName={apiOperatorAlert.customerName} onStop={() => acknowledgeApiOperatorAlert(apiOperatorAlert.conversationId)} />}
+      {operatorChatJoinError && role === 'operator' && <p className="catalog-feedback error" role="alert">{operatorChatJoinError}<button type="button" className="text-button" onClick={() => setOperatorChatJoinError('')}>بستن</button></p>}
+      {apiOperatorAlert && apiOperatorAlert.userId === accountUser?.id && role === 'operator' && <DemoIncomingOrderAlert customerName={apiOperatorAlert.customerName} onStop={() => acknowledgeApiOperatorAlert(apiOperatorAlert.conversationId)} onDismiss={() => dismissApiOperatorAlert(apiOperatorAlert.conversationId)} />}
       {publicDataLoading && <p className="catalog-feedback" role="status">در حال دریافت خدمات و رویدادها از سرور…</p>}
       {publicDataError && <p className="catalog-feedback error" role="alert">{publicDataError}</p>}
 
@@ -7218,7 +7235,11 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
   )
 }
 
-function DemoIncomingOrderAlert({ customerName, onStop }: { customerName: string; onStop: () => boolean | Promise<boolean> }) {
+function DemoIncomingOrderAlert({ customerName, onStop, onDismiss }: {
+  customerName: string
+  onStop: () => boolean | Promise<boolean>
+  onDismiss?: () => void
+}) {
   const audioContextRef = useRef<AudioContext | null>(null)
   const [audioPlaying, setAudioPlaying] = useState(false)
   const [stopError, setStopError] = useState('')
@@ -7316,6 +7337,7 @@ function DemoIncomingOrderAlert({ customerName, onStop }: { customerName: string
             setIsStopping(false)
           }
         }}>{isStopping ? 'در حال اتصال…' : 'قطع هشدار'}</button>
+        {onDismiss && <button type="button" className="demo-incoming-order-dismiss" onClick={onDismiss}>بستن هشدار بدون اتصال</button>}
       </section>
     </div>
   )

@@ -14805,12 +14805,28 @@ html.goftino-mobile-fullscreen body {
   background: #c43f4b;
 }
 
+.demo-incoming-order-dismiss {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  color: var(--nm-text-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.demo-incoming-order-dismiss:hover {
+  color: var(--nm-text);
+}
+
 .demo-incoming-order-error {
   color: #b42318 !important;
 }
 
 .demo-incoming-order-enable:focus-visible,
-.demo-incoming-order-stop:focus-visible {
+.demo-incoming-order-stop:focus-visible,
+.demo-incoming-order-dismiss:focus-visible {
   outline: 3px solid var(--nm-accent-soft);
   outline-offset: 2px;
 }
