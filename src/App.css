@@ -10538,6 +10538,11 @@ html.goftino-mobile-fullscreen body {
   background: rgba(96, 146, 232, .13);
 }
 
+.admin-report-order-status.cancelled {
+  color: #795bc5;
+  background: #f3efff;
+}
+
 .admin-report-order-status.waiting {
   color: #a6752e;
   background: rgba(214, 154, 67, .14);

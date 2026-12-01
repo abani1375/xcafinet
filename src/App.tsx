@@ -55,6 +55,32 @@ type SecurityStatusResponse = {
   features: Array<{ id: string; title: string; status: 'active' | 'attention'; details: string }>
   externalControls: Array<{ id: string; title: string; status: 'not-observed'; details: string }>
 }
+type AdminReportResponse = {
+  period: 'week' | 'month' | 'quarter'
+  scope: 'all' | 'services' | 'print'
+  from: string
+  to: string
+  sampledAt: string
+  totals: { orderCount: number; revenueRial: string; newUsers: number; completionRate: number }
+  trend: Array<{ label: string; orders: number; revenueRial: string }>
+  statuses: Array<{ status: string; count: number }>
+  categories: Array<{ name: string; orders: number; revenueRial: string; kind: 'service' | 'print' }>
+  operators: Array<{
+    id: string
+    name: string
+    completedOrders: number
+    averageRating: number | null
+    ratingCount: number
+  }>
+  recentOrders: Array<{
+    id: string
+    title: string
+    kind: 'service' | 'print'
+    amountRial: string
+    status: string
+    createdAt: string
+  }>
+}
 type FileSystemUsage = {
   available: boolean
   totalBytes: number | null
@@ -4400,10 +4426,10 @@ function Dashboard({
   )
 }
 
-function MetricCard({ title, value, unit, change, changeIcon = 'arrow', icon, tone, note }: { title: string; value: string; unit: string; change: string; changeIcon?: IconName; icon: IconName; tone: string; note: string }) {
+function MetricCard({ title, value, unit, change, changeIcon = 'arrow', icon, tone, note }: { title: string; value: string; unit: string; change?: string; changeIcon?: IconName; icon: IconName; tone: string; note: string }) {
   return (
     <article className="metric-card">
-      <div className="metric-top"><span className={`metric-icon ${tone}`}><Icon name={icon} size={19} /></span><span className="metric-change"><Icon name={changeIcon} size={12} />{change}</span></div>
+      <div className="metric-top"><span className={`metric-icon ${tone}`}><Icon name={icon} size={19} /></span>{change && <span className="metric-change"><Icon name={changeIcon} size={12} />{change}</span>}</div>
       <div className="metric-title">{title}</div>
       <div className="metric-value">{value}<small>{unit}</small></div>
       <div className="metric-note">{note}</div>
@@ -11489,125 +11515,91 @@ function AdminReportsPage() {
   const [scope, setScope] = useState<'all' | 'services' | 'print'>('all')
   const [chartMetric, setChartMetric] = useState<'orders' | 'revenue'>('orders')
   const [feedback, setFeedback] = useState('')
+  const [reportData, setReportData] = useState<AdminReportResponse | null>(null)
+  const [reportError, setReportError] = useState('')
+  const [reportLoading, setReportLoading] = useState(true)
+  const [refreshKey, setRefreshKey] = useState(0)
   const numberFormat = new Intl.NumberFormat('fa-IR')
-  const reportPeriods = {
-    week: {
-      label: '۷ روز گذشته',
-      newUsers: 126,
-      completionRate: 91,
-      labels: ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'],
-      serviceOrders: [3, 4, 5, 4, 4, 5, 6],
-      printOrders: [2, 2, 2, 4, 3, 1, 3],
-      serviceRevenue: [32, 37, 41, 38, 43, 41, 52],
-      printRevenue: [10, 15, 12, 23, 15, 9, 16.5],
-      statuses: [
-        { name: 'تکمیل‌شده', count: 38, tone: 'mint' },
-        { name: 'در حال انجام', count: 7, tone: 'blue' },
-        { name: 'در انتظار بررسی', count: 3, tone: 'orange' },
-      ],
-    },
-    month: {
-      label: '۳۰ روز گذشته',
-      newUsers: 412,
-      completionRate: 89,
-      labels: ['۱–۴', '۵–۸', '۹–۱۲', '۱۳–۱۶', '۱۷–۲۰', '۲۱–۲۴', '۲۵–۳۰'],
-      serviceOrders: [13, 14, 15, 16, 17, 18, 21],
-      printOrders: [5, 6, 6, 7, 8, 9, 11],
-      serviceRevenue: [112, 118, 126, 124, 132, 135, 125],
-      printRevenue: [21, 24, 27, 29, 31, 35, 38],
-      statuses: [
-        { name: 'تکمیل‌شده', count: 143, tone: 'mint' },
-        { name: 'در حال انجام', count: 18, tone: 'blue' },
-        { name: 'در انتظار بررسی', count: 5, tone: 'orange' },
-      ],
-    },
-    quarter: {
-      label: '۹۰ روز گذشته',
-      newUsers: 1184,
-      completionRate: 92,
-      labels: ['هفتهٔ ۱', 'هفتهٔ ۲', 'هفتهٔ ۳', 'هفتهٔ ۴', 'هفتهٔ ۵', 'هفتهٔ ۶', 'هفتهٔ ۷'],
-      serviceOrders: [36, 39, 42, 44, 49, 58, 74],
-      printOrders: [13, 15, 17, 19, 21, 27, 42],
-      serviceRevenue: [310, 335, 360, 378, 405, 445, 477],
-      printRevenue: [75, 82, 91, 98, 105, 117, 116],
-      statuses: [
-        { name: 'تکمیل‌شده', count: 455, tone: 'mint' },
-        { name: 'در حال انجام', count: 35, tone: 'blue' },
-        { name: 'در انتظار بررسی', count: 6, tone: 'orange' },
-      ],
-    },
-  } as const
-  const report = reportPeriods[period]
-  const serviceOrderCount = report.serviceOrders.reduce((total, value) => total + value, 0)
-  const printOrderCount = report.printOrders.reduce((total, value) => total + value, 0)
-  const serviceRevenue = report.serviceRevenue.reduce((total, value) => total + value, 0) * 1_000_000
-  const printRevenue = report.printRevenue.reduce((total, value) => total + value, 0) * 1_000_000
-  const orderCount = scope === 'services' ? serviceOrderCount : scope === 'print' ? printOrderCount : serviceOrderCount + printOrderCount
-  const revenue = scope === 'services' ? serviceRevenue : scope === 'print' ? printRevenue : serviceRevenue + printRevenue
-  const chartValues = chartMetric === 'orders'
-    ? scope === 'services' ? report.serviceOrders : scope === 'print' ? report.printOrders : report.serviceOrders.map((value, index) => value + report.printOrders[index])
-    : scope === 'services' ? report.serviceRevenue : scope === 'print' ? report.printRevenue : report.serviceRevenue.map((value, index) => value + report.printRevenue[index])
-  const chartMaximum = Math.max(...chartValues, 1)
+  const report = reportData?.period === period && reportData.scope === scope ? reportData : null
+  const periodLabels = { week: '۷ روز گذشته', month: '۳۰ روز گذشته', quarter: '۹۰ روز گذشته' }
+  const statusLabels: Record<string, { label: string; tone: string; badge: string }> = {
+    AWAITING_PAYMENT: { label: 'در انتظار پرداخت', tone: 'orange', badge: 'waiting' },
+    SUBMITTED: { label: 'ثبت‌شده', tone: 'blue', badge: 'waiting' },
+    UNDER_REVIEW: { label: 'در انتظار بررسی', tone: 'orange', badge: 'waiting' },
+    PROCESSING: { label: 'در حال انجام', tone: 'blue', badge: 'active' },
+    READY_FOR_DELIVERY: { label: 'آمادهٔ تحویل', tone: 'blue', badge: 'active' },
+    COMPLETED: { label: 'تکمیل‌شده', tone: 'mint', badge: 'complete' },
+    CANCELLED: { label: 'لغوشده', tone: 'purple', badge: 'cancelled' },
+  }
+  const statuses = [...(report?.statuses ?? [])]
+    .sort((left, right) => Object.keys(statusLabels).indexOf(left.status) - Object.keys(statusLabels).indexOf(right.status))
+    .map((status) => ({ ...status, ...(statusLabels[status.status] ?? { label: status.status, tone: 'orange', badge: 'waiting' }) }))
+  const statusBreakdownTotal = statuses.reduce((total, status) => total + status.count, 0)
+  const categoryRows = report?.categories ?? []
+  const topCategoryOrders = Math.max(...categoryRows.map((row) => row.orders), 1)
+  const chartValues = report?.trend.map((point) => chartMetric === 'orders'
+    ? point.orders
+    : Math.max(0, Number(point.revenueRial) / 1_000_000)) ?? []
+  const chartMaximum = Math.max(...chartValues, 0)
   const chartCoordinates = chartValues.map((value, index) => ({
     x: (index / (chartValues.length - 1)) * 650,
-    y: 158 - (value / chartMaximum) * 132,
+    y: chartMaximum > 0 ? 158 - (value / chartMaximum) * 132 : 158,
   }))
   const chartLinePath = chartCoordinates.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')
-  const chartAreaPath = `${chartLinePath} L 650 170 L 0 170 Z`
-  const serviceBreakdown = [
-    { name: 'توسعه وب‌سایت', orders: Math.round(serviceOrderCount * .28), revenue: Math.round(serviceRevenue * .42), tone: 'purple' },
-    { name: 'طراحی و برندینگ', orders: Math.round(serviceOrderCount * .24), revenue: Math.round(serviceRevenue * .31), tone: 'blue' },
-    { name: 'مشاوره و پشتیبانی', orders: Math.round(serviceOrderCount * .3), revenue: Math.round(serviceRevenue * .16), tone: 'mint' },
-    { name: 'خدمات اداری آنلاین', orders: Math.round(serviceOrderCount * .18), revenue: Math.round(serviceRevenue * .11), tone: 'orange' },
-  ]
-  const printBreakdown = [
-    { name: 'چاپ سیاه‌وسفید', orders: Math.round(printOrderCount * .48), revenue: Math.round(printRevenue * .38), tone: 'blue' },
-    { name: 'چاپ رنگی', orders: Math.round(printOrderCount * .32), revenue: Math.round(printRevenue * .42), tone: 'purple' },
-    { name: 'تکثیر دورو', orders: Math.round(printOrderCount * .2), revenue: Math.round(printRevenue * .2), tone: 'mint' },
-  ]
-  const categoryRows = scope === 'print' ? printBreakdown : scope === 'services' ? serviceBreakdown : [...serviceBreakdown, ...printBreakdown]
-  const topCategoryOrders = Math.max(...categoryRows.map((row) => row.orders), 1)
-  const allStatusTotal = report.statuses.reduce((total, status) => total + status.count, 0)
-  const statusBreakdown = scope === 'all' ? report.statuses : report.statuses.map((status, index) => ({
-    ...status,
-    count: index === report.statuses.length - 1
-      ? orderCount - report.statuses.slice(0, -1).reduce((total, item) => total + Math.round(item.count / allStatusTotal * orderCount), 0)
-      : Math.round(status.count / allStatusTotal * orderCount),
-  }))
-  const statusBreakdownTotal = statusBreakdown.reduce((total, status) => total + status.count, 0)
-  const recentOrders = [
-    { id: 'XC-2048', title: 'مشاوره و پشتیبانی', kind: 'service', amount: 2800000, status: 'در حال انجام', createdAt: '2026-11-29T04:20:00.000Z' },
-    { id: 'XP-0318', title: 'چاپ رنگی A4', kind: 'print', amount: 1850000, status: 'در انتظار بررسی', createdAt: '2026-11-28T15:40:00.000Z' },
-    { id: 'XC-2041', title: 'طراحی هویت بصری', kind: 'service', amount: 14500000, status: 'تکمیل شده', createdAt: '2026-11-28T10:15:00.000Z' },
-    { id: 'XP-0316', title: 'چاپ سیاه‌وسفید A4', kind: 'print', amount: 920000, status: 'تکمیل شده', createdAt: '2026-11-27T09:05:00.000Z' },
-    { id: 'XC-2035', title: 'توسعه وب‌سایت', kind: 'service', amount: 38000000, status: 'تکمیل شده', createdAt: '2026-11-26T09:05:00.000Z' },
-  ].filter((item) => scope === 'all' || item.kind === (scope === 'print' ? 'print' : 'service'))
-  const formatMoney = (amount: number) => `${numberFormat.format(amount)} ریال`
-  const axisMaximum = Math.ceil(chartMaximum / 4) * 4
-  const axisLabels = [axisMaximum, Math.round(axisMaximum * .75), Math.round(axisMaximum * .5), Math.round(axisMaximum * .25), 0]
+  const chartAreaPath = chartLinePath ? `${chartLinePath} L 650 170 L 0 170 Z` : ''
+  const formatMoney = (amountRial: string) => `${numberFormat.format(BigInt(amountRial))} ریال`
+  const axisMaximum = chartMaximum === 0 ? 0 : chartMetric === 'orders'
+    ? Math.ceil(chartMaximum / 4) * 4
+    : Math.ceil(chartMaximum * 4) / 4
+  const axisLabels = [1, .75, .5, .25, 0].map((fraction) => {
+    const value = axisMaximum * fraction
+    return chartMetric === 'orders' ? Math.round(value) : value
+  })
+
+  useEffect(() => {
+    let active = true
+    void apiRequest<AdminReportResponse>(`/admin/reports?period=${period}&scope=${scope}`).then((result) => {
+      if (!active) return
+      setReportData(result)
+      setReportError('')
+    }).catch((error: unknown) => {
+      if (!active) return
+      console.error('Could not load live admin reports.', error)
+      setReportError(error instanceof Error ? error.message : 'دریافت گزارش‌ها انجام نشد.')
+    }).finally(() => {
+      if (active) setReportLoading(false)
+    })
+    return () => { active = false }
+  }, [period, scope, refreshKey])
 
   const exportReport = () => {
+    if (!report) return
     const rows = [
-      ['گزارش نمایشی عملکرد سایت', report.label, scope === 'all' ? 'همهٔ سفارش‌ها' : scope === 'print' ? 'چاپ و تکثیر' : 'خدمات'],
+      ['گزارش عملکرد سایت', periodLabels[period], scope === 'all' ? 'همهٔ سفارش‌ها' : scope === 'print' ? 'چاپ و تکثیر' : 'خدمات'],
       ['شاخص', 'مقدار'],
-      ['تعداد سفارش‌ها', numberFormat.format(orderCount)],
-      ['درآمد ناخالص نمونه (ریال)', numberFormat.format(revenue)],
-      ['سفارش‌های خدمات', numberFormat.format(serviceOrderCount)],
-      ['سفارش‌های چاپ', numberFormat.format(printOrderCount)],
-      ['کاربران جدید نمونه', numberFormat.format(report.newUsers)],
-      ['نرخ تکمیل سفارش', `${numberFormat.format(report.completionRate)}٪`],
+      ['تعداد سفارش‌ها', numberFormat.format(report.totals.orderCount)],
+      ['درآمد پرداخت‌شده پس از بازپرداخت (ریال)', numberFormat.format(BigInt(report.totals.revenueRial))],
+      ['کاربران جدید', numberFormat.format(report.totals.newUsers)],
+      ['نرخ تکمیل سفارش', `${numberFormat.format(report.totals.completionRate)}٪`],
       [],
-      ['وضعیت سفارش‌ها', 'تعداد نمونه'],
-      ...statusBreakdown.map((status) => [status.name, numberFormat.format(status.count)]),
+      ['وضعیت سفارش‌ها', 'تعداد'],
+      ...statuses.map((status) => [status.label, numberFormat.format(status.count)]),
       [],
-      ['بازه', chartMetric === 'orders' ? 'تعداد سفارش' : 'درآمد (میلیون ریال)'],
-      ...report.labels.map((label, index) => [label, numberFormat.format(chartValues[index])]),
+      ['بازه', 'تعداد سفارش', 'درآمد (ریال)'],
+      ...report.trend.map((point) => [point.label, numberFormat.format(point.orders), numberFormat.format(BigInt(point.revenueRial))]),
       [],
-      ['عنوان خدمت', 'تعداد سفارش نمونه', 'درآمد نمونه (ریال)'],
-      ...categoryRows.map((row) => [row.name, numberFormat.format(row.orders), numberFormat.format(row.revenue)]),
+      ['عنوان', 'نوع', 'تعداد سفارش', 'درآمد پرداخت‌شده (ریال)'],
+      ...categoryRows.map((row) => [row.name, row.kind === 'print' ? 'چاپ و تکثیر' : 'خدمات آنلاین', numberFormat.format(row.orders), numberFormat.format(BigInt(row.revenueRial))]),
       [],
       ['کد سفارش', 'عنوان', 'نوع', 'مبلغ (ریال)', 'وضعیت', 'زمان ثبت'],
-      ...recentOrders.map((order) => [order.id, order.title, order.kind === 'print' ? 'چاپ و تکثیر' : 'خدمات آنلاین', numberFormat.format(order.amount), order.status, new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(order.createdAt))]),
+      ...report.recentOrders.map((order) => [
+        order.id,
+        order.title,
+        order.kind === 'print' ? 'چاپ و تکثیر' : 'خدمات آنلاین',
+        numberFormat.format(BigInt(order.amountRial)),
+        statusLabels[order.status]?.label ?? order.status,
+        new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(order.createdAt)),
+      ]),
     ]
     const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
     let fileUrl = ''
@@ -11616,14 +11608,14 @@ function AdminReportsPage() {
       fileUrl = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
       downloadLink = document.createElement('a')
       downloadLink.href = fileUrl
-      downloadLink.download = `xcafinet-demo-report-${period}.csv`
+      downloadLink.download = `xcafinet-report-${period}-${scope}.csv`
       document.body.appendChild(downloadLink)
       downloadLink.click()
       downloadLink.remove()
       window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000)
-      setFeedback('گزارش نمایشی دانلود شد.')
+      setFeedback('خروجی گزارش واقعی دانلود شد.')
     } catch (error) {
-      console.error('Could not export the demo admin report.', error)
+      console.error('Could not export the admin report.', error)
       downloadLink?.remove()
       if (fileUrl) URL.revokeObjectURL(fileUrl)
       setFeedback('دانلود گزارش انجام نشد؛ دوباره تلاش کنید.')
@@ -11637,7 +11629,7 @@ function AdminReportsPage() {
           <span className="metric-icon purple"><Icon name="chart" size={19} /></span>
           <div><h2 id="admin-reports-heading">گزارشات مدیریتی</h2><p>نمای یکپارچهٔ عملکرد، سفارش‌ها و درآمد سایت</p></div>
         </div>
-        <span className="admin-reports-demo-badge"><i /> داده‌های نمایشی</span>
+        <span className="admin-reports-demo-badge"><i /> گزارش زنده</span>
       </header>
 
       <div className="admin-reports-toolbar">
@@ -11645,7 +11637,10 @@ function AdminReportsPage() {
           <span>بازهٔ گزارش</span>
           <select aria-label="بازهٔ گزارش مدیریتی" value={period} onChange={(event) => {
             const value = event.target.value
-            if (value === 'week' || value === 'month' || value === 'quarter') setPeriod(value)
+            if (value === 'week' || value === 'month' || value === 'quarter') {
+              setReportLoading(true)
+              setPeriod(value)
+            }
           }}>
             <option value="week">۷ روز گذشته</option>
             <option value="month">۳۰ روز گذشته</option>
@@ -11656,121 +11651,138 @@ function AdminReportsPage() {
           <span>نوع گزارش</span>
           <select aria-label="نوع گزارش مدیریتی" value={scope} onChange={(event) => {
             const value = event.target.value
-            if (value === 'all' || value === 'services' || value === 'print') setScope(value)
+            if (value === 'all' || value === 'services' || value === 'print') {
+              setReportLoading(true)
+              setScope(value)
+            }
           }}>
             <option value="all">همهٔ فعالیت‌ها</option>
             <option value="services">خدمات آنلاین</option>
             <option value="print">چاپ و تکثیر</option>
           </select>
         </label>
-        <button type="button" className="admin-report-export" onClick={exportReport}><Icon name="download" size={15} /> خروجی CSV</button>
+        <button type="button" className="admin-report-export" disabled={reportLoading || !report} onClick={exportReport}><Icon name="download" size={15} /> خروجی CSV</button>
+        <button type="button" className="admin-report-export" disabled={reportLoading} onClick={() => {
+          setReportLoading(true)
+          setReportError('')
+          setRefreshKey((current) => current + 1)
+        }}><Icon name="arrow" size={15} /> {reportLoading ? 'در حال دریافت' : 'به‌روزرسانی'}</button>
       </div>
       <div className="admin-report-feedback">
-        <span>{report.label} · به‌روزرسانی نمایشی</span>
+        <span>{report ? `${periodLabels[period]} · آخرین به‌روزرسانی ${new Intl.DateTimeFormat('fa-IR', { timeStyle: 'medium' }).format(new Date(report.sampledAt))}` : reportLoading ? 'در حال دریافت گزارش واقعی از پایگاه داده...' : 'گزارشی برای نمایش دریافت نشد.'}</span>
         {feedback && <span role="status">{feedback}</span>}
       </div>
+      {reportError && <div className="site-traffic-error" role="alert"><span>دریافت گزارش از API ناموفق بود: {reportError}</span><button type="button" onClick={() => {
+        setReportLoading(true)
+        setReportError('')
+        setRefreshKey((current) => current + 1)
+      }}>تلاش دوباره</button></div>}
 
       <div className="metric-grid admin-report-metrics">
-        <MetricCard title="تعداد سفارش‌ها" value={numberFormat.format(orderCount)} unit=" سفارش" change="+۱۲٫۸٪" icon="receipt" tone="purple" note="در مقایسه با بازهٔ قبل" />
-        <MetricCard title="درآمد ناخالص" value={numberFormat.format(revenue)} unit=" ریال" change="+۱۸٫۲٪" icon="wallet" tone="mint" note="مبلغ نمونهٔ سفارش‌های ثبت‌شده" />
-        <MetricCard title="کاربران جدید" value={numberFormat.format(report.newUsers)} unit=" نفر" change="+۹٫۴٪" icon="users" tone="blue" note="آمار نمایشی ثبت‌نام کاربران" />
-        <MetricCard title="نرخ تکمیل سفارش" value={`${numberFormat.format(report.completionRate)}٪`} unit="" change="+۳٫۶٪" icon="check" tone="orange" note="نسبت سفارش‌های تکمیل‌شده" />
+        <MetricCard title="تعداد سفارش‌ها" value={report ? numberFormat.format(report.totals.orderCount) : '—'} unit=" سفارش" icon="receipt" tone="purple" note="سفارش‌های ثبت‌شده در بازه" />
+        <MetricCard title="درآمد وصول‌شده" value={report ? numberFormat.format(BigInt(report.totals.revenueRial)) : '—'} unit=" ریال" icon="wallet" tone="mint" note="پرداخت‌های موفق پس از بازپرداخت ثبت‌شده" />
+        <MetricCard title="کاربران جدید" value={report ? numberFormat.format(report.totals.newUsers) : '—'} unit=" نفر" icon="users" tone="blue" note="حساب‌های ایجادشده در بازه" />
+        <MetricCard title="نرخ تکمیل سفارش" value={report ? `${numberFormat.format(report.totals.completionRate)}٪` : '—'} unit="" icon="check" tone="orange" note="سفارش‌های تکمیل‌شده از کل بازه" />
       </div>
 
       <div className="admin-report-main-grid">
         <section className="panel admin-report-chart-panel" aria-labelledby="admin-report-chart-heading">
           <div className="admin-report-panel-heading">
-            <div><h3 id="admin-report-chart-heading">روند عملکرد</h3><p>{report.label} · داده‌های نمونهٔ کافی‌نت ایکس</p></div>
+            <div><h3 id="admin-report-chart-heading">روند عملکرد</h3><p>{periodLabels[period]} · تجمیع واقعی سفارش‌ها و پرداخت‌ها</p></div>
             <div className="admin-report-chart-toggle" role="group" aria-label="شاخص نمودار">
               <button type="button" className={chartMetric === 'orders' ? 'active' : ''} aria-pressed={chartMetric === 'orders'} onClick={() => setChartMetric('orders')}>سفارش‌ها</button>
               <button type="button" className={chartMetric === 'revenue' ? 'active' : ''} aria-pressed={chartMetric === 'revenue'} onClick={() => setChartMetric('revenue')}>درآمد</button>
             </div>
           </div>
           <div className="admin-report-chart-summary">
-            <strong>{chartMetric === 'orders' ? numberFormat.format(orderCount) : formatMoney(revenue)}</strong>
-            <span>{chartMetric === 'orders' ? 'سفارش در این بازه' : 'درآمد کل نمونه'}</span>
+            <strong>{report ? chartMetric === 'orders' ? numberFormat.format(report.totals.orderCount) : formatMoney(report.totals.revenueRial) : '—'}</strong>
+            <span>{chartMetric === 'orders' ? 'سفارش در این بازه' : 'درآمد وصول‌شده'}</span>
           </div>
           <div className="admin-report-chart-layout">
             <div className="admin-report-y-labels" aria-hidden="true">{axisLabels.map((label, index) => <span key={index}>{numberFormat.format(label)}</span>)}</div>
-            <svg className="admin-report-chart" viewBox="0 0 650 180" preserveAspectRatio="none" role="img" aria-label={`نمودار ${chartMetric === 'orders' ? 'تعداد سفارش‌ها' : 'درآمد'} در ${report.label}`}>
+            <svg className="admin-report-chart" viewBox="0 0 650 180" preserveAspectRatio="none" role="img" aria-label={`نمودار ${chartMetric === 'orders' ? 'تعداد سفارش‌ها' : 'درآمد'} در ${periodLabels[period]}`}>
               <defs><linearGradient id="adminReportFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#7058f4" stopOpacity=".2" /><stop offset="100%" stopColor="#7058f4" stopOpacity="0" /></linearGradient></defs>
               <path className="admin-report-grid-lines" d="M0 20H650M0 55H650M0 90H650M0 125H650M0 160H650" />
-              <path className="admin-report-chart-fill" d={chartAreaPath} />
-              <path className="admin-report-chart-line" d={chartLinePath} />
-              {chartCoordinates.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="3.5" className="admin-report-chart-point" />)}
+              {chartValues.some((value) => value > 0) ? <>
+                <path className="admin-report-chart-fill" d={chartAreaPath} />
+                <path className="admin-report-chart-line" d={chartLinePath} />
+                {chartCoordinates.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="3.5" className="admin-report-chart-point" />)}
+              </> : null}
             </svg>
           </div>
-          <div className="admin-report-x-labels">{report.labels.map((label) => <span key={label}>{label}</span>)}</div>
+          <div className="admin-report-x-labels">{(report?.trend ?? []).map((point) => <span key={point.label}>{point.label}</span>)}</div>
           <div className="admin-report-chart-legend"><span><i /> {chartMetric === 'orders' ? 'تعداد سفارش‌ها در بازه' : 'درآمد به میلیون ریال'}</span></div>
         </section>
 
         <section className="panel admin-report-status-panel">
           <div className="admin-report-panel-heading"><div><h3>وضعیت سفارش‌ها</h3><p>تفکیک بر اساس وضعیت فعلی</p></div></div>
-          <div className="admin-report-status-total"><strong>{numberFormat.format(orderCount)}</strong><span>سفارش نمونه</span></div>
+          <div className="admin-report-status-total"><strong>{report ? numberFormat.format(report.totals.orderCount) : '—'}</strong><span>سفارش در بازه</span></div>
           <div className="admin-report-status-list">
-            {statusBreakdown.map((status) => (
-              <div className="admin-report-status-item" key={status.name}>
-                <div><strong>{status.name}</strong><span>{numberFormat.format(status.count)} · {numberFormat.format(statusBreakdownTotal ? Math.round(status.count / statusBreakdownTotal * 100) : 0)}٪</span></div>
+            {statuses.map((status) => (
+              <div className="admin-report-status-item" key={status.status}>
+                <div><strong>{status.label}</strong><span>{numberFormat.format(status.count)} · {numberFormat.format(statusBreakdownTotal ? Math.round(status.count / statusBreakdownTotal * 100) : 0)}٪</span></div>
                 <div className="admin-report-progress"><i className={status.tone} style={{ width: `${statusBreakdownTotal ? status.count / statusBreakdownTotal * 100 : 0}%` }} /></div>
               </div>
             ))}
           </div>
-          <p className="admin-report-period-note">گزارش براساس بازهٔ {report.label} تهیه شده است.</p>
+          {!statuses.length && <p className="admin-report-period-note">{report ? 'در این بازه سفارشی ثبت نشده است.' : 'در انتظار دریافت اطلاعات...'}</p>}
+          {statuses.length > 0 && <p className="admin-report-period-note">گزارش براساس بازهٔ {periodLabels[period]} تهیه شده است.</p>}
         </section>
       </div>
 
       <div className="admin-report-detail-grid">
         <section className="panel admin-report-breakdown-panel">
-          <div className="admin-report-panel-heading"><div><h3>{scope === 'print' ? 'خدمات چاپ پربازدید' : 'عملکرد خدمات'}</h3><p>سهم سفارش و درآمد هر خدمت در گزارش نمونه</p></div></div>
+          <div className="admin-report-panel-heading"><div><h3>{scope === 'print' ? 'عملکرد چاپ و تکثیر' : scope === 'services' ? 'عملکرد خدمات' : 'عملکرد خدمات و چاپ'}</h3><p>دسته‌بندی براساس سفارش‌ها و پرداخت‌های ثبت‌شده</p></div></div>
           <div className="admin-report-service-list">
-            {categoryRows.map((row) => (
-              <div className="admin-report-service-row" key={row.name}>
-                <div className="admin-report-service-copy"><strong>{row.name}</strong><span>{numberFormat.format(row.orders)} سفارش · {formatMoney(row.revenue)}</span></div>
-                <div className="admin-report-progress"><i className={row.tone} style={{ width: `${row.orders / topCategoryOrders * 100}%` }} /></div>
+            {categoryRows.map((row, index) => (
+              <div className="admin-report-service-row" key={`${row.kind}-${row.name}`}>
+                <div className="admin-report-service-copy"><strong>{row.name}</strong><span>{numberFormat.format(row.orders)} سفارش · {formatMoney(row.revenueRial)}</span></div>
+                <div className="admin-report-progress"><i className={['purple', 'blue', 'mint', 'orange'][index % 4]} style={{ width: `${row.orders / topCategoryOrders * 100}%` }} /></div>
               </div>
             ))}
+            {!categoryRows.length && <p className="admin-report-period-note">{report ? 'در این بازه دسته‌بندی سفارشی ثبت نشده است.' : 'در انتظار دریافت اطلاعات...'}</p>}
           </div>
         </section>
 
         <section className="panel admin-report-team-panel">
-          <div className="admin-report-panel-heading"><div><h3>عملکرد تیم</h3><p>خلاصهٔ پاسخ‌گویی اپراتورها · نمونه</p></div></div>
-          <div className="admin-report-team-row">
-            <span className="admin-report-team-avatar">س</span>
-            <div><strong>سارا احمدی</strong><small>اپراتور خدمات</small></div>
-            <div className="admin-report-team-stat"><strong>{numberFormat.format(Math.round(orderCount * .58))}</strong><small>سفارش انجام‌شده</small></div>
-            <div className="admin-report-team-stat"><strong>۴٫۹</strong><small>رضایت از ۵</small></div>
-          </div>
-          <div className="admin-report-team-row">
-            <span className="admin-report-team-avatar second">م</span>
-            <div><strong>مریم کریمی</strong><small>اپراتور چاپ</small></div>
-            <div className="admin-report-team-stat"><strong>{numberFormat.format(Math.round(orderCount * .31))}</strong><small>سفارش انجام‌شده</small></div>
-            <div className="admin-report-team-stat"><strong>۴٫۸</strong><small>رضایت از ۵</small></div>
-          </div>
-          <div className="admin-report-team-note"><Icon name="clock" size={14} /> میانگین زمان پاسخ‌گویی: <strong>۶ دقیقه</strong></div>
+          <div className="admin-report-panel-heading"><div><h3>عملکرد تیم</h3><p>سفارش‌های تکمیل‌شده و امتیازهای واقعی</p></div></div>
+          {(report?.operators ?? []).map((operator, index) => (
+            <div className="admin-report-team-row" key={operator.id}>
+              <span className={`admin-report-team-avatar ${index % 2 ? 'second' : ''}`}>{operator.name.trim().charAt(0) || '؟'}</span>
+              <div><strong>{operator.name}</strong><small>اپراتور</small></div>
+              <div className="admin-report-team-stat"><strong>{numberFormat.format(operator.completedOrders)}</strong><small>سفارش تکمیل‌شده</small></div>
+              <div className="admin-report-team-stat"><strong>{operator.averageRating === null ? '—' : numberFormat.format(operator.averageRating)}</strong><small>{operator.ratingCount ? 'میانگین از ۵' : 'بدون امتیاز'}</small></div>
+            </div>
+          ))}
+          {report && !report.operators.length && <p className="admin-report-period-note">در این بازه عملکرد یا امتیازی برای اپراتورها ثبت نشده است.</p>}
+          {!report && <p className="admin-report-period-note">در انتظار دریافت اطلاعات...</p>}
+          <div className="admin-report-team-note"><Icon name="clock" size={14} /> فقط اطلاعات ثبت‌شده در پایگاه داده نمایش داده می‌شود.</div>
         </section>
       </div>
 
       <section className="panel admin-report-recent-panel">
-        <div className="admin-report-panel-heading"><div><h3>آخرین سفارش‌ها</h3><p>نمونه‌ای از فعالیت سفارش‌ها در سایت</p></div><span className="admin-reports-demo-badge small"><i /> اطلاعات ساختگی</span></div>
+        <div className="admin-report-panel-heading"><div><h3>آخرین سفارش‌ها</h3><p>آخرین فعالیت‌های ثبت‌شده در بازهٔ انتخابی</p></div></div>
         <div className="table-scroll">
           <table className="admin-report-recent-table">
             <thead><tr><th>کد سفارش</th><th>عنوان</th><th>نوع</th><th>مبلغ</th><th>وضعیت</th><th>زمان ثبت</th></tr></thead>
             <tbody>
-              {recentOrders.map((order) => (
+              {(report?.recentOrders ?? []).map((order) => (
                 <tr key={order.id}>
                   <td><strong>{order.id}</strong></td>
                   <td>{order.title}</td>
                   <td>{order.kind === 'print' ? 'چاپ و تکثیر' : 'خدمات آنلاین'}</td>
-                  <td>{formatMoney(order.amount)}</td>
-                  <td><span className={`admin-report-order-status ${order.status === 'تکمیل شده' ? 'complete' : order.status === 'در حال انجام' ? 'active' : 'waiting'}`}>{order.status}</span></td>
+                  <td>{formatMoney(order.amountRial)}</td>
+                  <td><span className={`admin-report-order-status ${statusLabels[order.status]?.badge ?? 'waiting'}`}>{statusLabels[order.status]?.label ?? order.status}</span></td>
                   <td>{new Intl.DateTimeFormat('fa-IR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(order.createdAt))}</td>
                 </tr>
               ))}
+              {report && !report.recentOrders.length && <tr><td colSpan={6} className="admin-report-period-note">در این بازه سفارشی ثبت نشده است.</td></tr>}
+              {!report && <tr><td colSpan={6} className="admin-report-period-note">در انتظار دریافت اطلاعات...</td></tr>}
             </tbody>
           </table>
         </div>
       </section>
-      <p className="admin-report-demo-note" role="note">تمام اعداد این صفحه برای پیش‌نمایش رابط کاربری هستند؛ برای گزارش واقعی باید منبع داده و سامانهٔ گزارش‌گیری سمت سرور متصل شوند.</p>
+      <p className="admin-report-demo-note" role="note">گزارش‌ها از سفارش‌ها، پرداخت‌های موفق، کاربران و امتیازهای ثبت‌شده در پایگاه داده تهیه می‌شوند. درآمد پس از کسر بازپرداخت‌های ثبت‌شده محاسبه شده است.</p>
     </section>
   )
 }
@@ -12720,7 +12732,6 @@ function AdminSecurityDashboard() {
   }, [securityRefresh])
 
   useEffect(() => {
-    if (activeTab !== 'server') return
     let active = true
     const refresh = async () => {
       if (serverRequestInFlight.current) return
@@ -12741,12 +12752,19 @@ function AdminSecurityDashboard() {
       }
     }
     void refresh()
-    const intervalId = window.setInterval(() => { void refresh() }, 10_000)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh()
+    }, 5_000)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       active = false
       window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [activeTab, serverRefresh])
+  }, [serverRefresh])
 
   const activeFeatures = securityStatus?.features.filter((feature) => feature.status === 'active') ?? []
   const attentionFeatures = securityStatus?.features.filter((feature) => feature.status === 'attention') ?? []
@@ -12770,12 +12788,8 @@ function AdminSecurityDashboard() {
   ].filter((sample): sample is { value: number; limit: number } => typeof sample.value === 'number')
   const highPressure = pressureSamples.some((sample) => sample.value >= sample.limit)
   const pressureUnknown = pressureSamples.length === 0
-  const apiConnectionReady = activeTab === 'security'
-    ? securityStatus !== null && !securityError
-    : serverStatus !== null && !serverError
-  const apiConnectionLoading = activeTab === 'security'
-    ? securityLoading
-    : (!serverStatus && !serverError) || (serverRefreshing && !serverError)
+  const serverOnline = serverStatus !== null && !serverError
+  const apiConnectionLoading = !serverStatus && !serverError
 
   return (
     <section className="security-dashboard" aria-labelledby="admin-security-heading">
@@ -12787,7 +12801,7 @@ function AdminSecurityDashboard() {
             <p>کنترل‌های فعال امنیتی و منابع واقعی سرویس</p>
           </div>
         </div>
-        <span className={`site-traffic-live-badge ${apiConnectionReady ? '' : 'offline'}`}><i />{apiConnectionReady ? 'متصل به API' : apiConnectionLoading ? 'در حال اتصال' : 'قطع اتصال'}</span>
+        <span className={`site-traffic-live-badge ${serverOnline ? '' : 'offline'}`}><i />{serverOnline ? 'سرور آنلاین' : apiConnectionLoading ? 'در حال اتصال' : 'سرور آفلاین'}</span>
       </header>
 
       <div className="security-tabs" role="tablist" aria-label="امنیت و وضعیت سرور">
