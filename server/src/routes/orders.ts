@@ -268,6 +268,7 @@ export function registerOrderRoutes(app: FastifyInstance, _config: AppConfig) {
     if (!allowed) throw forbidden()
     return {
       ...orderResponse(order),
+      parentOrderId: order.parentOrderId,
       items: order.items.map((item) => ({ ...item, unitPriceRial: item.unitPriceRial.toString() })),
       printDetails: order.printDetails,
     }

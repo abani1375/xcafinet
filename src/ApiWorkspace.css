@@ -94,6 +94,43 @@
   width: 100%;
 }
 
+.api-chat-file-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.api-chat-file-row .demo-chat-file {
+  min-width: 0;
+  flex: 1;
+  margin-top: 0;
+}
+
+.api-chat-file-download {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--nm-border);
+  border-radius: 9px;
+  color: var(--nm-accent);
+  background: var(--nm-surface-background);
+  cursor: pointer;
+  transition: color .16s ease, border-color .16s ease, background .16s ease;
+}
+
+.api-chat-file-download:hover,
+.api-chat-file-download:focus-visible {
+  border-color: var(--nm-accent);
+  color: var(--nm-accent);
+  background: var(--nm-accent-soft);
+  outline: none;
+}
+
 .dashboard-order-file-name {
   margin: 8px 0 0;
   color: var(--nm-text-secondary);

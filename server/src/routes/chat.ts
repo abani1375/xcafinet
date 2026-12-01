@@ -1,7 +1,8 @@
-import { UserRole } from '@prisma/client'
+import { OrderStatus, OrderType, PaymentMethod, PaymentStatus, UserRole } from '@prisma/client'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { badRequest, forbidden, notFound, unauthorized } from '../errors.js'
+import { generateOrderNumber } from './orders.js'
 
 const messageSchema = z.object({
   body: z.string().trim().max(4000).default(''),
@@ -18,7 +19,36 @@ export function registerChatRoutes(app: FastifyInstance) {
     const conversations = await app.prisma.conversation.findMany({
       where,
       include: {
-        order: { select: { id: true, orderNumber: true, status: true } },
+        order: {
+          select: {
+            id: true,
+            orderNumber: true,
+            customerId: true,
+            operatorId: true,
+            type: true,
+            status: true,
+            paymentStatus: true,
+            paymentMethod: true,
+            totalRial: true,
+            createdAt: true,
+            items: { select: { id: true, serviceName: true, quantity: true, unitPriceRial: true } },
+            childOrders: {
+              where: { type: OrderType.ADDITIONAL },
+              orderBy: { createdAt: 'desc' },
+              select: {
+                id: true,
+                orderNumber: true,
+                type: true,
+                status: true,
+                paymentStatus: true,
+                paymentMethod: true,
+                totalRial: true,
+                createdAt: true,
+                items: { select: { id: true, serviceName: true, quantity: true, unitPriceRial: true } },
+              },
+            },
+          },
+        },
         participants: { include: { user: { select: { id: true, role: true, fullName: true } } } },
         messages: {
           take: 1,
@@ -28,7 +58,19 @@ export function registerChatRoutes(app: FastifyInstance) {
       },
       orderBy: { updatedAt: 'desc' },
     })
-    return conversations
+    return conversations.map((conversation) => ({
+      ...conversation,
+      order: conversation.order ? {
+        ...conversation.order,
+        totalRial: conversation.order.totalRial.toString(),
+        items: conversation.order.items.map((item) => ({ ...item, unitPriceRial: item.unitPriceRial.toString() })),
+        childOrders: conversation.order.childOrders.map((order) => ({
+          ...order,
+          totalRial: order.totalRial.toString(),
+          items: order.items.map((item) => ({ ...item, unitPriceRial: item.unitPriceRial.toString() })),
+        })),
+      } : null,
+    }))
   })
 
   app.post('/api/chat/conversations', { preHandler: app.authenticate }, async (request, reply) => {
@@ -122,6 +164,90 @@ export function registerChatRoutes(app: FastifyInstance) {
       update: {},
     })
     return { id, joined: true }
+  })
+
+  app.post('/api/chat/conversations/:id/additional-orders', { preHandler: app.authenticate }, async (request, reply) => {
+    if (!request.auth) throw unauthorized()
+    if (request.auth.role !== UserRole.OPERATOR) throw forbidden('فقط اپراتور گفتگو می‌تواند خدمت اضافه کند.')
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const { serviceId } = z.object({ serviceId: z.string().uuid() }).strict().parse(request.body)
+    const conversation = await app.prisma.conversation.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        operatorId: true,
+        order: { select: { id: true, customerId: true, operatorId: true, status: true, paymentStatus: true } },
+      },
+    })
+    if (!conversation) throw notFound('گفت‌وگو پیدا نشد.')
+    if (conversation.type !== 'CUSTOMER_SUPPORT'
+      || conversation.status === 'CLOSED'
+      || conversation.operatorId !== request.auth.userId
+      || (conversation.order?.operatorId && conversation.order.operatorId !== request.auth.userId)) {
+      throw forbidden('افزودن خدمت فقط برای اپراتور مسئول گفتگوی فعال مجاز است.')
+    }
+    if (!conversation.order) throw badRequest('این گفتگو سفارش قابل‌افزودن ندارد.')
+    const serviceEligibleOrderStatuses: OrderStatus[] = [
+      OrderStatus.SUBMITTED,
+      OrderStatus.UNDER_REVIEW,
+      OrderStatus.PROCESSING,
+      OrderStatus.READY_FOR_DELIVERY,
+    ]
+    if (conversation.order.paymentStatus !== PaymentStatus.SUCCEEDED
+      || !serviceEligibleOrderStatuses.includes(conversation.order.status)) {
+      throw badRequest('افزودن خدمت فقط برای سفارش پرداخت‌شده و در حال انجام ممکن است.')
+    }
+
+    const service = await app.prisma.service.findFirst({
+      where: {
+        id: serviceId,
+        isActive: true,
+        category: { isActive: true },
+        blockedBy: { none: { operatorId: request.auth.userId } },
+      },
+      include: { category: { select: { name: true } } },
+    })
+    if (!service) throw badRequest('این خدمت در دسترس اپراتور نیست.')
+    if (service.priceRial <= 0n || service.priceRial > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw badRequest('مبلغ خدمت خارج از محدودهٔ مجاز است.', 'ORDER_AMOUNT_INVALID')
+    }
+
+    const order = await app.prisma.order.create({
+      data: {
+        orderNumber: generateOrderNumber(),
+        customerId: conversation.order.customerId,
+        operatorId: request.auth.userId,
+        parentOrderId: conversation.order.id,
+        type: OrderType.ADDITIONAL,
+        status: OrderStatus.AWAITING_PAYMENT,
+        paymentStatus: PaymentStatus.PENDING,
+        paymentMethod: PaymentMethod.CARD,
+        totalRial: service.priceRial,
+        items: {
+          create: [{
+            serviceId: service.id,
+            categoryName: service.category.name,
+            serviceName: service.name,
+            description: service.description,
+            unitPriceRial: service.priceRial,
+            quantity: 1,
+          }],
+        },
+      },
+      select: {
+        id: true,
+        orderNumber: true,
+        type: true,
+        status: true,
+        paymentStatus: true,
+        paymentMethod: true,
+        totalRial: true,
+        createdAt: true,
+      },
+    })
+    return reply.code(201).send({ ...order, totalRial: order.totalRial.toString() })
   })
 
   app.get('/api/operator/chat/queue', {

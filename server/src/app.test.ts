@@ -39,6 +39,8 @@ test('builds the API with health and catalog routes registered', async (t) => {
   const storedGateway: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
   const servicePaymentId = '523e4567-e89b-42d3-a456-426614174000'
   const joinTestConversationId = '823e4567-e89b-42d3-a456-426614174000'
+  const additionalServiceConversationId = '923e4567-e89b-42d3-a456-426614174000'
+  const additionalServiceId = '323e4567-e89b-42d3-a456-426614174000'
   const servicePayment = {
     id: servicePaymentId,
     userId: 'customer-1',
@@ -59,23 +61,44 @@ test('builds the API with health and catalog routes registered', async (t) => {
   let orderOperatorId: string | null = null
   let conversationOperatorId: string | null = null
   let paymentStatusAfterFailure: string | null = null
+  const createdAdditionalOrderData: { value: Record<string, unknown> | null } = { value: null }
   const prisma = {
     $queryRaw: async () => 1,
     $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
     serviceCategory: { findMany: async () => [] },
     service: {
       findMany: async () => [{
-        id: '323e4567-e89b-42d3-a456-426614174000',
+        id: additionalServiceId,
         isActive: true,
         name: 'خدمت آزمایشی',
         description: '',
         priceRial: 10_000n,
         category: { name: 'آزمایشی' },
       }],
+      findFirst: async () => ({
+        id: additionalServiceId,
+        name: 'خدمت آزمایشی',
+        description: '',
+        priceRial: 10_000n,
+        category: { name: 'آزمایشی' },
+      }),
     },
     order: {
-      create: async () => {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
         createdOrderCount += 1
+        if (data.type === 'ADDITIONAL') {
+          createdAdditionalOrderData.value = data
+          return {
+            id: 'additional-order-1',
+            orderNumber: data.orderNumber,
+            type: 'ADDITIONAL',
+            status: 'AWAITING_PAYMENT',
+            paymentStatus: 'PENDING',
+            paymentMethod: 'CARD',
+            totalRial: data.totalRial,
+            createdAt: new Date('2026-01-02T00:00:00.000Z'),
+          }
+        }
         return { id: 'order-1' }
       },
       findMany: async ({ where }: { where: Record<string, unknown> }) => {
@@ -91,6 +114,20 @@ test('builds the API with health and catalog routes registered', async (t) => {
       },
       findUnique: async ({ where }: { where: { id: string } }) => where.id === joinTestConversationId
         ? { id: joinTestConversationId, type: 'CUSTOMER_SUPPORT', order: { operatorId: orderOperatorId } }
+        : where.id === additionalServiceConversationId
+          ? {
+            id: additionalServiceConversationId,
+            type: 'CUSTOMER_SUPPORT',
+            status: 'OPEN',
+            operatorId: 'operator-1',
+            order: {
+              id: 'parent-order-1',
+              customerId: 'customer-1',
+              operatorId: 'operator-1',
+              status: 'PROCESSING',
+              paymentStatus: 'SUCCEEDED',
+            },
+          }
         : null,
       updateMany: async ({ where, data }: { where: { id: string }; data: { operatorId: string } }) => {
         if (where.id !== joinTestConversationId || (conversationOperatorId !== null && conversationOperatorId !== data.operatorId)) {
@@ -283,6 +320,50 @@ test('builds the API with health and catalog routes registered', async (t) => {
     assert.equal(joinConversationAssignedToAnotherOperator.statusCode, 403)
     assert.equal(joinConversationAssignedToAnotherOperator.json().error.message, 'این گفت‌وگو به اپراتور دیگری اختصاص دارد.')
 
+    const additionalOrder = await app.inject({
+      method: 'POST',
+      url: `/api/chat/conversations/${additionalServiceConversationId}/additional-orders`,
+      headers: { authorization: `Bearer ${operatorToken}` },
+      payload: { serviceId: additionalServiceId },
+    })
+    assert.equal(additionalOrder.statusCode, 201)
+    assert.equal(additionalOrder.json().type, 'ADDITIONAL')
+    assert.equal(additionalOrder.json().status, 'AWAITING_PAYMENT')
+    assert.equal(additionalOrder.json().paymentMethod, 'CARD')
+    assert.equal(additionalOrder.json().totalRial, '10000')
+    const savedAdditionalOrderData = createdAdditionalOrderData.value
+    if (savedAdditionalOrderData === null) throw new Error('The additional service order was not created.')
+    const { orderNumber: additionalOrderNumber, ...additionalOrderData } = savedAdditionalOrderData
+    assert.equal(typeof additionalOrderNumber, 'string')
+    assert.deepEqual(additionalOrderData, {
+      customerId: 'customer-1',
+      operatorId: 'operator-1',
+      parentOrderId: 'parent-order-1',
+      type: 'ADDITIONAL',
+      status: 'AWAITING_PAYMENT',
+      paymentStatus: 'PENDING',
+      paymentMethod: 'CARD',
+      totalRial: 10_000n,
+      items: {
+        create: [{
+          serviceId: additionalServiceId,
+          categoryName: 'آزمایشی',
+          serviceName: 'خدمت آزمایشی',
+          description: '',
+          unitPriceRial: 10_000n,
+          quantity: 1,
+        }],
+      },
+    })
+    const customerAdditionalOrder = await app.inject({
+      method: 'POST',
+      url: `/api/chat/conversations/${additionalServiceConversationId}/additional-orders`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { serviceId: additionalServiceId },
+    })
+    assert.equal(customerAdditionalOrder.statusCode, 403)
+    assert.equal(createdOrderCount, 1)
+
     const servicePaymentStatus = await app.inject({
       method: 'GET',
       url: `/api/payments/${servicePaymentId}`,
@@ -318,7 +399,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
       },
     })
     assert.equal(legacyCardOrder.statusCode, 400)
-    assert.equal(createdOrderCount, 0)
+    assert.equal(createdOrderCount, 1)
 
     t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
       errors: { code: -9, validations: { 'metadata.mobile': ['invalid'] } },
@@ -334,7 +415,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
     })
     assert.equal(rejectedCheckout.statusCode, 503)
     assert.equal(rejectedCheckout.json().error.code, 'PAYMENT_PROVIDER_ERROR')
-    assert.equal(createdOrderCount, 0)
+    assert.equal(createdOrderCount, 1)
     assert.equal(paymentStatusAfterFailure, 'FAILED')
   } finally {
     await app.close()

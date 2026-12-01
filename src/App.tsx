@@ -2495,6 +2495,12 @@ function App() {
   const [activeDemoOrderId, setActiveDemoOrderId] = useState<string | null>(null)
   const [operatorAlertOrderId, setOperatorAlertOrderId] = useState<string | null>(null)
   const [requestedConversationId, setRequestedConversationId] = useState<string | null>(null)
+  const activeCustomerConversationIdRef = useRef<string | null>(null)
+  const [activeCustomerConversationId, setActiveCustomerConversationId] = useState<string | null>(null)
+  const [customerConversationLockChecking, setCustomerConversationLockChecking] = useState(false)
+  const [customerConversationLockCheckedUserId, setCustomerConversationLockCheckedUserId] = useState<string | null>(null)
+  const [customerConversationLockError, setCustomerConversationLockError] = useState('')
+  const [customerConversationLockRetry, setCustomerConversationLockRetry] = useState(0)
   const [apiOperatorAlert, setApiOperatorAlert] = useState<{ conversationId: string; customerName: string; userId: string } | null>(null)
   const [operatorChatQueueError, setOperatorChatQueueError] = useState('')
   const [operatorChatJoinError, setOperatorChatJoinError] = useState('')
@@ -2633,6 +2639,63 @@ function App() {
     return () => { active = false }
   }, [])
   useEffect(() => {
+    if (accountUser?.role !== 'CUSTOMER') {
+      activeCustomerConversationIdRef.current = null
+      setActiveCustomerConversationId(null)
+      setCustomerConversationLockChecking(false)
+      setCustomerConversationLockCheckedUserId(null)
+      setCustomerConversationLockError('')
+      return
+    }
+
+    let active = true
+    let requestPending = false
+    const checkCustomerConversation = async () => {
+      if (requestPending) return
+      requestPending = true
+      try {
+        const conversations = await apiRequest<Array<{ id: string; type: string; status: string }>>('/chat/conversations')
+        if (!active) return
+        const openSupportConversations = conversations.filter((conversation) => (
+          conversation.type === 'CUSTOMER_SUPPORT' && conversation.status !== 'CLOSED'
+        ))
+        const currentConversation = openSupportConversations.find((conversation) => (
+          conversation.id === activeCustomerConversationIdRef.current
+        )) ?? openSupportConversations[0]
+        const nextConversationId = currentConversation?.id ?? null
+        if (nextConversationId !== activeCustomerConversationIdRef.current) {
+          activeCustomerConversationIdRef.current = nextConversationId
+          setActiveCustomerConversationId(nextConversationId)
+          if (nextConversationId) {
+            setRequestedConversationId(nextConversationId)
+            setActivePage('گفتگوها')
+            setActiveNavState('حساب کاربری')
+          }
+        }
+        setCustomerConversationLockCheckedUserId(accountUser.id)
+        setCustomerConversationLockChecking(false)
+        setCustomerConversationLockError('')
+      } catch (error) {
+        if (!active) return
+        console.error('Could not verify the customer chat lock.', error)
+        setCustomerConversationLockCheckedUserId(accountUser.id)
+        setCustomerConversationLockChecking(false)
+        setCustomerConversationLockError(error instanceof Error
+          ? error.message
+          : 'وضعیت گفتگوی فعال از سرور دریافت نشد.')
+      } finally {
+        requestPending = false
+      }
+    }
+
+    void checkCustomerConversation()
+    const intervalId = window.setInterval(() => { void checkCustomerConversation() }, 5000)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+    }
+  }, [accountUser?.id, accountUser?.role, customerConversationLockRetry])
+  useEffect(() => {
     if (!accountUser || role !== 'operator' || accountUser.role !== 'OPERATOR') return
     const operatorUserId = accountUser.id
 
@@ -2672,11 +2735,23 @@ function App() {
       window.clearInterval(intervalId)
     }
   }, [accountUser, role])
+  const handleApiConversationOpened = (conversationId: string, status: string) => {
+    setRequestedConversationId(null)
+    if (accountUser?.role !== 'CUSTOMER' || status === 'CLOSED') return
+    activeCustomerConversationIdRef.current = conversationId
+    setActiveCustomerConversationId(conversationId)
+    setCustomerConversationLockError('')
+  }
   const openPaidOrderConversation = async (orderId: string): Promise<void> => {
-    const conversation = await apiRequest<{ id: string }>('/chat/conversations', {
+    const order = await apiRequest<{ parentOrderId: string | null }>(`/orders/${encodeURIComponent(orderId)}`)
+    const conversation = await apiRequest<{ id: string; status: string }>('/chat/conversations', {
       method: 'POST',
-      body: JSON.stringify({ orderId }),
+      body: JSON.stringify({ orderId: order.parentOrderId ?? orderId }),
     })
+    if (accountUser?.role === 'CUSTOMER' && conversation.status !== 'CLOSED') {
+      activeCustomerConversationIdRef.current = conversation.id
+      setActiveCustomerConversationId(conversation.id)
+    }
     setRequestedConversationId(conversation.id)
     setActivePage('گفتگوها')
     setActiveNavState('حساب کاربری')
@@ -2701,7 +2776,7 @@ function App() {
       setPaymentNotice(succeeded ? 'پرداخت توسط درگاه و سرور تأیید شد.' : paymentStatus === 'cancelled' || payment.status === 'FAILED'
         ? 'پرداخت تکمیل نشد یا توسط کاربر لغو شد؛ هیچ موفقیتی ثبت نشده است.'
         : 'وضعیت پرداخت در سرور تأیید نشده است؛ برای پیگیری دوباره تلاش کنید.')
-      if (succeeded && payment.purpose === 'ORDER' && payment.orderType === 'SERVICE') {
+      if (succeeded && payment.purpose === 'ORDER' && (payment.orderType === 'SERVICE' || payment.orderType === 'ADDITIONAL')) {
         if (!payment.orderId) {
           setPaymentNotice('پرداخت تأیید شد، اما شناسهٔ سفارش برای بازکردن گفتگوی اختصاصی دریافت نشد. سفارش را از بخش سفارشات پیگیری کنید.')
           setActivePage('سفارشات')
@@ -3672,10 +3747,18 @@ function App() {
 
   const toggleTheme = () => setTheme((current) => current === 'light' ? 'dark' : 'light')
 
+  const isCustomerChatLocked = accountUser?.role === 'CUSTOMER' && Boolean(activeCustomerConversationId)
+  const displayedActivePage = isCustomerChatLocked
+    ? 'گفتگوها'
+    : !colleagueChatSettings.enabled && activePage === 'چت همکاران' ? 'داشبورد' : activePage
   const contentTitle = activeNav === 'خانه' || activeNav === 'حساب کاربری'
-    ? (!colleagueChatSettings.enabled && activePage === 'چت همکاران' ? 'داشبورد' : activePage)
+    ? displayedActivePage
     : activeNav
-  const displayedActivePage = !colleagueChatSettings.enabled && activePage === 'چت همکاران' ? 'داشبورد' : activePage
+  const customerConversationLockGateVisible = accountUser?.role === 'CUSTOMER'
+    && !activeCustomerConversationId
+    && (customerConversationLockCheckedUserId !== accountUser.id || customerConversationLockChecking || Boolean(customerConversationLockError))
+  const isCustomerConversationLockCheckPending = accountUser?.role === 'CUSTOMER'
+    && customerConversationLockCheckedUserId !== accountUser.id
   const isServices = activeNav === 'خدمات' || activeNav === 'خدمات چاپ و تکثیر'
   const isCart = activeNav === 'سبد خرید'
   const isEmptyCart = isCart && cart.length === 0
@@ -3699,6 +3782,45 @@ function App() {
     </>
   )
 
+  useEffect(() => {
+    if (!customerConversationLockGateVisible) return
+    const panel = document.querySelector<HTMLElement>('.customer-chat-lock-panel')
+    if (!panel) return
+    const getFocusableElements = () => Array.from(panel.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter((element) => element.getClientRects().length > 0 && !element.hasAttribute('disabled'))
+    getFocusableElements()[0]?.focus()
+    const trapGateFocus = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const focusableElements = getFocusableElements()
+      if (!focusableElements.length) {
+        event.preventDefault()
+        panel.focus()
+        return
+      }
+      const first = focusableElements[0]
+      const last = focusableElements[focusableElements.length - 1]
+      const activeElement = document.activeElement
+      if (!panel.contains(activeElement)) {
+        event.preventDefault()
+        first?.focus()
+      } else if (event.shiftKey && activeElement === first) {
+        event.preventDefault()
+        last?.focus()
+      } else if (!event.shiftKey && activeElement === last) {
+        event.preventDefault()
+        first?.focus()
+      }
+    }
+    document.addEventListener('keydown', trapGateFocus, true)
+    return () => document.removeEventListener('keydown', trapGateFocus, true)
+  }, [customerConversationLockChecking, customerConversationLockGateVisible])
+
   if (loginState.pageOpen || (!accountUser && activeNav === 'حساب کاربری')) {
     return (
       <div className="app-shell login-shell" data-theme={theme} data-site-style={siteStyle} dir="rtl">
@@ -3719,6 +3841,23 @@ function App() {
 
   return (
     <div className={`app-shell ${isServices ? 'service-mode' : ''} ${isCart ? 'cart-mode' : ''} ${isEmptyCart ? 'empty-cart-mode' : ''}`} data-theme={theme} data-site-style={siteStyle} dir="rtl">
+      {customerConversationLockGateVisible && <div className="customer-chat-lock-backdrop" role="dialog" aria-modal="true" aria-labelledby="customer-chat-lock-title">
+        <section className="customer-chat-lock-panel" tabIndex={-1}>
+          <span className="customer-chat-lock-icon"><Icon name="chat" size={22} /></span>
+          <h2 id="customer-chat-lock-title">بررسی گفتگوی فعال</h2>
+          <p>{customerConversationLockChecking || isCustomerConversationLockCheckPending
+            ? 'در حال بررسی وضعیت گفتگوهای شما...'
+            : 'برای حفظ دسترسی گفتگوی فعال، ابتدا وضعیت آن از سرور بررسی شود.'}</p>
+          {customerConversationLockError && <p className="customer-chat-lock-error" role="alert">{customerConversationLockError}</p>}
+          <button type="button" disabled={customerConversationLockChecking || isCustomerConversationLockCheckPending} onClick={() => {
+            setCustomerConversationLockChecking(true)
+            setCustomerConversationLockError('')
+            setCustomerConversationLockRetry((retry) => retry + 1)
+          }}>
+            {customerConversationLockChecking || isCustomerConversationLockCheckPending ? 'در حال بررسی...' : 'تلاش دوباره'}
+          </button>
+        </section>
+      </div>}
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setActiveNav(isMobileApp ? 'خدمات' : 'خانه') }} aria-label={`کافی‌نت ایکس، ${isMobileApp ? 'خدمات' : 'خانه'}`}>
@@ -3919,12 +4058,12 @@ function App() {
             {activeNav !== 'خانه' && activeNav !== 'حساب کاربری' ? (
               <SectionPage section={activeNav} role={role} events={events} catalog={catalog} onOpenService={openEventService} onOpenContact={openSupportConversations} contactInfo={contactInfo} walletBalance={demoWalletBalance} />
             ) : displayedActivePage === 'داشبورد' && accountUser ? (
-              <ApiWorkspace key={accountUser.id} page="داشبورد" accountUser={accountUser} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={() => setRequestedConversationId(null)} />
+              <ApiWorkspace key={accountUser.id} page="داشبورد" accountUser={accountUser} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={handleApiConversationOpened} />
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} demoOrders={demoOrders} />
             ) : ['سفارشات', 'سفارشات چاپ', 'کیف پول', 'گفتگوها', 'کاربران', 'اپراتورها', 'مدیران'].includes(displayedActivePage)
               || displayedActivePage === 'چت همکاران' ? (
-              <ApiWorkspace key={accountUser!.id} page={displayedActivePage} accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={() => setRequestedConversationId(null)} />
+              <ApiWorkspace key={accountUser!.id} page={displayedActivePage} accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={handleApiConversationOpened} />
             ) : (
               <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={updateSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} operatorAlertOrderId={operatorAlertOrderId} onStopOperatorAlert={acknowledgeOperatorAlert} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onDeferDemoConversation={deferDemoConversation} onRateDemoConversation={submitDemoOperatorRating} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
             )}
