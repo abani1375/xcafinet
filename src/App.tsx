@@ -91,6 +91,7 @@ type FileSystemUsage = {
 type ServerStatusResponse = {
   sampledAt: string
   runtime: {
+    hostname: string
     nodeVersion: string
     platform: string
     architecture: string
@@ -123,6 +124,11 @@ type ServerStatusResponse = {
   }
   database: { ready: boolean; responseTimeMs: number | null }
   scope: string
+}
+type BandwidthSample = {
+  sampledAt: string
+  receiveBytesPerSecond: number
+  sendBytesPerSecond: number
 }
 type AppearanceTab = 'site' | 'header'
 type AppearanceStyleGroup = 'simple' | 'neumorphic'
@@ -12713,6 +12719,8 @@ function AdminSecurityDashboard() {
   const [serverError, setServerError] = useState('')
   const [serverRefreshing, setServerRefreshing] = useState(false)
   const [serverRefresh, setServerRefresh] = useState(0)
+  const [serverRoundTripMs, setServerRoundTripMs] = useState<number | null>(null)
+  const [bandwidthSamples, setBandwidthSamples] = useState<BandwidthSample[]>([])
   const serverRequestInFlight = useRef(false)
 
   useEffect(() => {
@@ -12736,19 +12744,33 @@ function AdminSecurityDashboard() {
     const refresh = async () => {
       if (serverRequestInFlight.current) return
       serverRequestInFlight.current = true
+      const requestStartedAt = performance.now()
       setServerRefreshing(true)
       try {
         const result = await apiRequest<ServerStatusResponse>('/admin/server-status')
         if (!active) return
         setServerStatus(result)
         setServerError('')
+        const receiveBytesPerSecond = result.network.receiveBytesPerSecond
+        const sendBytesPerSecond = result.network.sendBytesPerSecond
+        if (result.network.available && receiveBytesPerSecond !== null && sendBytesPerSecond !== null) {
+          const sample: BandwidthSample = {
+            sampledAt: result.sampledAt,
+            receiveBytesPerSecond,
+            sendBytesPerSecond,
+          }
+          setBandwidthSamples((samples) => [...samples, sample].slice(-60))
+        }
       } catch (error) {
         if (!active) return
         console.error('Could not load server resource metrics.', error)
         setServerError(error instanceof Error ? error.message : 'دریافت وضعیت سرور انجام نشد.')
       } finally {
         serverRequestInFlight.current = false
-        if (active) setServerRefreshing(false)
+        if (active) {
+          setServerRoundTripMs(Math.round(performance.now() - requestStartedAt))
+          setServerRefreshing(false)
+        }
       }
     }
     void refresh()
@@ -12790,6 +12812,40 @@ function AdminSecurityDashboard() {
   const pressureUnknown = pressureSamples.length === 0
   const serverOnline = serverStatus !== null && !serverError
   const apiConnectionLoading = !serverStatus && !serverError
+  const bandwidthMaximum = Math.max(1, ...bandwidthSamples.map((sample) => Math.max(sample.receiveBytesPerSecond, sample.sendBytesPerSecond)))
+  const bandwidthPath = (key: 'receiveBytesPerSecond' | 'sendBytesPerSecond') => bandwidthSamples
+    .map((sample, index) => {
+      const x = bandwidthSamples.length > 1 ? index / (bandwidthSamples.length - 1) * 640 : 0
+      const y = 148 - sample[key] / bandwidthMaximum * 120
+      return `${index === 0 ? 'M' : 'L'} ${x} ${y}`
+    })
+    .join(' ')
+  const receivedPath = bandwidthPath('receiveBytesPerSecond')
+  const sentPath = bandwidthPath('sendBytesPerSecond')
+  const formatServerTime = (value: string) => new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+  const resourceGauges = serverStatus ? [
+    {
+      id: 'cpu',
+      title: 'مصرف CPU',
+      usage: formatPercentValue(serverStatus.cpu.usagePercent),
+      label: formatSystemPercent(serverStatus.cpu.usagePercent),
+      details: `از ${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(serverStatus.cpu.effectiveCores)} هستهٔ مؤثر`,
+    },
+    {
+      id: 'memory',
+      title: 'مصرف حافظه',
+      usage: formatPercentValue(serverStatus.memory.usagePercent),
+      label: formatSystemPercent(serverStatus.memory.usagePercent),
+      details: `از ${formatSystemBytes(serverStatus.memory.totalBytes)} RAM`,
+    },
+    {
+      id: 'disk',
+      title: 'مصرف دیسک',
+      usage: formatPercentValue(serverStatus.storage.root.usagePercent),
+      label: formatSystemPercent(serverStatus.storage.root.usagePercent),
+      details: `از ${formatSystemBytes(serverStatus.storage.root.totalBytes)}`,
+    },
+  ] : []
 
   return (
     <section className="security-dashboard" aria-labelledby="admin-security-heading">
@@ -12919,68 +12975,128 @@ function AdminSecurityDashboard() {
             <div className="panel security-loading-state" role="status">در حال دریافت اطلاعات منابع از سرور...</div>
           ) : serverStatus ? (
             <>
-              <div className="security-resource-grid">
-                <article className="panel security-resource-card">
-                  <div className="security-resource-heading"><span className="metric-icon purple"><Icon name="chart" size={17} /></span><span>پردازنده (CPU)</span></div>
-                  <strong>{formatSystemPercent(serverStatus.cpu.usagePercent)}</strong>
-                  <div className="security-resource-progress"><i className={serverStatus.cpu.usagePercent !== null && serverStatus.cpu.usagePercent >= 85 ? 'high' : ''} style={{ width: `${formatPercentValue(serverStatus.cpu.usagePercent) ?? 0}%` }} /></div>
-                  <p>{new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(serverStatus.cpu.effectiveCores)} هستهٔ مؤثر از {new Intl.NumberFormat('fa-IR').format(serverStatus.cpu.availableCores)} هستهٔ در دسترس</p>
-                  <small>بار سیستم در ۱ / ۵ / ۱۵ دقیقه: {loadAverage.map((value) => new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(value)).join(' / ') || 'نامشخص'}</small>
+              <div className="security-server-capacity-grid">
+                <article className="panel security-server-capacity-card">
+                  <span className="metric-icon purple"><Icon name="chart" size={18} /></span>
+                  <div><strong>{new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(serverStatus.cpu.effectiveCores)} vCPU</strong><small>هستهٔ مؤثر در کانتینر</small></div>
                 </article>
-                <article className="panel security-resource-card">
-                  <div className="security-resource-heading"><span className="metric-icon blue"><Icon name="grid" size={17} /></span><span>حافظه (RAM)</span></div>
-                  <strong>{formatSystemPercent(serverStatus.memory.usagePercent)}</strong>
-                  <div className="security-resource-progress"><i className={serverStatus.memory.usagePercent !== null && serverStatus.memory.usagePercent >= 90 ? 'high' : ''} style={{ width: `${formatPercentValue(serverStatus.memory.usagePercent) ?? 0}%` }} /></div>
-                  <p>{formatSystemBytes(serverStatus.memory.usedBytes)} از {formatSystemBytes(serverStatus.memory.totalBytes)} · آزاد {formatSystemBytes(serverStatus.memory.availableBytes)}</p>
-                  <small>مصرف فرایند API: RSS {formatSystemBytes(serverStatus.memory.processRssBytes)} · Heap {formatSystemBytes(serverStatus.memory.processHeapUsedBytes)} از {formatSystemBytes(serverStatus.memory.processHeapTotalBytes)}</small>
+                <article className="panel security-server-capacity-card">
+                  <span className="metric-icon blue"><Icon name="grid" size={18} /></span>
+                  <div><strong>{formatSystemBytes(serverStatus.memory.totalBytes)} RAM</strong><small>{serverStatus.memory.source === 'cgroup' ? 'سقف حافظهٔ کانتینر' : 'حافظهٔ قابل مشاهده'}</small></div>
                 </article>
-                <article className="panel security-resource-card">
-                  <div className="security-resource-heading"><span className="metric-icon orange"><Icon name="wallet" size={17} /></span><span>دیسک سیستم</span></div>
-                  <strong>{formatSystemPercent(serverStatus.storage.root.usagePercent)}</strong>
-                  <div className="security-resource-progress"><i className={serverStatus.storage.root.usagePercent !== null && serverStatus.storage.root.usagePercent >= 92 ? 'high' : ''} style={{ width: `${formatPercentValue(serverStatus.storage.root.usagePercent) ?? 0}%` }} /></div>
-                  <p>{formatSystemBytes(serverStatus.storage.root.usedBytes)} مصرف‌شده از {formatSystemBytes(serverStatus.storage.root.totalBytes)}</p>
-                  <small>فضای قابل استفاده: {formatSystemBytes(serverStatus.storage.root.availableBytes)}</small>
+                <article className="panel security-server-capacity-card">
+                  <span className="metric-icon orange"><Icon name="wallet" size={18} /></span>
+                  <div><strong>{formatSystemBytes(serverStatus.storage.root.totalBytes)}</strong><small>سیستم‌فایل اصلی قابل مشاهده</small></div>
                 </article>
-                <article className="panel security-resource-card">
-                  <div className="security-resource-heading"><span className="metric-icon mint"><Icon name="arrow" size={17} /></span><span>ترافیک شبکه</span></div>
-                  <strong className="security-network-rate">{serverStatus.network.available ? formatSystemRate(serverStatus.network.receiveBytesPerSecond) : 'نامشخص'}</strong>
-                  <div className="security-network-details">
-                    <span>دریافت: {formatSystemBytes(serverStatus.network.receivedBytes)}</span>
-                    <span>ارسال: {formatSystemBytes(serverStatus.network.sentBytes)}</span>
+                <article className="panel security-server-capacity-card">
+                  <span className="metric-icon mint"><Icon name="arrow" size={18} /></span>
+                  <div>
+                    <strong>{serverStatus.network.available
+                      ? formatSystemRate(
+                        serverStatus.network.receiveBytesPerSecond !== null && serverStatus.network.sendBytesPerSecond !== null
+                          ? serverStatus.network.receiveBytesPerSecond + serverStatus.network.sendBytesPerSecond
+                          : null,
+                      )
+                      : 'نامشخص'}</strong>
+                    <small>سرعت دریافت و ارسال فعلی</small>
                   </div>
-                  <p>ارسال لحظه‌ای: {serverStatus.network.available ? formatSystemRate(serverStatus.network.sendBytesPerSecond) : 'نامشخص'}</p>
-                  <small>{serverStatus.network.available ? 'شمارنده‌های رابط‌های شبکهٔ کانتینر' : 'شمارندهٔ شبکه در محیط اجرا در دسترس نیست'}</small>
                 </article>
               </div>
 
-              <div className="security-server-detail-grid">
-                <section className="panel security-server-detail-panel">
-                  <div className="site-traffic-panel-heading">
-                    <div><h3>وضعیت سرویس‌ها</h3><p>زمان فعالیت و اتصال اجزای اصلی</p></div>
+              <div className="security-server-main-grid">
+                <section className="panel security-server-overview">
+                  <div className="security-server-section-heading">
+                    <h3>نمای کلی سرور</h3>
+                    <span className={`security-server-running ${serverOnline ? '' : 'offline'}`}><i />{serverOnline ? 'فعال' : 'قطع'}</span>
                   </div>
-                  <div className="security-server-facts">
-                    <div><span>پایگاه داده</span><strong className={serverStatus.database.ready ? 'good' : 'warning'}>{serverStatus.database.ready ? `متصل · ${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(serverStatus.database.responseTimeMs ?? 0)} میلی‌ثانیه` : 'در دسترس نیست'}</strong></div>
-                    <div><span>فعالیت سرور</span><strong>{formatSystemDuration(serverStatus.runtime.hostUptimeSeconds)}</strong></div>
-                    <div><span>فعالیت فرایند API</span><strong>{formatSystemDuration(serverStatus.runtime.processUptimeSeconds)}</strong></div>
-                    <div><span>سیستم‌عامل / معماری</span><strong dir="ltr">{serverStatus.runtime.platform} · {serverStatus.runtime.architecture}</strong></div>
-                    <div><span>نسخهٔ Node.js</span><strong dir="ltr">{serverStatus.runtime.nodeVersion}</strong></div>
-                    <div><span>محل داده</span><strong>{serverStatus.memory.source === 'cgroup' ? 'محدودهٔ کانتینر (cgroup)' : 'حافظهٔ سیستم در دسترس کانتینر'}</strong></div>
+                  <div className="security-server-overview-list">
+                    <div><span>شناسهٔ کانتینر API</span><strong dir="ltr">{serverStatus.runtime.hostname}</strong></div>
+                    <div><span>سیستم‌عامل</span><strong dir="ltr">{serverStatus.runtime.platform} · {serverStatus.runtime.architecture}</strong></div>
+                    <div><span>محدودهٔ پایش</span><strong>{serverStatus.memory.source === 'cgroup' ? 'منابع محدودشدهٔ کانتینر' : 'منابع قابل مشاهدهٔ کانتینر'}</strong></div>
+                    <div><span>مدت فعالیت میزبان</span><strong>{formatSystemDuration(serverStatus.runtime.hostUptimeSeconds)}</strong></div>
                   </div>
                 </section>
 
-                <section className="panel security-server-detail-panel">
-                  <div className="site-traffic-panel-heading">
-                    <div><h3>فضای ذخیره‌سازی</h3><p>ظرفیت mount اصلی و پوشهٔ بارگذاری فایل‌ها</p></div>
+                <section className="panel security-server-resource-panel">
+                  <div className="security-server-section-heading">
+                    <div><h3>مصرف منابع</h3><p>نمونهٔ زنده از پردازنده، حافظه و دیسک</p></div>
+                    <span className="security-server-live-select"><i /> زنده · ۵ ثانیه</span>
                   </div>
-                  {([
-                    { id: 'root', label: 'سیستم‌فایل اصلی', usage: serverStatus.storage.root },
-                    { id: 'uploads', label: 'ذخیره‌سازی فایل‌ها', usage: serverStatus.storage.uploads },
-                  ]).map(({ id, label, usage }) => (
-                    <div className="security-storage-row" key={id}>
-                      <div><strong>{label}</strong><span>{usage.available ? `${formatSystemBytes(usage.usedBytes)} مصرف‌شده از ${formatSystemBytes(usage.totalBytes)}` : 'اطلاعات این مسیر در محیط اجرا در دسترس نیست'}</span></div>
-                      {usage.available && <span className="security-state-pill">{formatSystemPercent(usage.usagePercent)}</span>}
+                  <div className="security-server-gauges">
+                    {resourceGauges.map((resource) => (
+                      <article className={`security-server-gauge ${resource.id}`} key={resource.id}>
+                        <span>{resource.title}</span>
+                        <div
+                          className="security-server-gauge-ring"
+                          role="meter"
+                          aria-label={resource.title}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={resource.usage ?? undefined}
+                          style={{
+                            background: resource.usage === null
+                              ? 'var(--nm-border)'
+                              : `conic-gradient(var(--nm-accent) ${resource.usage}%, var(--nm-border) 0)`,
+                          }}
+                        >
+                          <div><strong>{resource.label}</strong><small>{resource.details}</small></div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              <div className="security-server-bottom-grid">
+                <section className="panel security-server-bandwidth-panel">
+                  <div className="security-server-section-heading">
+                    <div><h3>ترافیک شبکه</h3><p>نرخ دریافت و ارسال در ۵ دقیقهٔ اخیر</p></div>
+                    <span className="security-server-live-select"><i /> نمونه‌گیری زنده</span>
+                  </div>
+                  {bandwidthSamples.length > 1 ? (
+                    <div className="security-server-bandwidth-chart">
+                      <div className="security-server-chart-y-labels">
+                        <span>{formatSystemRate(bandwidthMaximum)}</span>
+                        <span>{formatSystemRate(bandwidthMaximum / 2)}</span>
+                        <span>۰</span>
+                      </div>
+                      <svg viewBox="0 0 640 170" preserveAspectRatio="none" role="img" aria-label="نمودار زندهٔ دریافت و ارسال شبکه">
+                        <defs><linearGradient id="securityBandwidthFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--nm-accent)" stopOpacity=".25" /><stop offset="100%" stopColor="var(--nm-accent)" stopOpacity="0" /></linearGradient></defs>
+                        <path className="security-server-chart-grid" d="M0 25H640M0 85H640M0 145H640" />
+                        {bandwidthSamples.some((sample) => sample.receiveBytesPerSecond > 0) && <path className="security-server-chart-fill" d={`${receivedPath} L 640 155 L 0 155 Z`} />}
+                        <path className="security-server-chart-line receive" d={receivedPath} />
+                        <path className="security-server-chart-line send" d={sentPath} />
+                      </svg>
                     </div>
-                  ))}
+                  ) : (
+                    <div className="security-server-bandwidth-empty" role="status">برای ترسیم نمودار، منتظر نمونه‌های بعدی ترافیک هستیم.</div>
+                  )}
+                  <div className="security-server-chart-time"><span>{bandwidthSamples[0] ? formatServerTime(bandwidthSamples[0].sampledAt) : '—'}</span><span>اکنون</span></div>
+                  <div className="security-server-bandwidth-legend"><span><i className="receive" />دریافت</span><span><i className="send" />ارسال</span></div>
+                  <div className="security-server-bandwidth-totals">
+                    <div><span>دریافت تجمعی</span><strong>{formatSystemBytes(serverStatus.network.receivedBytes)}</strong></div>
+                    <div><span>ارسال تجمعی</span><strong>{formatSystemBytes(serverStatus.network.sentBytes)}</strong></div>
+                    <div><span>جمع ترافیک</span><strong>{formatSystemBytes(
+                      serverStatus.network.receivedBytes !== null && serverStatus.network.sentBytes !== null
+                        ? serverStatus.network.receivedBytes + serverStatus.network.sentBytes
+                        : null,
+                    )}</strong></div>
+                  </div>
+                  <p className="security-scope-note">شمارنده‌ها مربوط به فضای شبکهٔ کانتینر هستند؛ نمودار نرخ زنده است و آمار ماهانه یا سقف پهنای‌باند را نشان نمی‌دهد.</p>
+                </section>
+
+                <section className="panel security-server-status-panel">
+                  <div className="security-server-section-heading"><div><h3>وضعیت سرویس‌ها</h3><p>سلامت اجزای قابل بررسی</p></div></div>
+                  <div className="security-server-status-list">
+                    <div><span><i className={serverOnline ? '' : 'offline'} />وضعیت سرور</span><strong className={serverOnline ? 'good' : 'warning'}>{serverOnline ? 'آنلاین' : 'آفلاین'}</strong></div>
+                    <div><span><i className={serverStatus.database.ready ? '' : 'offline'} />پایگاه داده</span><strong className={serverStatus.database.ready ? 'good' : 'warning'}>{serverStatus.database.ready ? 'متصل' : 'در دسترس نیست'}</strong></div>
+                    <div><span><i />پاسخ API</span><strong>{serverRoundTripMs === null ? 'در حال نمونه‌گیری' : `${new Intl.NumberFormat('fa-IR').format(serverRoundTripMs)} میلی‌ثانیه`}</strong></div>
+                    <div><span><i className={serverStatus.database.ready ? '' : 'offline'} />پاسخ پایگاه داده</span><strong>{serverStatus.database.ready ? `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(serverStatus.database.responseTimeMs ?? 0)} میلی‌ثانیه` : 'نامشخص'}</strong></div>
+                    <div><span><i />بار سیستم ۱ / ۵ / ۱۵ دقیقه</span><strong dir="ltr">{loadAverage.map((value) => new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(value)).join(' / ') || 'نامشخص'}</strong></div>
+                    <div><span><i />فعالیت فرایند API</span><strong>{formatSystemDuration(serverStatus.runtime.processUptimeSeconds)}</strong></div>
+                    <div><span><i />فضای فایل‌های بارگذاری</span><strong>{serverStatus.storage.uploads.available ? `${formatSystemPercent(serverStatus.storage.uploads.usagePercent)} · ${formatSystemBytes(serverStatus.storage.uploads.availableBytes)} آزاد` : 'نامشخص'}</strong></div>
+                    <div><span><i />نسخهٔ Node.js</span><strong dir="ltr">{serverStatus.runtime.nodeVersion}</strong></div>
+                  </div>
                   <p className="security-scope-note">{serverStatus.scope}</p>
                 </section>
               </div>

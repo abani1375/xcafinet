@@ -1,5 +1,5 @@
 import { readFile, statfs } from 'node:fs/promises'
-import { availableParallelism, freemem, loadavg, platform, release, totalmem, uptime } from 'node:os'
+import { availableParallelism, freemem, hostname, loadavg, platform, release, totalmem, uptime } from 'node:os'
 import { resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { UserRole } from '@prisma/client'
@@ -276,6 +276,7 @@ export function registerSystemStatusRoutes(app: FastifyInstance, config: AppConf
     return {
       sampledAt: new Date(sampledAt).toISOString(),
       runtime: {
+        hostname: hostname(),
         nodeVersion: process.version,
         platform: `${platform()} ${release()}`,
         architecture: process.arch,
