@@ -48,6 +48,7 @@ type Conversation = {
   id: string
   type: 'CUSTOMER_SUPPORT' | 'COLLEAGUE' | 'ADMIN_PRIVATE'
   status: 'OPEN' | 'DEFERRED' | 'CLOSED'
+  operatorId: string | null
   orderId?: string | null
   order?: { id: string; orderNumber: string; status: ApiOrderStatus } | null
   createdAt: string
@@ -197,6 +198,8 @@ export default function ApiWorkspace({
   search = '',
   onNavigate,
   onProfileUpdated,
+  requestedConversationId = null,
+  onConversationOpened,
 }: {
   page: string
   accountUser: AccountUser
@@ -204,6 +207,8 @@ export default function ApiWorkspace({
   search?: string
   onNavigate: (page: string) => void
   onProfileUpdated: (profile: Pick<Profile, 'fullName' | 'phone' | 'email'>) => void
+  requestedConversationId?: string | null
+  onConversationOpened?: () => void
 }) {
   const [error, setError] = useState('')
   const errorMessageRef = useRef<HTMLParagraphElement>(null)
@@ -217,6 +222,7 @@ export default function ApiWorkspace({
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [queue, setQueue] = useState<Conversation[]>([])
   const [selectedConversationId, setSelectedConversationId] = useState('')
+  const requestedConversationLookupRef = useRef('')
   const [conversationFilter, setConversationFilter] = useState<Conversation['status']>('OPEN')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -238,7 +244,7 @@ export default function ApiWorkspace({
   const [chartDays] = useState(recentTehranDateKeys)
   const [selectedOrderForChat, setSelectedOrderForChat] = useState('')
   const [participantIds, setParticipantIds] = useState<string[]>([])
-  const [newOperator, setNewOperator] = useState({ fullName: '', phone: '' })
+  const [newOperator, setNewOperator] = useState({ fullName: '', phone: '', email: '' })
   const [operatorDialogOpen, setOperatorDialogOpen] = useState(false)
   const [rejectionReasons, setRejectionReasons] = useState<Record<string, string>>({})
   const actualRole = accountUser.role
@@ -322,6 +328,25 @@ export default function ApiWorkspace({
     }
   }, [isOperator])
 
+  useEffect(() => {
+    if (!requestedConversationId || page !== 'گفتگوها') {
+      requestedConversationLookupRef.current = ''
+      return
+    }
+    if (requestedConversationLookupRef.current !== requestedConversationId) {
+      requestedConversationLookupRef.current = requestedConversationId
+      void reloadConversations().catch((cause) => {
+        console.error('Could not reload conversations after opening a requested conversation.', cause)
+        setError(messageOf(cause, 'تازه‌سازی گفتگوها انجام نشد.'))
+      })
+    }
+    if (!conversations.some((conversation) => conversation.id === requestedConversationId)) return
+
+    setSelectedConversationId(requestedConversationId)
+    onConversationOpened?.()
+    requestedConversationLookupRef.current = ''
+  }, [conversations, onConversationOpened, page, reloadConversations, requestedConversationId])
+
   const reloadWallet = useCallback(async () => {
     const [summary, transactionPage, ownWithdrawals] = await Promise.all([
       apiRequest<WalletSummary>('/wallet'),
@@ -381,6 +406,17 @@ export default function ApiWorkspace({
     void load()
     return () => { active = false }
   }, [accountUser.id, isAdmin, page, reloadConversations, reloadOrders, reloadWallet])
+
+  useEffect(() => {
+    if (page !== 'گفتگوها' && page !== 'چت همکاران') return
+    const intervalId = window.setInterval(() => {
+      void reloadConversations().catch((cause) => {
+        console.error('Could not refresh conversations.', cause)
+        setError(messageOf(cause, 'تازه‌سازی گفتگوها انجام نشد.'))
+      })
+    }, 5000)
+    return () => window.clearInterval(intervalId)
+  }, [page, reloadConversations])
 
   useEffect(() => {
     if (!selectedConversationId || (page !== 'گفتگوها' && page !== 'چت همکاران')) {
@@ -669,11 +705,20 @@ export default function ApiWorkspace({
     event.preventDefault()
     setError('')
     try {
-      await apiRequest('/admin/operators', { method: 'POST', body: JSON.stringify(newOperator) })
-      setNewOperator({ fullName: '', phone: '' })
+      await apiRequest('/admin/operators', {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName: newOperator.fullName,
+          phone: newOperator.phone,
+          ...(newOperator.email.trim() ? { email: newOperator.email.trim() } : {}),
+        }),
+      })
+      setNewOperator({ fullName: '', phone: '', email: '' })
       const result = await apiRequest<ApiPageResponse<AdminUser>>('/admin/users?role=OPERATOR&page=1&pageSize=100')
       setAdminUsers(result.items)
-      setNotice('حساب اپراتور ساخته شد؛ ورود او پس از تأیید شمارهٔ تلفن انجام می‌شود.')
+      setNotice(newOperator.email.trim()
+        ? 'حساب اپراتور ساخته شد؛ او می‌تواند با شمارهٔ همراه یا ایمیل ثبت‌شده و کد تأیید وارد شود.'
+        : 'حساب اپراتور ساخته شد؛ ورود او پس از تأیید شمارهٔ تلفن انجام می‌شود.')
       setOperatorDialogOpen(false)
     } catch (cause) {
       console.error('Could not create an operator account.', cause)
@@ -782,6 +827,9 @@ export default function ApiWorkspace({
     const otherParticipant = selectedConversation?.participants?.find((participant) => participant.userId !== accountUser.id)?.user
     const displayName = otherParticipant?.fullName
       || (selectedConversation?.type === 'COLLEAGUE' ? 'گفتگوی همکاران' : selectedConversation?.order?.orderNumber || 'پشتیبانی')
+    const waitingForOperator = isCustomer
+      && selectedConversation?.type === 'CUSTOMER_SUPPORT'
+      && !selectedConversation.operatorId
     return (
       <section className={`demo-chat-main colleague-chat-main ${className}`} aria-label="گفتگو">
         {selectedConversation ? <>
@@ -794,6 +842,12 @@ export default function ApiWorkspace({
           </header>
           <div className="demo-chat-message-area" aria-live="polite">
             <div className="demo-chat-day-separator"><span>{selectedConversation.order?.orderNumber || displayName}</span></div>
+            {isCustomer && selectedConversation.type === 'CUSTOMER_SUPPORT' && (
+              <div className={`api-chat-operator-status ${waitingForOperator ? 'is-waiting' : 'is-connected'}`} role="status">
+                <strong>{waitingForOperator ? 'در حال اتصال به اپراتور' : 'اپراتور به گفتگو پیوست'}</strong>
+                <span>{waitingForOperator ? 'لطفاً تا پاسخ‌گویی اپراتور منتظر بمانید.' : 'گفتگو فعال است؛ می‌توانید پیام خود را ارسال کنید.'}</span>
+              </div>
+            )}
             {messages.length ? messages.map((message) => {
               const isMine = message.senderId === accountUser.id
               const bubble = <article className={`demo-chat-bubble ${selectedConversation.type === 'COLLEAGUE' ? 'colleague-chat-message' : ''} ${isMine ? 'mine' : ''}`} key={message.id}>
@@ -815,10 +869,10 @@ export default function ApiWorkspace({
           </div>
           {error && <p className="colleague-chat-error" role="alert">{error}</p>}
           {selectedConversation.status !== 'CLOSED' && <form className="demo-chat-composer" onSubmit={(event) => void sendMessage(event)}>
-            <input ref={setMessageFileInput} className="demo-chat-file-input" type="file" multiple aria-label="انتخاب فایل برای ارسال" onChange={(event: ChangeEvent<HTMLInputElement>) => setMessageFiles(Array.from(event.currentTarget.files ?? []).slice(0, 5))} />
-            <button type="button" className="demo-chat-attach" aria-label="افزودن فایل" title="افزودن فایل" onClick={() => messageFileInput?.click()}><Icon name="paperclip" size={20} /></button>
-            <input aria-label="متن پیام" value={messageText} onChange={(event) => setMessageText(event.target.value)} placeholder="پیام خود را بنویسید…" />
-            <button className="demo-chat-send" type="submit" disabled={!messageText.trim() && messageFiles.length === 0} aria-label="ارسال پیام"><Icon name="send" size={18} /></button>
+            <input ref={setMessageFileInput} className="demo-chat-file-input" type="file" multiple aria-label="انتخاب فایل برای ارسال" disabled={waitingForOperator} onChange={(event: ChangeEvent<HTMLInputElement>) => setMessageFiles(Array.from(event.currentTarget.files ?? []).slice(0, 5))} />
+            <button type="button" className="demo-chat-attach" aria-label="افزودن فایل" title="افزودن فایل" disabled={waitingForOperator} onClick={() => messageFileInput?.click()}><Icon name="paperclip" size={20} /></button>
+            <input aria-label="متن پیام" value={messageText} onChange={(event) => setMessageText(event.target.value)} placeholder={waitingForOperator ? 'پس از اتصال اپراتور پیام ارسال کنید' : 'پیام خود را بنویسید…'} disabled={waitingForOperator} />
+            <button className="demo-chat-send" type="submit" disabled={waitingForOperator || (!messageText.trim() && messageFiles.length === 0)} aria-label="ارسال پیام"><Icon name="send" size={18} /></button>
             {messageFiles.length > 0 && <span className="api-chat-files">{messageFiles.map((file) => file.name).join('، ')}</span>}
           </form>}
         </> : <p className="demo-chat-empty">برای دیدن پیام‌ها یک گفتگو را انتخاب کنید.</p>}
@@ -1215,6 +1269,7 @@ export default function ApiWorkspace({
               <form className="create-user-form" onSubmit={(event) => void createOperator(event)}>
                 <label className="settings-field"><span>نام و نام خانوادگی</span><input autoFocus autoComplete="name" value={newOperator.fullName} onChange={(event) => setNewOperator((current) => ({ ...current, fullName: event.target.value }))} required maxLength={120} /></label>
                 <label className="settings-field"><span>شماره همراه</span><input type="tel" inputMode="tel" autoComplete="tel" value={newOperator.phone} onChange={(event) => setNewOperator((current) => ({ ...current, phone: event.target.value }))} required maxLength={24} /></label>
+                <label className="settings-field"><span>ایمیل (اختیاری)</span><input type="email" inputMode="email" autoComplete="email" value={newOperator.email} onChange={(event) => setNewOperator((current) => ({ ...current, email: event.target.value }))} maxLength={254} /></label>
                 {error && <p className="user-form-error" role="alert">{error}</p>}
                 <div className="user-form-actions"><button type="submit" className="primary-button"><Icon name="plus" size={16} />ثبت اپراتور</button><button type="button" className="user-form-cancel" onClick={() => setOperatorDialogOpen(false)}>انصراف</button></div>
               </form>
@@ -1235,11 +1290,12 @@ export default function ApiWorkspace({
             ) : (
               <div className="table-scroll">
                 <table className="admin-people-table">
-                  <thead><tr><th>نام و نام خانوادگی</th><th>شماره همراه</th><th>کد ملی</th><th>تاریخ تولد</th><th>جنسیت</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                  <thead><tr><th>نام و نام خانوادگی</th><th>شماره همراه</th><th>ایمیل</th><th>کد ملی</th><th>تاریخ تولد</th><th>جنسیت</th><th>وضعیت</th><th>عملیات</th></tr></thead>
                   <tbody>{matchingAdminUsers.map((user) => (
                     <tr key={user.id}>
                       <td>{user.fullName || '—'}</td>
                       <td dir="ltr">{user.phone || '—'}</td>
+                      <td dir="ltr">{user.email || '—'}</td>
                       <td>—</td>
                       <td>—</td>
                       <td>—</td>

@@ -14,6 +14,10 @@ type PersianDatePickerProps = Omit<CalendarProps, 'onChange'> & DatePickerProps
 const DatePicker = (DatePickerModule as unknown as { default: ForwardRefExoticComponent<PersianDatePickerProps & RefAttributes<DatePickerRef>> }).default
 
 type Role = 'user' | 'operator' | 'admin'
+type OperatorQueueConversation = {
+  id: string
+  participants: Array<{ user: { role: string; fullName: string | null } }>
+}
 type LoginState = { pageOpen: boolean }
 type ServiceView = 'categories' | 'all'
 type Theme = 'light' | 'dark'
@@ -2490,6 +2494,9 @@ function App() {
   const demoWalletBalance = demoOrders.reduce((balance, order) => balance + (order.refundAmount ?? 0), demoWalletInitialBalance)
   const [activeDemoOrderId, setActiveDemoOrderId] = useState<string | null>(null)
   const [operatorAlertOrderId, setOperatorAlertOrderId] = useState<string | null>(null)
+  const [requestedConversationId, setRequestedConversationId] = useState<string | null>(null)
+  const [apiOperatorAlert, setApiOperatorAlert] = useState<{ conversationId: string; customerName: string; userId: string } | null>(null)
+  const [operatorChatQueueError, setOperatorChatQueueError] = useState('')
   const [requestedServiceId, setRequestedServiceId] = useState<string | null>(null)
   const [cartNotice, setCartNotice] = useState('')
   const [activePage, setActivePage] = useState('داشبورد')
@@ -2624,6 +2631,51 @@ function App() {
     return () => { active = false }
   }, [])
   useEffect(() => {
+    if (!accountUser || role !== 'operator' || accountUser.role !== 'OPERATOR') return
+    const operatorUserId = accountUser.id
+
+    let active = true
+    const checkOperatorChatQueue = async () => {
+      try {
+        const queue = await apiRequest<OperatorQueueConversation[]>('/operator/chat/queue')
+        if (!active) return
+        setOperatorChatQueueError('')
+        const incoming = queue[0]
+        if (!incoming) {
+          setApiOperatorAlert((current) => current?.userId === operatorUserId ? null : current)
+          return
+        }
+
+        const customerName = incoming.participants.find((participant) => participant.user.role === 'CUSTOMER')?.user.fullName?.trim() || 'کاربر'
+        setApiOperatorAlert((current) => current?.userId === operatorUserId && queue.some((conversation) => conversation.id === current.conversationId)
+          ? current
+          : { conversationId: incoming.id, customerName, userId: operatorUserId })
+        setActivePage('گفتگوها')
+        setActiveNavState('حساب کاربری')
+      } catch (error) {
+        if (!active) return
+        console.error('Could not check the operator chat queue.', error)
+        setOperatorChatQueueError(error instanceof Error ? error.message : 'دریافت گفتگوهای تازه از سرور انجام نشد.')
+      }
+    }
+
+    void checkOperatorChatQueue()
+    const intervalId = window.setInterval(() => { void checkOperatorChatQueue() }, 5000)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+    }
+  }, [accountUser, role])
+  const openPaidOrderConversation = async (orderId: string): Promise<void> => {
+    const conversation = await apiRequest<{ id: string }>('/chat/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ orderId }),
+    })
+    setRequestedConversationId(conversation.id)
+    setActivePage('گفتگوها')
+    setActiveNavState('حساب کاربری')
+  }
+  useEffect(() => {
     if (paymentReturnHandled.current) return
     const url = new URL(window.location.href)
     const paymentStatus = url.searchParams.get('paymentStatus')
@@ -2633,13 +2685,35 @@ function App() {
     url.searchParams.delete('paymentStatus')
     url.searchParams.delete('paymentId')
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
-    void apiRequest<{ status: 'PENDING' | 'SUCCEEDED' | 'FAILED'; purpose: 'ORDER' | 'WALLET_TOP_UP' }>(`/payments/${encodeURIComponent(paymentId)}`).then((payment) => {
+    void apiRequest<{
+      status: 'PENDING' | 'SUCCEEDED' | 'FAILED'
+      purpose: 'ORDER' | 'WALLET_TOP_UP'
+      orderId: string | null
+      orderType: 'SERVICE' | 'PRINT' | 'ADDITIONAL' | null
+    }>(`/payments/${encodeURIComponent(paymentId)}`).then(async (payment) => {
       const succeeded = payment.status === 'SUCCEEDED' && paymentStatus === 'succeeded'
       setPaymentNotice(succeeded ? 'پرداخت توسط درگاه و سرور تأیید شد.' : paymentStatus === 'cancelled' || payment.status === 'FAILED'
         ? 'پرداخت تکمیل نشد یا توسط کاربر لغو شد؛ هیچ موفقیتی ثبت نشده است.'
         : 'وضعیت پرداخت در سرور تأیید نشده است؛ برای پیگیری دوباره تلاش کنید.')
+      if (succeeded && payment.purpose === 'ORDER' && payment.orderType === 'SERVICE') {
+        if (!payment.orderId) {
+          setPaymentNotice('پرداخت تأیید شد، اما شناسهٔ سفارش برای بازکردن گفتگوی اختصاصی دریافت نشد. سفارش را از بخش سفارشات پیگیری کنید.')
+          setActivePage('سفارشات')
+          setActiveNavState('حساب کاربری')
+          return
+        }
+        try {
+          await openPaidOrderConversation(payment.orderId)
+        } catch (error) {
+          console.error('Payment succeeded, but the service conversation could not be opened.', error)
+          setPaymentNotice('پرداخت تأیید شد، اما بازکردن گفتگوی اختصاصی انجام نشد. سفارش را از بخش سفارشات پیگیری کنید.')
+          setActivePage('سفارشات')
+          setActiveNavState('حساب کاربری')
+        }
+        return
+      }
       setActivePage(payment.purpose === 'WALLET_TOP_UP' ? 'کیف پول' : payment.purpose === 'ORDER' ? 'سفارشات' : 'داشبورد')
-      setActiveNav('حساب کاربری')
+      setActiveNavState('حساب کاربری')
     }).catch((error: unknown) => {
       console.error('Could not verify the payment return with the API.', error)
       setPaymentNotice(error instanceof Error ? `بازگشت از درگاه دریافت شد، اما بررسی پرداخت انجام نشد: ${error.message}` : 'بررسی پرداخت از سرور انجام نشد.')
@@ -3218,7 +3292,7 @@ function App() {
         return
       }
 
-      await apiRequest('/orders', {
+      const order = await apiRequest<{ id: string }>('/orders', {
         method: 'POST',
         body: JSON.stringify({
           paymentMethod: 'WALLET',
@@ -3226,11 +3300,17 @@ function App() {
         }),
       })
       setCart([])
-      setActivePage('سفارشات')
-      setActiveNav('حساب کاربری')
       void apiRequest<{ balanceRial: string }>('/wallet').then((wallet) => setApiWalletBalance(Number(wallet.balanceRial))).catch((error: unknown) => {
         console.error('Could not refresh wallet after a service order.', error)
       })
+      try {
+        await openPaidOrderConversation(order.id)
+      } catch (error) {
+        console.error('Wallet payment succeeded, but the service conversation could not be opened.', error)
+        setPaymentNotice('پرداخت با کیف پول ثبت شد، اما بازکردن گفتگوی اختصاصی انجام نشد. سفارش را از بخش سفارشات پیگیری کنید.')
+        setActivePage('سفارشات')
+        setActiveNavState('حساب کاربری')
+      }
     } catch (error) {
       console.error('Could not complete the service checkout through the API.', error)
       throw error
@@ -3305,6 +3385,29 @@ function App() {
 
     setOperatorAlertOrderId(null)
     return true
+  }
+
+  const acknowledgeApiOperatorAlert = async (): Promise<boolean> => {
+    if (!apiOperatorAlert || apiOperatorAlert.userId !== accountUser?.id) {
+      console.error('Could not acknowledge an API operator alert without an active conversation.')
+      return false
+    }
+    const alert = apiOperatorAlert
+    try {
+      await apiRequest(`/chat/conversations/${encodeURIComponent(alert.conversationId)}/join`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+      setRequestedConversationId(alert.conversationId)
+      setApiOperatorAlert(null)
+      setActivePage('گفتگوها')
+      setActiveNavState('حساب کاربری')
+      return true
+    } catch (error) {
+      console.error('Could not join the incoming API conversation.', error)
+      setOperatorChatQueueError(error instanceof Error ? error.message : 'پیوستن به گفتگوی تازه انجام نشد.')
+      return false
+    }
   }
 
   const submitDemoOperatorRating = (orderId: string, ratingDetails: Omit<DemoOperatorRating, 'createdAt'>): boolean => {
@@ -3689,6 +3792,8 @@ function App() {
       </header>
 
       {paymentNotice && <p ref={paymentNoticeRef} className="catalog-feedback" role="status">{paymentNotice}<button type="button" className="text-button" onClick={() => setPaymentNotice('')}>بستن</button></p>}
+      {operatorChatQueueError && role === 'operator' && <p className="catalog-feedback error" role="alert">{operatorChatQueueError}</p>}
+      {apiOperatorAlert && apiOperatorAlert.userId === accountUser?.id && role === 'operator' && <DemoIncomingOrderAlert customerName={apiOperatorAlert.customerName} onStop={acknowledgeApiOperatorAlert} />}
       {publicDataLoading && <p className="catalog-feedback" role="status">در حال دریافت خدمات و رویدادها از سرور…</p>}
       {publicDataError && <p className="catalog-feedback error" role="alert">{publicDataError}</p>}
 
@@ -3798,12 +3903,12 @@ function App() {
             {activeNav !== 'خانه' && activeNav !== 'حساب کاربری' ? (
               <SectionPage section={activeNav} role={role} events={events} catalog={catalog} onOpenService={openEventService} onOpenContact={openSupportConversations} contactInfo={contactInfo} walletBalance={demoWalletBalance} />
             ) : displayedActivePage === 'داشبورد' && accountUser ? (
-              <ApiWorkspace key={accountUser.id} page="داشبورد" accountUser={accountUser} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} />
+              <ApiWorkspace key={accountUser.id} page="داشبورد" accountUser={accountUser} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={() => setRequestedConversationId(null)} />
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} demoOrders={demoOrders} />
             ) : ['سفارشات', 'سفارشات چاپ', 'کیف پول', 'گفتگوها', 'کاربران', 'اپراتورها', 'مدیران'].includes(displayedActivePage)
               || displayedActivePage === 'چت همکاران' ? (
-              <ApiWorkspace key={accountUser!.id} page={displayedActivePage} accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} />
+              <ApiWorkspace key={accountUser!.id} page={displayedActivePage} accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={() => setRequestedConversationId(null)} />
             ) : (
               <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={updateSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} operatorAlertOrderId={operatorAlertOrderId} onStopOperatorAlert={acknowledgeOperatorAlert} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onDeferDemoConversation={deferDemoConversation} onRateDemoConversation={submitDemoOperatorRating} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
             )}
@@ -4877,14 +4982,14 @@ function CartPage({
                   <label className={`payment-method-option cart-payment-method-option ${paymentMethod === 'bankCard' ? 'selected' : ''}`}>
                     <input type="radio" name="cart-payment-method" value="bankCard" required checked={paymentMethod === 'bankCard'} disabled={isSubmitting} onChange={() => { setPaymentMethod('bankCard'); setPaymentChoiceError(''); setCheckoutError('') }} />
                     <Icon name="creditCard" size={18} />
-                    <strong>کارت بانکی</strong>
+                    <strong>پرداخت آنلاین</strong>
                     {paymentMethod === 'bankCard' && <Icon className="payment-method-check" name="check" size={15} />}
                   </label>
                 </div>
                 {paymentChoiceError && <p className="user-form-error" role="alert">{paymentChoiceError}</p>}
               </div>
               <div className="cart-total"><span>مبلغ کل</span><strong>{formatPrice(totalPrice)} <small>ریال</small></strong></div>
-              <p>مبلغ نهایی از قیمت‌های سرور محاسبه می‌شود. سفارش کارتی پس از پذیرش درخواست پرداخت به زرین‌پال ثبت می‌شود.</p>
+              <p>مبلغ نهایی از قیمت‌های سرور محاسبه می‌شود. سفارش پرداخت آنلاین پس از پذیرش درخواست به زرین‌پال منتقل می‌شود.</p>
               {checkoutError && <p className="user-form-error" role="alert">{checkoutError}</p>}
               <button className="primary-button cart-pay-button" type="button" disabled={isSubmitting} onClick={() => {
                 if (!paymentMethod) {
@@ -4899,7 +5004,7 @@ function CartPage({
                 }
                 setPaymentError('')
                 setPaymentDialogOpen(true)
-              }}><Icon name="wallet" size={16} /> پرداخت</button>
+              }}><Icon name={paymentMethod === 'bankCard' ? 'creditCard' : 'wallet'} size={16} /> {paymentMethod === 'bankCard' ? 'پرداخت آنلاین' : 'پرداخت'}</button>
             </section>
           </aside>
         </div>
@@ -7114,10 +7219,11 @@ function ColleagueChatPage({ role, settings }: { role: Role; settings: Colleague
   )
 }
 
-function DemoIncomingOrderAlert({ customerName, onStop }: { customerName: string; onStop: () => boolean }) {
+function DemoIncomingOrderAlert({ customerName, onStop }: { customerName: string; onStop: () => boolean | Promise<boolean> }) {
   const audioContextRef = useRef<AudioContext | null>(null)
   const [audioPlaying, setAudioPlaying] = useState(false)
   const [stopError, setStopError] = useState('')
+  const [isStopping, setIsStopping] = useState(false)
 
   const activateAudio = () => {
     let audioContext = audioContextRef.current
@@ -7199,10 +7305,18 @@ function DemoIncomingOrderAlert({ customerName, onStop }: { customerName: string
         <p>{customerName} پس از پرداخت، منتظر پاسخ اپراتور است.</p>
         {!audioPlaying && <><p className="demo-incoming-order-audio-hint">اگر صدا خودکار پخش نشد، اجازهٔ مرورگر را فعال کنید.</p><button type="button" className="demo-incoming-order-enable" onClick={activateAudio}>فعال‌کردن صدای هشدار</button></>}
         {stopError && <p className="demo-incoming-order-error" role="alert">{stopError}</p>}
-        <button type="button" className="demo-incoming-order-stop" autoFocus onClick={() => {
+        <button type="button" className="demo-incoming-order-stop" autoFocus disabled={isStopping} onClick={async () => {
           setStopError('')
-          if (!onStop()) setStopError('ثبت اتصال اپراتور انجام نشد. دوباره تلاش کنید.')
-        }}>قطع هشدار</button>
+          setIsStopping(true)
+          try {
+            if (!await onStop()) setStopError('ثبت اتصال اپراتور انجام نشد. دوباره تلاش کنید.')
+          } catch (error) {
+            console.error('Could not acknowledge the incoming operator alert.', error)
+            setStopError(error instanceof Error ? error.message : 'ثبت اتصال اپراتور انجام نشد. دوباره تلاش کنید.')
+          } finally {
+            setIsStopping(false)
+          }
+        }}>{isStopping ? 'در حال اتصال…' : 'قطع هشدار'}</button>
       </section>
     </div>
   )

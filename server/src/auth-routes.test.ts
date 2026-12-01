@@ -61,8 +61,8 @@ test('email OTP verifies and signs into the matching existing account', async ()
         linkedEmail = where.email
         return {
           id: '1c2a9836-2a29-4df3-93b1-00818bd67805',
-          role: 'ADMIN',
-          fullName: 'مدیر',
+          role: 'OPERATOR',
+          fullName: 'اپراتور',
           phone: '+989121234567',
           email: where.email,
           isActive: true,
@@ -98,7 +98,7 @@ test('email OTP verifies and signs into the matching existing account', async ()
       payload: { email: 'ADMIN@example.com', challengeId, code: sentCode },
     })
     assert.equal(verification.statusCode, 200)
-    assert.equal(verification.json().user.role, 'ADMIN')
+    assert.equal(verification.json().user.role, 'OPERATOR')
     assert.equal(linkedEmail, 'admin@example.com')
   } finally {
     await app.close()

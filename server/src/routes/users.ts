@@ -326,17 +326,18 @@ export function registerUserRoutes(app: FastifyInstance) {
     const body = z.object({
       phone: z.string().trim().min(8).max(24),
       fullName: z.string().trim().min(2).max(120),
+      email: z.string().trim().email().max(254).transform(normalizeEmail).optional(),
     }).strict().parse(request.body)
     const phone = normalizeIranianPhone(body.phone)
     if (!phone) throw badRequest('شمارهٔ همراه معتبر نیست.')
     try {
       const operator = await app.prisma.user.create({
-        data: { phone, fullName: body.fullName, role: UserRole.OPERATOR },
-        select: { id: true, phone: true, fullName: true, role: true, isActive: true, createdAt: true },
+        data: { phone, fullName: body.fullName, role: UserRole.OPERATOR, ...(body.email ? { email: body.email } : {}) },
+        select: { id: true, phone: true, email: true, fullName: true, role: true, isActive: true, createdAt: true },
       })
       return reply.code(201).send(operator)
     } catch (error) {
-      if (isUniqueConflict(error)) throw new AppError(409, 'PHONE_IN_USE', 'این شمارهٔ همراه قبلاً ثبت شده است.')
+      if (isUniqueConflict(error)) throw new AppError(409, 'CONTACT_IN_USE', 'این شمارهٔ همراه یا ایمیل قبلاً ثبت شده است.')
       throw error
     }
   })

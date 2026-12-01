@@ -534,12 +534,17 @@ export function registerPaymentRoutes(app: FastifyInstance, config: AppConfig, z
   app.get('/api/payments/:id', { preHandler: app.authenticate }, async (request) => {
     if (!request.auth) throw unauthorized()
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
-    const payment = await app.prisma.payment.findUnique({ where: { id } })
+    const payment = await app.prisma.payment.findUnique({
+      where: { id },
+      include: { order: { select: { type: true } } },
+    })
     if (!payment) throw notFound('پرداخت پیدا نشد.')
     if (request.auth.role !== UserRole.ADMIN && payment.userId !== request.auth.userId) throw forbidden()
     return {
       id: payment.id,
       purpose: payment.purpose,
+      orderId: payment.orderId,
+      orderType: payment.order?.type ?? null,
       amountRial: payment.amountRial.toString(),
       status: payment.status,
       refId: payment.refId,

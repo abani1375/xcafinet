@@ -37,6 +37,20 @@ test('builds the API with health and catalog routes registered', async (t) => {
     bootstrapAdminEmail: '',
   }
   const storedGateway: { record: { key: string; value: unknown; updatedAt: Date } | null } = { record: null }
+  const servicePaymentId = '523e4567-e89b-42d3-a456-426614174000'
+  const servicePayment = {
+    id: servicePaymentId,
+    userId: 'customer-1',
+    purpose: 'ORDER',
+    orderId: '623e4567-e89b-42d3-a456-426614174000',
+    order: { type: 'SERVICE' },
+    amountRial: 10_000n,
+    status: 'SUCCEEDED',
+    refId: null,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+  }
+  let createdOperator: { phone: string; email?: string; fullName: string; role: string } | null = null
   let pendingPayments = 0
   let createdOrderCount = 0
   let lastOrderScope: Record<string, unknown> | null = null
@@ -66,6 +80,17 @@ test('builds the API with health and catalog routes registered', async (t) => {
       },
       count: async () => 0,
     },
+    user: {
+      create: async ({ data }: { data: { phone: string; email?: string; fullName: string; role: string } }) => {
+        createdOperator = data
+        return {
+          id: '723e4567-e89b-42d3-a456-426614174000',
+          ...data,
+          isActive: true,
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        }
+      },
+    },
     adminSetting: {
       findUnique: async () => storedGateway.record,
       findMany: async ({ where }: { where?: { key?: { not?: string } } } = {}) => (
@@ -78,7 +103,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
     },
     payment: {
       count: async () => pendingPayments,
-      findUnique: async () => null,
+      findUnique: async ({ where }: { where: { id?: string } }) => where.id === servicePaymentId ? servicePayment : null,
       create: async ({ data }: { data: { idempotencyKey: string } }) => ({
         id: 'payment-1',
         ...data,
@@ -131,6 +156,26 @@ test('builds the API with health and catalog routes registered', async (t) => {
     assert.equal(gatewayStatus.statusCode, 200)
     assert.equal(gatewayStatus.json().active, false)
 
+    const operatorResponse = await app.inject({
+      method: 'POST',
+      url: '/api/admin/operators',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        fullName: 'اپراتور آزمایشی',
+        phone: '09103584838',
+        email: 'Operator@Example.COM',
+      },
+    })
+    assert.equal(operatorResponse.statusCode, 201)
+    assert.equal(operatorResponse.json().role, 'OPERATOR')
+    assert.equal(operatorResponse.json().email, 'operator@example.com')
+    assert.deepEqual(createdOperator, {
+      fullName: 'اپراتور آزمایشی',
+      phone: '+989103584838',
+      email: 'operator@example.com',
+      role: 'OPERATOR',
+    })
+
     const savedGateway = await app.inject({
       method: 'PUT',
       url: '/api/admin/payment-gateway',
@@ -177,6 +222,15 @@ test('builds the API with health and catalog routes registered', async (t) => {
     assert.equal(genericGatewayUpdate.statusCode, 400)
 
     const customerToken = app.jwt.sign({ sub: 'customer-1', sid: 'session-1' })
+    const servicePaymentStatus = await app.inject({
+      method: 'GET',
+      url: `/api/payments/${servicePaymentId}`,
+      headers: { authorization: `Bearer ${customerToken}` },
+    })
+    assert.equal(servicePaymentStatus.statusCode, 200)
+    assert.equal(servicePaymentStatus.json().orderId, servicePayment.orderId)
+    assert.equal(servicePaymentStatus.json().orderType, 'SERVICE')
+
     const customerOrders = await app.inject({
       method: 'GET',
       url: '/api/orders',
