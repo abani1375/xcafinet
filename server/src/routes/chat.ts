@@ -6,14 +6,15 @@ import { generateOrderNumber } from './orders.js'
 
 const messageSchema = z.object({
   body: z.string().trim().max(4000).default(''),
-  fileIds: z.array(z.string().uuid()).max(5).default([]),
+  fileIds: z.array(z.string().uuid()).default([]),
   replyToId: z.string().uuid().optional(),
 }).strict()
 
 export function registerChatRoutes(app: FastifyInstance) {
   app.get('/api/chat/conversations', { preHandler: app.authenticate }, async (request) => {
     if (!request.auth) throw unauthorized()
-    const where = request.auth.role === UserRole.ADMIN
+    const requesterRole = request.auth.role
+    const where = requesterRole === UserRole.ADMIN
       ? {}
       : { participants: { some: { userId: request.auth.userId } } }
     const conversations = await app.prisma.conversation.findMany({
@@ -49,7 +50,24 @@ export function registerChatRoutes(app: FastifyInstance) {
             },
           },
         },
-        participants: { include: { user: { select: { id: true, role: true, fullName: true } } } },
+        participants: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                role: true,
+                fullName: true,
+                phone: true,
+                email: true,
+                nationalCode: true,
+                birthDate: true,
+                gender: true,
+                address: true,
+                postalCode: true,
+              },
+            },
+          },
+        },
         messages: {
           take: 1,
           orderBy: { createdAt: 'desc' },
@@ -60,6 +78,16 @@ export function registerChatRoutes(app: FastifyInstance) {
     })
     return conversations.map((conversation) => ({
       ...conversation,
+      participants: conversation.participants.map((participant) => ({
+        ...participant,
+        user: requesterRole !== UserRole.CUSTOMER && participant.user.role === UserRole.CUSTOMER
+          ? participant.user
+          : {
+            id: participant.user.id,
+            role: participant.user.role,
+            fullName: participant.user.fullName,
+          },
+      })),
       order: conversation.order ? {
         ...conversation.order,
         totalRial: conversation.order.totalRial.toString(),

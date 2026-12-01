@@ -90,6 +90,25 @@
   white-space: nowrap;
 }
 
+.demo-service-picker-search {
+  display: grid;
+  gap: 6px;
+  padding: 14px 14px 0;
+  color: var(--nm-text-secondary);
+  font-size: 11px;
+}
+
+.demo-service-picker-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--nm-border);
+  border-radius: 9px;
+  color: var(--nm-text);
+  background: var(--nm-surface-background);
+  font: inherit;
+}
+
 .api-workspace-profile .profile-fields-grid {
   width: 100%;
 }

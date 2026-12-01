@@ -58,7 +58,18 @@ type Conversation = {
   order?: ConversationOrder | null
   createdAt: string
   updatedAt: string
-  participants?: Array<{ userId: string; user: { id: string; role: ApiRole; fullName: string | null } }>
+  participants?: Array<{ userId: string; user: {
+    id: string
+    role: ApiRole
+    fullName: string | null
+    phone?: string | null
+    email?: string | null
+    nationalCode?: string | null
+    birthDate?: string | null
+    gender?: 'FEMALE' | 'MALE' | 'UNDISCLOSED' | null
+    address?: string | null
+    postalCode?: string | null
+  } }>
   messages?: Array<{ id: string; body: string; createdAt: string; sender: { fullName: string | null } }>
 }
 type ChatMessage = {
@@ -245,6 +256,7 @@ export default function ApiWorkspace({
   const [openOrderMenuId, setOpenOrderMenuId] = useState('')
   const [payingOrderId, setPayingOrderId] = useState('')
   const [servicePickerOpen, setServicePickerOpen] = useState(false)
+  const [serviceSearch, setServiceSearch] = useState('')
   const [offeringServiceId, setOfferingServiceId] = useState('')
   const [serviceOfferError, setServiceOfferError] = useState('')
   const [topUpAmount, setTopUpAmount] = useState('')
@@ -1009,6 +1021,13 @@ export default function ApiWorkspace({
   const activeOrders = orders.filter((order) => ['SUBMITTED', 'UNDER_REVIEW', 'PROCESSING', 'READY_FOR_DELIVERY'].includes(order.status))
   const completedOrders = orders.filter((order) => order.status === 'COMPLETED')
   const recentOrders = orders.slice(0, 5)
+  const normalizedServiceSearch = serviceSearch.trim().toLocaleLowerCase()
+  const matchingServiceOffers = catalog.services.filter((service) => {
+    if (!normalizedServiceSearch) return true
+    const categoryName = catalog.categories.find((category) => category.id === service.categoryId)?.name ?? ''
+    return [service.name, service.description ?? '', categoryName]
+      .some((value) => value.toLocaleLowerCase().includes(normalizedServiceSearch))
+  })
   const chartCounts = chartDays.map((day) => orders.filter((order) => dateKeyInTehran(order.createdAt) === day.key).length)
   const chartMax = Math.max(4, Math.ceil(Math.max(...chartCounts) / 4) * 4)
   const chartPoints = chartCounts.map((count, index) => ({
@@ -1035,11 +1054,6 @@ export default function ApiWorkspace({
     && selectedConversationOrder.status === 'PROCESSING'
     && selectedConversationOrder.paymentStatus === 'SUCCEEDED'
     && selectedConversationOrder.paymentMethod !== null
-  const cardPaidOrderNeedsSupport = isCustomer
-    && selectedConversationOrder?.type === 'SERVICE'
-    && ['AWAITING_PAYMENT', 'SUBMITTED', 'UNDER_REVIEW'].includes(selectedConversationOrder.status)
-    && selectedConversationOrder.paymentMethod === 'CARD'
-    && selectedConversationOrder.paymentStatus === 'SUCCEEDED'
   const canOfferAdditionalService = isOperator
     && selectedConversation?.type === 'CUSTOMER_SUPPORT'
     && selectedConversation.status !== 'CLOSED'
@@ -1082,9 +1096,6 @@ export default function ApiWorkspace({
                   <dl className="demo-sidebar-details">
                     <div><dt>شماره سفارش</dt><dd>{selectedConversation.order.orderNumber}</dd></div>
                     <div><dt>وضعیت سفارش</dt><dd>{orderStatusLabels[selectedConversation.order.status]}</dd></div>
-                    <div><dt>وضعیت گفتگو</dt><dd>{selectedConversation.status === 'OPEN' ? 'باز' : selectedConversation.status === 'DEFERRED' ? 'به‌تعویق‌افتاده' : 'بسته'}</dd></div>
-                    {selectedConversationOrder && <div><dt>مبلغ</dt><dd>{new Intl.NumberFormat('fa-IR').format(Number(selectedConversationOrder.totalRial))} ریال</dd></div>}
-                    {selectedConversationOrder && <div><dt>پرداخت</dt><dd>{selectedConversationOrder.paymentMethod === 'CARD' ? 'پرداخت آنلاین' : selectedConversationOrder.paymentMethod === 'WALLET' ? 'کیف پول' : '—'}</dd></div>}
                   </dl>
                 </section>
               )}
@@ -1183,7 +1194,7 @@ export default function ApiWorkspace({
             </div>
           )}
           {selectedConversation.status !== 'CLOSED' && <form className="demo-chat-composer" onSubmit={(event) => void sendMessage(event)}>
-            <input ref={messageFileInputRef} className="demo-chat-file-input" type="file" multiple aria-label="انتخاب فایل برای ارسال" disabled={waitingForOperator} onChange={(event: ChangeEvent<HTMLInputElement>) => setMessageFiles(Array.from(event.currentTarget.files ?? []).slice(0, 5))} />
+            <input ref={messageFileInputRef} className="demo-chat-file-input" type="file" multiple aria-label="انتخاب فایل برای ارسال" disabled={waitingForOperator} onChange={(event: ChangeEvent<HTMLInputElement>) => setMessageFiles(Array.from(event.currentTarget.files ?? []))} />
             <button type="button" className="demo-chat-attach" aria-label="افزودن فایل" title="افزودن فایل" disabled={waitingForOperator} onClick={() => messageFileInputRef.current?.click()}><Icon name="paperclip" size={20} /></button>
             <input aria-label="پیام شما" value={messageText} onChange={(event) => setMessageText(event.target.value)} placeholder={waitingForOperator ? 'پس از اتصال اپراتور پیام ارسال کنید' : replyingToMessage ? 'پاسخ خود را بنویس...' : 'پیام بنویس...'} disabled={waitingForOperator} />
             <button className="demo-chat-send" type="submit" disabled={waitingForOperator || (!messageText.trim() && messageFiles.length === 0)} aria-label="ارسال پیام"><Icon name="send" size={18} /></button>
@@ -1555,35 +1566,45 @@ export default function ApiWorkspace({
                   {isOperator && <header className="demo-sidebar-header">امکانات و جزئیات</header>}
                   {isOperator && selectedConversation.status !== 'CLOSED' && <>
                     <div className="demo-sidebar-actions">
-                      <button type="button" onClick={() => messageFileInputRef.current?.click()}><Icon name="paperclip" size={16} /> ارسال مدارک برای مشتری</button>
-                      {canOfferAdditionalService && <button type="button" onClick={() => { setServiceOfferError(''); setServicePickerOpen(true) }}><Icon name="plus" size={16} /> افزودن خدمت</button>}
+                      <button type="button" onClick={() => messageFileInputRef.current?.click()}><Icon name="paperclip" size={16} /> ارسال مدارک مشتری</button>
+                      {canOfferAdditionalService && <button type="button" onClick={() => { setServiceOfferError(''); setServiceSearch(''); setServicePickerOpen(true) }}><Icon name="plus" size={16} /> افزودن خدمت</button>}
                     </div>
-                    <small className="demo-sidebar-action-hint">حداکثر ۵ فایل برای هر پیام</small>
                   </>}
-                  {selectedConversation.order && <>
-                    <section className="demo-sidebar-section">
-                      <h3>جزئیات سفارش</h3>
-                      <ul className="demo-sidebar-services">
-                        {selectedConversationOrder?.items.length ? selectedConversationOrder.items.map((item) => (
-                          <li key={item.id}><span>{item.serviceName}</span><small>تعداد: {new Intl.NumberFormat('fa-IR').format(item.quantity)}</small></li>
-                        )) : <li><span>{selectedConversationOrder?.type === 'PRINT' ? 'چاپ و تکثیر' : 'سفارش خدمات'}</span></li>}
-                      </ul>
-                    </section>
-                    <section className="demo-sidebar-section">
-                      <h3>{isOperator ? 'مشخصات فرد' : 'اطلاعات سفارش'}</h3>
-                      <dl className="demo-sidebar-details">
-                        {isOperator
-                          ? <div><dt>نام و نام خانوادگی</dt><dd>{selectedConversationCustomer?.fullName || orders.find((order) => order.id === selectedConversation.order?.id)?.customer?.fullName || 'ثبت نشده'}</dd></div>
-                          : <div><dt>شماره سفارش</dt><dd>{selectedConversation.order.orderNumber}</dd></div>}
-                        <div><dt>وضعیت سفارش</dt><dd>{orderStatusLabels[selectedConversation.order.status]}</dd></div>
-                        <div><dt>وضعیت گفتگو</dt><dd>{selectedConversation.status === 'OPEN' ? 'باز' : selectedConversation.status === 'DEFERRED' ? 'به‌تعویق‌افتاده' : 'بسته'}</dd></div>
-                        {selectedConversationOrder && <div><dt>مبلغ</dt><dd>{new Intl.NumberFormat('fa-IR').format(Number(selectedConversationOrder.totalRial))} ریال</dd></div>}
-                        {selectedConversationOrder && <div><dt>پرداخت</dt><dd>{selectedConversationOrder.paymentMethod === 'CARD' ? 'پرداخت آنلاین' : selectedConversationOrder.paymentMethod === 'WALLET' ? 'کیف پول' : '—'}</dd></div>}
-                      </dl>
-                    </section>
-                  </>}
+                  {selectedConversation.order && <section className="demo-sidebar-section">
+                    <h3>جزئیات سفارش</h3>
+                    <ul className="demo-sidebar-services">
+                      {selectedConversationOrder?.items.length ? selectedConversationOrder.items.map((item) => (
+                        <li key={item.id}><span>{item.serviceName}</span><small>تعداد: {new Intl.NumberFormat('fa-IR').format(item.quantity)}</small></li>
+                      )) : <li><span>{selectedConversationOrder?.type === 'PRINT' ? 'چاپ و تکثیر' : 'سفارش خدمات'}</span></li>}
+                    </ul>
+                  </section>}
+                  {isOperator && selectedConversation.type === 'CUSTOMER_SUPPORT' && <section className="demo-sidebar-section">
+                    <h3>مشخصات فرد</h3>
+                    <dl className="demo-sidebar-details">
+                      <div><dt>نام و نام خانوادگی</dt><dd>{selectedConversationCustomer?.fullName || 'ثبت نشده'}</dd></div>
+                      <div><dt>شماره همراه</dt><dd>{selectedConversationCustomer?.phone || 'ثبت نشده'}</dd></div>
+                      <div><dt>ایمیل</dt><dd>{selectedConversationCustomer?.email || 'ثبت نشده'}</dd></div>
+                      <div><dt>کد ملی</dt><dd>{selectedConversationCustomer?.nationalCode || 'ثبت نشده'}</dd></div>
+                      <div><dt>تاریخ تولد</dt><dd>{selectedConversationCustomer?.birthDate
+                        ? new Intl.DateTimeFormat('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(selectedConversationCustomer.birthDate))
+                        : 'ثبت نشده'}</dd></div>
+                      <div><dt>جنسیت</dt><dd>{selectedConversationCustomer?.gender === 'FEMALE'
+                        ? 'زن'
+                        : selectedConversationCustomer?.gender === 'MALE'
+                          ? 'مرد'
+                          : selectedConversationCustomer?.gender === 'UNDISCLOSED' ? 'ترجیح می‌دهم نگویم' : 'ثبت نشده'}</dd></div>
+                      <div><dt>نشانی</dt><dd>{selectedConversationCustomer?.address || 'ثبت نشده'}</dd></div>
+                      <div><dt>کد پستی</dt><dd>{selectedConversationCustomer?.postalCode || 'ثبت نشده'}</dd></div>
+                    </dl>
+                  </section>}
+                  {!isOperator && selectedConversation.order && <section className="demo-sidebar-section">
+                    <h3>اطلاعات سفارش</h3>
+                    <dl className="demo-sidebar-details">
+                      <div><dt>شماره سفارش</dt><dd>{selectedConversation.order.orderNumber}</dd></div>
+                      <div><dt>وضعیت سفارش</dt><dd>{orderStatusLabels[selectedConversation.order.status]}</dd></div>
+                    </dl>
+                  </section>}
                   {canCancelConversationOrder && selectedConversationOrder && <button type="button" className="demo-sidebar-cancel" onClick={() => { setCancelError(''); setCancelDialogOrder(selectedConversationOrder) }}>انصراف از خدمت</button>}
-                  {cardPaidOrderNeedsSupport && <p className="demo-sidebar-action-hint">برای لغو سفارش پرداخت‌شده با کارت، از همین گفتگو با اپراتور هماهنگ کنید.</p>}
                   {isOperator && selectedConversation.status !== 'CLOSED' && <div className="demo-sidebar-conversation-actions">
                     <button type="button" className="demo-sidebar-defer" onClick={() => void setConversationStatus(selectedConversation.status === 'DEFERRED' ? 'OPEN' : 'DEFERRED')}>{selectedConversation.status === 'DEFERRED' ? 'بازگرداندن به گفتگوهای جاری' : 'موکول کردن گفتگو'}</button>
                     {selectedConversation.status !== 'DEFERRED' && <button type="button" className="demo-sidebar-complete" onClick={() => void setConversationStatus('CLOSED')}>بستن گفتگو</button>}
@@ -1591,19 +1612,29 @@ export default function ApiWorkspace({
                 </aside>
                 {renderChatPanel('')}
                 {servicePickerOpen && selectedConversation && <div className="demo-service-picker-backdrop" onMouseDown={(event) => {
-                  if (event.target === event.currentTarget) setServicePickerOpen(false)
+                  if (event.target === event.currentTarget) {
+                    setServicePickerOpen(false)
+                    setServiceSearch('')
+                  }
                 }}>
                   <section className="demo-service-picker" role="dialog" aria-modal="true" aria-labelledby="api-service-picker-title" onMouseDown={(event) => event.stopPropagation()}>
                     <header>
                       <h2 id="api-service-picker-title">افزودن خدمت به گفتگو</h2>
-                      <button type="button" aria-label="بستن فهرست خدمات" onClick={() => setServicePickerOpen(false)}><Icon name="close" size={18} /></button>
+                      <button type="button" aria-label="بستن فهرست خدمات" onClick={() => { setServicePickerOpen(false); setServiceSearch('') }}><Icon name="close" size={18} /></button>
                     </header>
                     {serviceOfferError && <p className="demo-chat-action-error" role="alert">{serviceOfferError}</p>}
                     {catalog.services.length === 0 ? (
                       <p className="demo-service-picker-empty">خدمتی برای افزودن وجود ندارد.</p>
                     ) : (
-                      <div className="demo-service-picker-list">
-                        {catalog.services.map((service) => (
+                      <>
+                        <label className="demo-service-picker-search">
+                          <span>جست‌وجوی خدمت</span>
+                          <input type="search" value={serviceSearch} onChange={(event) => setServiceSearch(event.currentTarget.value)} placeholder="نام، دسته یا توضیحات خدمت" />
+                        </label>
+                        {matchingServiceOffers.length === 0 ? (
+                          <p className="demo-service-picker-empty">خدمتی با این عبارت پیدا نشد.</p>
+                        ) : <div className="demo-service-picker-list">
+                        {matchingServiceOffers.map((service) => (
                           <article key={service.id}>
                             <div><strong>{service.name}</strong><small>{catalog.categories.find((category) => category.id === service.categoryId)?.name ?? 'خدمات'}</small><p>{service.description}</p></div>
                             <strong>{formatRial(service.price)}</strong>
@@ -1613,6 +1644,8 @@ export default function ApiWorkspace({
                           </article>
                         ))}
                       </div>
+                        }
+                      </>
                     )}
                   </section>
                 </div>}

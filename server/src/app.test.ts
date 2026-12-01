@@ -40,6 +40,15 @@ test('builds the API with health and catalog routes registered', async (t) => {
   const servicePaymentId = '523e4567-e89b-42d3-a456-426614174000'
   const joinTestConversationId = '823e4567-e89b-42d3-a456-426614174000'
   const additionalServiceConversationId = '923e4567-e89b-42d3-a456-426614174000'
+  const manyFileConversationId = 'a23e4567-e89b-42d3-a456-426614174000'
+  const manyMessageFileIds = [
+    'b23e4567-e89b-42d3-a456-426614174001',
+    'b23e4567-e89b-42d3-a456-426614174002',
+    'b23e4567-e89b-42d3-a456-426614174003',
+    'b23e4567-e89b-42d3-a456-426614174004',
+    'b23e4567-e89b-42d3-a456-426614174005',
+    'b23e4567-e89b-42d3-a456-426614174006',
+  ]
   const additionalServiceId = '323e4567-e89b-42d3-a456-426614174000'
   const processingCancellationOrderId = '423e4567-e89b-42d3-a456-426614174000'
   const processingCancellationOrder: Record<string, unknown> = {
@@ -71,6 +80,9 @@ test('builds the API with health and catalog routes registered', async (t) => {
   let createdOrderCount = 0
   let lastOrderScope: Record<string, unknown> | null = null
   let lastOperatorQueueScope: Record<string, unknown> | null = null
+  let lastConversationInclude: unknown = null
+  let chatConversationRows: Record<string, unknown>[] = []
+  let linkedMessageFileCount = 0
   let orderOperatorId: string | null = null
   let conversationOperatorId: string | null = null
   let paymentStatusAfterFailure: string | null = null
@@ -148,13 +160,32 @@ test('builds the API with health and catalog routes registered', async (t) => {
         return { id: 'wallet-transaction-1' }
       },
     },
+    fileAsset: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id })),
+      updateMany: async ({ where }: { where: { id: { in: string[] } } }) => {
+        linkedMessageFileCount = where.id.in.length
+        return { count: linkedMessageFileCount }
+      },
+    },
+    message: {
+      create: async () => ({
+        id: 'c23e4567-e89b-42d3-a456-426614174000',
+        body: '',
+        attachments: [],
+        sender: { id: 'customer-1', role: 'CUSTOMER', fullName: 'کاربر آزمایشی' },
+        replyTo: null,
+      }),
+    },
     conversation: {
-      findMany: async ({ where }: { where: Record<string, unknown> }) => {
+      findMany: async ({ where, include }: { where: Record<string, unknown>; include?: unknown }) => {
         lastOperatorQueueScope = where
-        return []
+        lastConversationInclude = include
+        return chatConversationRows
       },
       findUnique: async ({ where }: { where: { id: string } }) => where.id === joinTestConversationId
         ? { id: joinTestConversationId, type: 'CUSTOMER_SUPPORT', order: { operatorId: orderOperatorId } }
+        : where.id === manyFileConversationId
+          ? { id: manyFileConversationId, type: 'CUSTOMER_SUPPORT', status: 'OPEN', operatorId: 'operator-1' }
         : where.id === additionalServiceConversationId
           ? {
             id: additionalServiceConversationId,
@@ -177,9 +208,15 @@ test('builds the API with health and catalog routes registered', async (t) => {
         conversationOperatorId = data.operatorId
         return { count: 1 }
       },
+      update: async () => ({}),
     },
     conversationParticipant: {
       upsert: async ({ create }: { create: { conversationId: string; userId: string } }) => create,
+      findUnique: async ({ where }: { where: { conversationId_userId: { conversationId: string; userId: string } } }) => (
+        where.conversationId_userId.conversationId === manyFileConversationId
+          ? { userId: where.conversationId_userId.userId }
+          : null
+      ),
     },
     user: {
       create: async ({ data }: { data: { phone: string; email?: string; fullName: string; role: string } }) => {
@@ -361,6 +398,66 @@ test('builds the API with health and catalog routes registered', async (t) => {
         { order: { is: { operatorId: 'operator-1' } } },
       ],
     })
+
+    chatConversationRows = [{
+      id: manyFileConversationId,
+      type: 'CUSTOMER_SUPPORT',
+      status: 'OPEN',
+      operatorId: 'operator-1',
+      orderId: null,
+      order: null,
+      createdAt: new Date('2026-01-03T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-03T00:00:00.000Z'),
+      participants: [{
+        userId: 'customer-1',
+        user: {
+          id: 'customer-1',
+          role: 'CUSTOMER',
+          fullName: 'کاربر آزمایشی',
+          phone: '+989123456789',
+          email: 'customer@example.com',
+          nationalCode: '1234567890',
+          birthDate: new Date('1990-02-03T00:00:00.000Z'),
+          gender: 'FEMALE',
+          address: 'نشانی آزمایشی',
+          postalCode: '1234567890',
+        },
+      }],
+      messages: [],
+    }]
+    const operatorConversations = await app.inject({
+      method: 'GET',
+      url: '/api/chat/conversations',
+      headers: { authorization: `Bearer ${operatorToken}` },
+    })
+    assert.equal(operatorConversations.statusCode, 200)
+    const operatorCustomer = operatorConversations.json()[0].participants[0].user
+    assert.equal(operatorCustomer.phone, '+989123456789')
+    assert.equal(operatorCustomer.email, 'customer@example.com')
+    assert.equal(operatorCustomer.nationalCode, '1234567890')
+    assert.equal(operatorCustomer.address, 'نشانی آزمایشی')
+    assert.equal(JSON.stringify(lastConversationInclude).includes('"postalCode":true'), true)
+
+    const customerConversations = await app.inject({
+      method: 'GET',
+      url: '/api/chat/conversations',
+      headers: { authorization: `Bearer ${customerToken}` },
+    })
+    assert.equal(customerConversations.statusCode, 200)
+    assert.deepEqual(customerConversations.json()[0].participants[0].user, {
+      id: 'customer-1',
+      role: 'CUSTOMER',
+      fullName: 'کاربر آزمایشی',
+    })
+
+    const messageWithManyFiles = await app.inject({
+      method: 'POST',
+      url: `/api/chat/conversations/${manyFileConversationId}/messages`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { fileIds: manyMessageFileIds },
+    })
+    assert.equal(messageWithManyFiles.statusCode, 201)
+    assert.equal(linkedMessageFileCount, 6)
 
     const joinUnassignedOrderConversation = await app.inject({
       method: 'POST',
