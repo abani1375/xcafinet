@@ -302,7 +302,8 @@ model Conversation {
   type      ConversationType   @default(CUSTOMER_SUPPORT)
   status    ConversationStatus @default(OPEN)
   orderId   String?            @unique @db.Uuid
-  operatorId String?           @db.Uuid
+  operatorId String?            @db.Uuid
+  customerExitAt DateTime?
   createdAt DateTime           @default(now())
   updatedAt DateTime           @updatedAt
 
@@ -313,6 +314,7 @@ model Conversation {
 
   @@index([status, updatedAt])
   @@index([operatorId, status, updatedAt])
+  @@index([type, status, customerExitAt])
 }
 
 model ConversationParticipant {

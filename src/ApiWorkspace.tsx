@@ -269,9 +269,13 @@ export default function ApiWorkspace({
   const messageFileInputRef = useRef<HTMLInputElement | null>(null)
   const messageRevisionRef = useRef(0)
   const chatDialogRef = useRef<HTMLElement | null>(null)
+  const customerExitDialogRef = useRef<HTMLElement | null>(null)
   const [replyingToMessage, setReplyingToMessage] = useState<ChatMessage | null>(null)
   const [openMessageMenuId, setOpenMessageMenuId] = useState('')
   const [mobileOrderDetailsOpen, setMobileOrderDetailsOpen] = useState(false)
+  const [customerExitDialogOpen, setCustomerExitDialogOpen] = useState(false)
+  const [customerExitError, setCustomerExitError] = useState('')
+  const [exitingConversation, setExitingConversation] = useState(false)
   const [chartDays] = useState(recentTehranDateKeys)
   const [selectedOrderForChat, setSelectedOrderForChat] = useState('')
   const [participantIds, setParticipantIds] = useState<string[]>([])
@@ -310,11 +314,11 @@ export default function ApiWorkspace({
   const selectedStatus = (order: ApiOrder) => selectedOrderStatuses[order.id] ?? order.status
   const isCustomerChatLocked = isCustomer
     && selectedConversation?.type === 'CUSTOMER_SUPPORT'
-    && selectedConversation.status !== 'CLOSED'
+    && selectedConversation.status === 'OPEN'
 
   useEffect(() => {
     if (!isCustomerChatLocked) return
-    const dialog = chatDialogRef.current
+    const dialog = customerExitDialogOpen ? customerExitDialogRef.current ?? chatDialogRef.current : chatDialogRef.current
     if (!dialog) return
     const getFocusableElements = () => Array.from(dialog.querySelectorAll<HTMLElement>(
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -325,7 +329,8 @@ export default function ApiWorkspace({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        if (cancelDialogOrder && !cancellingOrderId) setCancelDialogOrder(null)
+        if (customerExitDialogOpen && !exitingConversation) setCustomerExitDialogOpen(false)
+        else if (cancelDialogOrder && !cancellingOrderId) setCancelDialogOrder(null)
         return
       }
       if (event.key !== 'Tab') return
@@ -351,7 +356,25 @@ export default function ApiWorkspace({
     }
     document.addEventListener('keydown', trapChatFocus, true)
     return () => document.removeEventListener('keydown', trapChatFocus, true)
-  }, [cancelDialogOrder, cancellingOrderId, isCustomerChatLocked, selectedConversationId])
+  }, [cancelDialogOrder, cancellingOrderId, customerExitDialogOpen, exitingConversation, isCustomerChatLocked, selectedConversationId])
+
+  useEffect(() => {
+    if (!isCustomer
+      || !selectedConversationId
+      || selectedConversation?.id !== selectedConversationId
+      || selectedConversation.type !== 'CUSTOMER_SUPPORT'
+      || selectedConversation.status !== 'OPEN') return
+    let active = true
+    void apiRequest(`/chat/conversations/${encodeURIComponent(selectedConversationId)}/customer-presence`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active: true }),
+    }).catch((cause: unknown) => {
+      if (!active) return
+      console.error('Could not resume the customer conversation.', cause)
+      setError(messageOf(cause, 'بازگشایی گفتگو انجام نشد.'))
+    })
+    return () => { active = false }
+  }, [isCustomer, selectedConversation?.id, selectedConversation?.status, selectedConversation?.type, selectedConversationId])
 
   useEffect(() => {
     if (!openOrderMenuId) return
@@ -405,6 +428,8 @@ export default function ApiWorkspace({
 
   const selectConversation = useCallback((conversationId: string) => {
     setSelectedConversationId(conversationId)
+    setCustomerExitDialogOpen(false)
+    setCustomerExitError('')
     setServicePickerOpen(false)
     setReplyingToMessage(null)
     setOpenMessageMenuId('')
@@ -413,6 +438,10 @@ export default function ApiWorkspace({
     setMessageFiles([])
     if (messageFileInputRef.current) messageFileInputRef.current.value = ''
   }, [])
+
+  const openCustomerConversation = useCallback((conversation: Conversation) => {
+    selectConversation(conversation.id)
+  }, [selectConversation])
 
   useEffect(() => {
     if (!requestedConversationId || page !== 'گفتگوها') {
@@ -807,6 +836,33 @@ export default function ApiWorkspace({
     }
   }
 
+  const leaveCustomerConversation = async () => {
+    if (!selectedConversationId
+      || !isCustomer
+      || selectedConversation?.type !== 'CUSTOMER_SUPPORT'
+      || selectedConversation.status === 'CLOSED'
+      || exitingConversation) return
+    setExitingConversation(true)
+    setCustomerExitError('')
+    try {
+      const exit = await apiRequest<{ customerExitAt: string | null }>(`/chat/conversations/${encodeURIComponent(selectedConversationId)}/customer-presence`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active: false }),
+      })
+      await reloadConversations()
+      setCustomerExitDialogOpen(false)
+      selectConversation('')
+      setNotice(exit.customerExitAt
+        ? 'از گفتگو خارج شدید. تا پنج دقیقه امکان بازگشت دارید.'
+        : 'این گفتگو بسته یا موکول شده است و زمان‌بندی خودکار برای بستن آن فعال نشد.')
+    } catch (cause) {
+      console.error('Could not start the customer conversation exit timer.', cause)
+      setCustomerExitError(messageOf(cause, 'خروج از گفتگو انجام نشد. دوباره تلاش کنید.'))
+    } finally {
+      setExitingConversation(false)
+    }
+  }
+
   const offerAdditionalService = async (serviceId: string) => {
     if (!selectedConversationId || offeringServiceId) return
     setError('')
@@ -1065,7 +1121,7 @@ export default function ApiWorkspace({
     const isColleagueConversation = selectedConversation?.type === 'COLLEAGUE'
     const customerConversationActive = isCustomer
       && selectedConversation?.type === 'CUSTOMER_SUPPORT'
-      && selectedConversation.status !== 'CLOSED'
+      && selectedConversation.status === 'OPEN'
     const canDismissConversation = !customerConversationActive
     const waitingForOperator = isCustomer
       && selectedConversation?.type === 'CUSTOMER_SUPPORT'
@@ -1082,7 +1138,9 @@ export default function ApiWorkspace({
               <span className="demo-chat-avatar" aria-hidden="true">{displayName.trim().charAt(0) || '؟'}</span>
               <div><h2>{displayName}</h2><p>{selectedConversation.type === 'COLLEAGUE' ? 'گفتگوی داخلی همکاران' : isOperator ? 'گفتگوی کاربر' : waitingForOperator ? 'در حال برقراری ارتباط' : 'اپراتور خدمات'}</p></div>
             </div>
-            {canDismissConversation && <button type="button" className="demo-chat-close" aria-label="بستن گفتگو" onClick={() => selectConversation('')}><Icon name="close" size={19} /></button>}
+            {customerConversationActive
+              ? <button type="button" className="demo-chat-close" aria-label="خروج از گفتگو" onClick={() => { setCustomerExitError(''); setCustomerExitDialogOpen(true) }}><Icon name="close" size={19} /></button>
+              : canDismissConversation && <button type="button" className="demo-chat-close" aria-label="بستن گفتگو" onClick={() => selectConversation('')}><Icon name="close" size={19} /></button>}
           </header>
           {isCustomer && selectedConversation.order && (
             <>
@@ -1525,7 +1583,7 @@ export default function ApiWorkspace({
                 const title = conversation.type === 'CUSTOMER_SUPPORT'
                   ? participant?.fullName || conversation.order?.orderNumber || 'گفتگوی پشتیبانی'
                   : conversation.order?.orderNumber || 'گفتگوی همکاران'
-                return <button type="button" key={`${conversation.id}-${conversation.isQueue ? 'queue' : 'joined'}`} className={`colleague-chat-room ${selectedConversationId === conversation.id ? 'active' : ''}`} onClick={() => conversation.isQueue ? void joinConversation(conversation.id) : selectConversation(conversation.id)}>
+                return <button type="button" key={`${conversation.id}-${conversation.isQueue ? 'queue' : 'joined'}`} className={`colleague-chat-room ${selectedConversationId === conversation.id ? 'active' : ''}`} onClick={() => conversation.isQueue ? void joinConversation(conversation.id) : isCustomer ? void openCustomerConversation(conversation) : selectConversation(conversation.id)}>
                   <span className="colleague-chat-room-avatar"><Icon name={conversation.type === 'CUSTOMER_SUPPORT' ? 'support' : 'users'} size={19} /></span><span className="colleague-chat-room-copy"><strong>{title}</strong><small>{conversation.messages?.[0]?.body || 'هنوز پیامی ارسال نشده'}</small></span><time>{conversation.status === 'OPEN' ? 'باز' : conversation.status === 'DEFERRED' ? 'تعویق' : 'بسته'}</time>
                 </button>
               })}
@@ -1554,13 +1612,13 @@ export default function ApiWorkspace({
                 {conversationEntries.map((conversation) => {
                   const participant = conversation.participants?.find((item) => item.userId !== accountUser.id)?.user
                   const title = participant?.fullName || conversation.order?.orderNumber || (isAdmin ? 'گفتگوی پشتیبانی' : 'پشتیبانی')
-                  return <button type="button" key={`${conversation.id}-${conversation.isQueue ? 'queue' : 'joined'}`} className="demo-conversation-row" onClick={() => conversation.isQueue ? void joinConversation(conversation.id) : selectConversation(conversation.id)}>
+                  return <button type="button" key={`${conversation.id}-${conversation.isQueue ? 'queue' : 'joined'}`} className="demo-conversation-row" onClick={() => conversation.isQueue ? void joinConversation(conversation.id) : isCustomer ? void openCustomerConversation(conversation) : selectConversation(conversation.id)}>
                     <span className="demo-conversation-copy"><strong>{title}</strong><span>{conversation.messages?.[0]?.body || 'هنوز پیامی ارسال نشده'}</span><small>{conversation.status === 'OPEN' ? 'باز' : conversation.status === 'DEFERRED' ? 'گفتگو موکول شده' : 'گفتگو بسته شده'}</small>{conversation.isQueue && <small className="demo-operator-connecting-label">پیوستن به گفتگو</small>}</span><Icon name="arrow" size={16} />
                   </button>
                 })}
               </div> : <div className="downloads-empty"><span className="downloads-empty-icon"><Icon name="chat" size={24} /></span><h3>{normalizedSearch ? 'گفتگویی پیدا نشد' : 'هنوز گفتگویی نداری'}</h3><p>{normalizedSearch ? 'عبارت جست‌وجو را تغییر بده.' : 'گفتگوهای پشتیبانی ثبت‌شده اینجا نمایش داده می‌شوند.'}</p></div>}
             </section>
-            {selectedConversation && <div className="demo-chat-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && (!isCustomer || selectedConversation.status === 'CLOSED' || selectedConversation.type !== 'CUSTOMER_SUPPORT')) selectConversation('') }}>
+            {selectedConversation && <div className="demo-chat-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && (!isCustomer || selectedConversation.status !== 'OPEN' || selectedConversation.type !== 'CUSTOMER_SUPPORT')) selectConversation('') }}>
               <section ref={chatDialogRef} tabIndex={-1} className={`demo-chat-dialog ${isOperator ? 'operator-chat-layout' : 'user-chat-layout'}`} role="dialog" aria-modal="true" aria-label="گفتگوی پشتیبانی" onMouseDown={(event) => event.stopPropagation()}>
                 <aside className="demo-chat-sidebar">
                   {isOperator && <header className="demo-sidebar-header">امکانات و جزئیات</header>}
@@ -1647,6 +1705,21 @@ export default function ApiWorkspace({
                         }
                       </>
                     )}
+                  </section>
+                </div>}
+                {customerExitDialogOpen && isCustomer && selectedConversation.type === 'CUSTOMER_SUPPORT' && selectedConversation.status === 'OPEN' && <div className="demo-cancel-warning-backdrop" onMouseDown={(event) => {
+                  if (event.target === event.currentTarget && !exitingConversation) setCustomerExitDialogOpen(false)
+                }}>
+                  <section ref={customerExitDialogRef} className="demo-cancel-warning" role="alertdialog" aria-modal="true" aria-labelledby="api-customer-exit-title" aria-describedby="api-customer-exit-message" onMouseDown={(event) => event.stopPropagation()}>
+                    <h2 id="api-customer-exit-title">خروج از گفت‌وگو؟</h2>
+                    <p id="api-customer-exit-message">اگر فعلاً امکان ادامهٔ گفتگو را ندارید، لطفاً از اپراتور بخواهید گفتگو را به زمان دیگری موکول کند. اگر گفتگو را ترک کنید، پس از ۵ دقیقه به‌طور خودکار بسته می‌شود و هزینه‌ای بازپرداخت نخواهد شد.</p>
+                    {customerExitError && <p className="demo-chat-action-error" role="alert">{customerExitError}</p>}
+                    <div>
+                      <button type="button" className="demo-cancel-continue" autoFocus disabled={exitingConversation} onClick={() => setCustomerExitDialogOpen(false)}>ادامهٔ گفتگو</button>
+                      <button type="button" className="demo-cancel-confirm" disabled={exitingConversation} onClick={() => void leaveCustomerConversation()}>
+                        {exitingConversation ? 'در حال خروج…' : 'خروج از گفتگو'}
+                      </button>
+                    </div>
                   </section>
                 </div>}
                 {cancelDialogOrder && <div className="demo-cancel-warning-backdrop" onMouseDown={(event) => {

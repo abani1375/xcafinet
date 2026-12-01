@@ -10,8 +10,31 @@ const messageSchema = z.object({
   replyToId: z.string().uuid().optional(),
 }).strict()
 
+const chatPollingRateLimit = { max: 600, timeWindow: '1 minute' }
+const customerExitGracePeriodMs = 5 * 60 * 1000
+
 export function registerChatRoutes(app: FastifyInstance) {
-  app.get('/api/chat/conversations', { preHandler: app.authenticate }, async (request) => {
+  const customerExitCloseTimer = setInterval(() => {
+    void app.prisma.conversation.updateMany({
+      where: {
+        type: 'CUSTOMER_SUPPORT',
+        status: 'OPEN',
+        customerExitAt: { lte: new Date(Date.now() - customerExitGracePeriodMs) },
+      },
+      data: { status: 'CLOSED', customerExitAt: null },
+    }).then(({ count }) => {
+      if (count > 0) app.log.info({ count }, 'Automatically closed customer-exited conversations.')
+    }).catch((error: unknown) => {
+      app.log.error({ err: error }, 'Could not automatically close customer-exited conversations.')
+    })
+  }, 10_000)
+  customerExitCloseTimer.unref()
+  app.addHook('onClose', async () => clearInterval(customerExitCloseTimer))
+
+  app.get('/api/chat/conversations', {
+    preHandler: app.authenticate,
+    config: { rateLimit: chatPollingRateLimit },
+  }, async (request) => {
     if (!request.auth) throw unauthorized()
     const requesterRole = request.auth.role
     const where = requesterRole === UserRole.ADMIN
@@ -280,6 +303,7 @@ export function registerChatRoutes(app: FastifyInstance) {
 
   app.get('/api/operator/chat/queue', {
     preHandler: [app.authenticate, app.authorize([UserRole.OPERATOR])],
+    config: { rateLimit: chatPollingRateLimit },
   }, async (request) => {
     if (!request.auth) throw unauthorized()
     return app.prisma.conversation.findMany({
@@ -306,7 +330,10 @@ export function registerChatRoutes(app: FastifyInstance) {
     })
   })
 
-  app.get('/api/chat/conversations/:id/messages', { preHandler: app.authenticate }, async (request) => {
+  app.get('/api/chat/conversations/:id/messages', {
+    preHandler: app.authenticate,
+    config: { rateLimit: chatPollingRateLimit },
+  }, async (request) => {
     if (!request.auth) throw unauthorized()
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
     const query = z.object({
@@ -376,10 +403,42 @@ export function registerChatRoutes(app: FastifyInstance) {
         })
         if (linked.count !== fileIds.length) throw badRequest('یکی از فایل‌ها هم‌زمان استفاده شده است.')
       }
-      await tx.conversation.update({ where: { id }, data: { updatedAt: new Date() } })
+      await tx.conversation.update({
+        where: { id },
+        data: {
+          updatedAt: new Date(),
+          ...(request.auth!.role === UserRole.CUSTOMER ? { customerExitAt: null } : {}),
+        },
+      })
       return created
     })
     return reply.code(201).send(message)
+  })
+
+  app.patch('/api/chat/conversations/:id/customer-presence', { preHandler: app.authenticate }, async (request) => {
+    if (!request.auth) throw unauthorized()
+    if (request.auth.role !== UserRole.CUSTOMER) throw forbidden()
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const { active } = z.object({ active: z.boolean() }).strict().parse(request.body)
+    const conversation = await app.prisma.conversation.findUnique({
+      where: { id },
+      select: { id: true, type: true, status: true, order: { select: { customerId: true } } },
+    })
+    if (!conversation) throw notFound('گفت‌وگو پیدا نشد.')
+    if (conversation.type !== 'CUSTOMER_SUPPORT'
+      || (conversation.order && conversation.order.customerId !== request.auth.userId)) {
+      throw forbidden()
+    }
+    await assertConversationAccess(app, id, request.auth.userId, request.auth.role)
+    if (active && conversation.status === 'CLOSED') throw badRequest('این گفتگو بسته شده است.')
+
+    return app.prisma.conversation.update({
+      where: { id },
+      data: {
+        customerExitAt: active || conversation.status !== 'OPEN' ? null : new Date(),
+      },
+      select: { id: true, customerExitAt: true },
+    })
   })
 
   app.patch('/api/chat/conversations/:id/status', { preHandler: app.authenticate }, async (request) => {
@@ -400,11 +459,12 @@ export function registerChatRoutes(app: FastifyInstance) {
         && conversation.type === 'CUSTOMER_SUPPORT'
         && participant !== null
         && conversation.operatorId === request.auth.userId)
-      || (request.auth.role === UserRole.CUSTOMER
-        && participant !== null
-        && (!conversation.order || conversation.order.customerId === request.auth.userId))
     if (!allowed) throw forbidden()
-    return app.prisma.conversation.update({ where: { id }, data: { status }, select: { id: true, status: true, updatedAt: true } })
+    return app.prisma.conversation.update({
+      where: { id },
+      data: { status, customerExitAt: null },
+      select: { id: true, status: true, updatedAt: true },
+    })
   })
 }
 

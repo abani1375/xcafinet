@@ -41,6 +41,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
   const joinTestConversationId = '823e4567-e89b-42d3-a456-426614174000'
   const additionalServiceConversationId = '923e4567-e89b-42d3-a456-426614174000'
   const manyFileConversationId = 'a23e4567-e89b-42d3-a456-426614174000'
+  const customerExitConversationId = 'd23e4567-e89b-42d3-a456-426614174000'
   const manyMessageFileIds = [
     'b23e4567-e89b-42d3-a456-426614174001',
     'b23e4567-e89b-42d3-a456-426614174002',
@@ -82,6 +83,8 @@ test('builds the API with health and catalog routes registered', async (t) => {
   let lastOperatorQueueScope: Record<string, unknown> | null = null
   let lastConversationInclude: unknown = null
   let chatConversationRows: Record<string, unknown>[] = []
+  const customerExitState: { at: Date | null } = { at: null }
+  let customerExitConversationStatus = 'OPEN'
   let linkedMessageFileCount = 0
   let orderOperatorId: string | null = null
   let conversationOperatorId: string | null = null
@@ -186,6 +189,14 @@ test('builds the API with health and catalog routes registered', async (t) => {
         ? { id: joinTestConversationId, type: 'CUSTOMER_SUPPORT', order: { operatorId: orderOperatorId } }
         : where.id === manyFileConversationId
           ? { id: manyFileConversationId, type: 'CUSTOMER_SUPPORT', status: 'OPEN', operatorId: 'operator-1' }
+        : where.id === customerExitConversationId
+          ? {
+            id: customerExitConversationId,
+            type: 'CUSTOMER_SUPPORT',
+            status: customerExitConversationStatus,
+            operatorId: 'operator-1',
+            order: null,
+          }
         : where.id === additionalServiceConversationId
           ? {
             id: additionalServiceConversationId,
@@ -208,12 +219,19 @@ test('builds the API with health and catalog routes registered', async (t) => {
         conversationOperatorId = data.operatorId
         return { count: 1 }
       },
-      update: async () => ({}),
+      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        if (where.id !== customerExitConversationId) return {}
+        if ('customerExitAt' in data) {
+          customerExitState.at = data.customerExitAt instanceof Date ? data.customerExitAt : null
+        }
+        if (typeof data.status === 'string') customerExitConversationStatus = data.status
+        return { id: where.id, customerExitAt: customerExitState.at, status: customerExitConversationStatus }
+      },
     },
     conversationParticipant: {
       upsert: async ({ create }: { create: { conversationId: string; userId: string } }) => create,
       findUnique: async ({ where }: { where: { conversationId_userId: { conversationId: string; userId: string } } }) => (
-        where.conversationId_userId.conversationId === manyFileConversationId
+        [manyFileConversationId, customerExitConversationId].includes(where.conversationId_userId.conversationId)
           ? { userId: where.conversationId_userId.userId }
           : null
       ),
@@ -431,6 +449,7 @@ test('builds the API with health and catalog routes registered', async (t) => {
       headers: { authorization: `Bearer ${operatorToken}` },
     })
     assert.equal(operatorConversations.statusCode, 200)
+    assert.equal(operatorConversations.headers['x-ratelimit-limit'], '600')
     const operatorCustomer = operatorConversations.json()[0].participants[0].user
     assert.equal(operatorCustomer.phone, '+989123456789')
     assert.equal(operatorCustomer.email, 'customer@example.com')
@@ -458,6 +477,70 @@ test('builds the API with health and catalog routes registered', async (t) => {
     })
     assert.equal(messageWithManyFiles.statusCode, 201)
     assert.equal(linkedMessageFileCount, 6)
+
+    const customerExit = await app.inject({
+      method: 'PATCH',
+      url: `/api/chat/conversations/${customerExitConversationId}/customer-presence`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { active: false },
+    })
+    assert.equal(customerExit.statusCode, 200)
+    assert.ok(customerExitState.at instanceof Date)
+    assert.ok(customerExit.json().customerExitAt)
+
+    const customerMessageCancelsExitTimer = await app.inject({
+      method: 'POST',
+      url: `/api/chat/conversations/${customerExitConversationId}/messages`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { body: 'بازگشتم' },
+    })
+    assert.equal(customerMessageCancelsExitTimer.statusCode, 201)
+    assert.equal(customerExitState.at, null)
+
+    const customerReopensConversation = await app.inject({
+      method: 'PATCH',
+      url: `/api/chat/conversations/${customerExitConversationId}/customer-presence`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { active: true },
+    })
+    assert.equal(customerReopensConversation.statusCode, 200)
+    assert.equal(customerExitState.at, null)
+    assert.equal(customerReopensConversation.json().customerExitAt, null)
+
+    const operatorDefersConversation = await app.inject({
+      method: 'PATCH',
+      url: `/api/chat/conversations/${customerExitConversationId}/status`,
+      headers: { authorization: `Bearer ${operatorToken}` },
+      payload: { status: 'DEFERRED' },
+    })
+    assert.equal(operatorDefersConversation.statusCode, 200)
+    assert.equal(customerExitConversationStatus, 'DEFERRED')
+    assert.equal(customerExitState.at, null)
+
+    const customerExitsDeferredConversation = await app.inject({
+      method: 'PATCH',
+      url: `/api/chat/conversations/${customerExitConversationId}/customer-presence`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { active: false },
+    })
+    assert.equal(customerExitsDeferredConversation.statusCode, 200)
+    assert.equal(customerExitsDeferredConversation.json().customerExitAt, null)
+
+    const customerCannotCloseConversation = await app.inject({
+      method: 'PATCH',
+      url: `/api/chat/conversations/${customerExitConversationId}/status`,
+      headers: { authorization: `Bearer ${customerToken}` },
+      payload: { status: 'CLOSED' },
+    })
+    assert.equal(customerCannotCloseConversation.statusCode, 403)
+
+    const operatorCannotSetCustomerPresence = await app.inject({
+      method: 'PATCH',
+      url: `/api/chat/conversations/${customerExitConversationId}/customer-presence`,
+      headers: { authorization: `Bearer ${operatorToken}` },
+      payload: { active: false },
+    })
+    assert.equal(operatorCannotSetCustomerPresence.statusCode, 403)
 
     const joinUnassignedOrderConversation = await app.inject({
       method: 'POST',
