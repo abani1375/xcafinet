@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { UserGender, UserRole } from '@prisma/client'
 import { z } from 'zod'
 import type { AppConfig } from './config.js'
 import type { EmailGateway } from './providers/email.js'
@@ -12,6 +13,23 @@ const requestOtpSchema = z.union([
   z.object({ email: z.string().trim().email().max(254) }).strict(),
 ])
 
+const registrationProfileSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  phone: z.string().trim().min(8).max(24),
+  email: z.string().trim().email().max(254).optional(),
+  nationalCode: z.string().trim().regex(/^\d{10}$/).optional(),
+  birthDate: z.iso.date().optional(),
+  gender: z.nativeEnum(UserGender).optional(),
+  address: z.string().trim().max(1000).optional(),
+  postalCode: z.string().trim().regex(/^\d{10}$/).optional(),
+}).strict()
+
+const verifyRegistrationOtpSchema = registrationProfileSchema.extend({
+  challengeId: z.string().uuid(),
+  code: z.string().trim().min(4).max(8),
+  purpose: z.literal('registration'),
+}).strict()
+
 const verifyOtpSchema = z.union([
   z.object({
     challengeId: z.string().uuid(),
@@ -23,6 +41,7 @@ const verifyOtpSchema = z.union([
     email: z.string().trim().email().max(254),
     code: z.string().trim().min(4).max(8),
   }).strict(),
+  verifyRegistrationOtpSchema,
 ])
 
 const refreshSchema = z.object({
@@ -65,6 +84,26 @@ function normalizeOtp(value: string) {
   return normalizeDigits(value).replace(/\D/g, '')
 }
 
+function isUniqueConflict(error: unknown) {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002'
+}
+
+async function assertRegistrationAvailable(app: FastifyInstance, profile: z.infer<typeof registrationProfileSchema>, phone: string) {
+  const conflictingUser = await app.prisma.user.findFirst({
+    where: {
+      OR: [
+        { phone },
+        ...(profile.email ? [{ email: normalizeEmail(profile.email) }] : []),
+        ...(profile.nationalCode ? [{ nationalCode: profile.nationalCode }] : []),
+      ],
+    },
+    select: { id: true },
+  })
+  if (conflictingUser) {
+    throw new AppError(409, 'REGISTRATION_VALUE_IN_USE', 'شمارهٔ همراه، ایمیل یا کد ملی واردشده قبلاً ثبت شده است؛ برای ورود گزینهٔ «ورود» را انتخاب کنید.')
+  }
+}
+
 function setRefreshCookie(reply: FastifyReply, token: string, config: AppConfig) {
   reply.setCookie('xcafinet_refresh', token, {
     httpOnly: true,
@@ -97,11 +136,11 @@ function safeUser(user: { id: string; role: string; fullName: string | null; pho
 }
 
 export function registerAuthRoutes(app: FastifyInstance, config: AppConfig, sms: SmsGateway, email: EmailGateway) {
-  app.post('/api/auth/otp/request', {
-    config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
-  }, async (request, reply) => {
-    const body = requestOtpSchema.parse(request.body)
-    const contact = normalizeOtpContact(body)
+  const issueOtpChallenge = async (
+    contact: ReturnType<typeof normalizeOtpContact>,
+    purpose: 'login' | 'registration',
+    reply: FastifyReply,
+  ) => {
     if (contact.type === 'email' && config.emailDriver === 'disabled') {
       throw serviceUnavailable('ارسال ایمیل هنوز روی سرور پیکربندی نشده است.', 'EMAIL_NOT_CONFIGURED')
     }
@@ -128,7 +167,7 @@ export function registerAuthRoutes(app: FastifyInstance, config: AppConfig, sms:
       data: {
         id,
         ...contact.filter,
-        codeHash: hashOtp(config.otpPepper, id, contact.address, code),
+        codeHash: hashOtp(config.otpPepper, id, `${purpose}:${contact.address}`, code),
         expiresAt: new Date(now.getTime() + config.otpTtlMinutes * 60 * 1000),
       },
       select: { id: true, expiresAt: true },
@@ -147,6 +186,28 @@ export function registerAuthRoutes(app: FastifyInstance, config: AppConfig, sms:
       expiresAt: challenge.expiresAt.toISOString(),
       resendAfterSeconds: config.otpResendSeconds,
     })
+  }
+
+  app.post('/api/auth/otp/request', {
+    config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
+  }, async (request, reply) => {
+    const body = requestOtpSchema.parse(request.body)
+    const contact = normalizeOtpContact(body)
+    return issueOtpChallenge(contact, 'login', reply)
+  })
+
+  app.post('/api/auth/otp/register', {
+    config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
+  }, async (request, reply) => {
+    const profile = registrationProfileSchema.parse(request.body)
+    const phone = normalizeIranianPhone(profile.phone)
+    if (!phone) throw badRequest('شمارهٔ همراه معتبر نیست.', 'INVALID_PHONE')
+    const normalizedProfile = {
+      ...profile,
+      email: profile.email ? normalizeEmail(profile.email) : undefined,
+    }
+    await assertRegistrationAvailable(app, normalizedProfile, phone)
+    return issueOtpChallenge(normalizeOtpContact({ phone }), 'registration', reply)
   })
 
   app.post('/api/auth/otp/verify', {
@@ -154,6 +215,10 @@ export function registerAuthRoutes(app: FastifyInstance, config: AppConfig, sms:
   }, async (request, reply) => {
     const body = verifyOtpSchema.parse(request.body)
     const contact = normalizeOtpContact(body)
+    const isRegistration = 'purpose' in body && body.purpose === 'registration'
+    if (isRegistration && contact.type !== 'phone') {
+      throw badRequest('ثبت‌نام فقط با شمارهٔ همراه انجام می‌شود.', 'INVALID_REGISTRATION_CONTACT')
+    }
     const code = normalizeOtp(body.code)
     if (!/^\d{4}$/.test(code)) throw unauthorized('شماره، ایمیل یا کد تأیید معتبر نیست.', 'INVALID_OTP')
 
@@ -164,13 +229,19 @@ export function registerAuthRoutes(app: FastifyInstance, config: AppConfig, sms:
     })
     if (!challenge) throw unauthorized('کد منقضی شده یا معتبر نیست.', 'OTP_EXPIRED')
 
-    const expectedHash = hashOtp(config.otpPepper, challenge.id, contact.address, code)
+    const purpose = isRegistration ? 'registration' : 'login'
+    const expectedHash = hashOtp(config.otpPepper, challenge.id, `${purpose}:${contact.address}`, code)
     if (!safeEqualHex(challenge.codeHash, expectedHash)) {
       await app.prisma.otpChallenge.updateMany({
         where: { id: challenge.id, ...contact.filter, usedAt: null, attempts: { lt: config.otpMaxAttempts } },
         data: { attempts: { increment: 1 } },
       })
       throw unauthorized('کد تأیید درست نیست.', 'OTP_INVALID')
+    }
+
+    if (isRegistration) {
+      const registration = body as z.infer<typeof verifyRegistrationOtpSchema>
+      await assertRegistrationAvailable(app, registration, contact.address)
     }
 
     const consumed = await app.prisma.otpChallenge.updateMany({
@@ -186,19 +257,47 @@ export function registerAuthRoutes(app: FastifyInstance, config: AppConfig, sms:
     })
     if (consumed.count !== 1) throw unauthorized('کد قبلاً استفاده شده یا منقضی است.', 'OTP_ALREADY_USED')
 
-    const user = contact.type === 'phone'
-      ? await app.prisma.user.upsert({
-        where: { phone: contact.address },
-        create: { phone: contact.address },
-        update: {},
-        select: { id: true, role: true, fullName: true, phone: true, email: true, isActive: true },
+    const user = isRegistration
+      ? await (async () => {
+        const registration = body as z.infer<typeof verifyRegistrationOtpSchema>
+        try {
+          return await app.prisma.user.create({
+            data: {
+              role: UserRole.CUSTOMER,
+              fullName: registration.fullName,
+              phone: contact.address,
+              email: registration.email ? normalizeEmail(registration.email) : null,
+              nationalCode: registration.nationalCode ?? null,
+              birthDate: registration.birthDate ? new Date(`${registration.birthDate}T00:00:00.000Z`) : null,
+              gender: registration.gender ?? null,
+              address: registration.address ?? null,
+              postalCode: registration.postalCode ?? null,
+            },
+            select: { id: true, role: true, fullName: true, phone: true, email: true, isActive: true },
+          })
+        } catch (error) {
+          if (isUniqueConflict(error)) {
+            throw new AppError(409, 'REGISTRATION_VALUE_IN_USE', 'شمارهٔ همراه، ایمیل یا کد ملی واردشده قبلاً ثبت شده است.')
+          }
+          throw error
+        }
+      })()
+      : contact.type === 'phone'
+        ? await app.prisma.user.findUnique({
+          where: { phone: contact.address },
+          select: { id: true, role: true, fullName: true, phone: true, email: true, isActive: true },
+        })
+        : await app.prisma.user.findUnique({
+          where: { email: contact.address },
+          select: { id: true, role: true, fullName: true, phone: true, email: true, isActive: true },
+        })
+    if (!user) throw notFound('حساب کاربری پیدا نشد؛ برای ساخت حساب، گزینهٔ «ثبت‌نام» را انتخاب کنید.')
+    if (!isRegistration && contact.type === 'email') {
+      await app.prisma.user.update({
+        where: { id: user.id },
+        data: { emailVerifiedAt: now },
       })
-      : await app.prisma.user.upsert({
-        where: { email: contact.address },
-        create: { email: contact.address, emailVerifiedAt: now },
-        update: { emailVerifiedAt: now },
-        select: { id: true, role: true, fullName: true, phone: true, email: true, isActive: true },
-      })
+    }
     if (!user.isActive) throw forbidden('این حساب کاربری غیرفعال است.')
 
     const refreshToken = generateRefreshToken()

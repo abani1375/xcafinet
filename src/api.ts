@@ -23,6 +23,17 @@ export type OtpChallenge = {
 
 export type LoginContactType = 'phone' | 'email'
 
+export type RegistrationProfile = {
+  fullName: string
+  phone: string
+  email?: string
+  nationalCode?: string
+  birthDate?: string
+  gender?: 'FEMALE' | 'MALE' | 'UNDISCLOSED'
+  address?: string
+  postalCode?: string
+}
+
 export class ApiRequestError extends Error {
   readonly status: number
   readonly code: string
@@ -140,10 +151,26 @@ export function requestLoginOtp(contact: string, type: LoginContactType = 'phone
   })
 }
 
+export function requestRegistrationOtp(profile: RegistrationProfile) {
+  return apiRequest<OtpChallenge>('/auth/otp/register', {
+    method: 'POST',
+    body: JSON.stringify(profile),
+  })
+}
+
 export async function verifyLoginOtp(contact: string, challengeId: string, code: string, type: LoginContactType = 'phone') {
   const session = await apiRequest<AuthSession>('/auth/otp/verify', {
     method: 'POST',
     body: JSON.stringify({ ...loginContactPayload(contact, type), challengeId, code }),
+  })
+  accessToken = session.accessToken
+  return session
+}
+
+export async function verifyRegistrationOtp(profile: RegistrationProfile, challengeId: string, code: string) {
+  const session = await apiRequest<AuthSession>('/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({ ...profile, challengeId, code, purpose: 'registration' }),
   })
   accessToken = session.accessToken
   return session

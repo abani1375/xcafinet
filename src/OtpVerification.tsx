@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react'
-import { requestLoginOtp, verifyLoginOtp, type AuthSession, type LoginContactType } from './api'
+import { requestLoginOtp, requestRegistrationOtp, verifyLoginOtp, verifyRegistrationOtp, type AuthSession, type LoginContactType, type RegistrationProfile } from './api'
 import './OtpVerification.css'
 
 type OtpVerificationProps = {
   contact: string
   contactType: LoginContactType
+  registration?: RegistrationProfile
   challengeId: string
   resendAfterSeconds: number
   onContinue: (session: AuthSession) => void
@@ -80,7 +81,7 @@ function formatCountdown(seconds: number) {
   return toFarsiDigits(String(seconds))
 }
 
-export default function OtpVerification({ contact, contactType, challengeId, resendAfterSeconds, onContinue, onBack, embedded = false }: OtpVerificationProps) {
+export default function OtpVerification({ contact, contactType, registration, challengeId, resendAfterSeconds, onContinue, onBack, embedded = false }: OtpVerificationProps) {
   const [phase, setPhase] = useState<OtpPhase>('input')
   const [code, setCode] = useState('')
   const [remaining, setRemaining] = useState(resendAfterSeconds)
@@ -116,7 +117,10 @@ export default function OtpVerification({ contact, contactType, challengeId, res
     inputRef.current?.blur()
 
     verificationTimerRef.current = window.setTimeout(() => {
-      void verifyLoginOtp(contact, activeChallengeId, candidate, contactType).then((session) => {
+      const verification = registration
+        ? verifyRegistrationOtp(registration, activeChallengeId, candidate)
+        : verifyLoginOtp(contact, activeChallengeId, candidate, contactType)
+      void verification.then((session) => {
         if (phaseRef.current !== 'verifying') return
         moveToPhase('success')
         setStatus('')
@@ -156,7 +160,10 @@ export default function OtpVerification({ contact, contactType, challengeId, res
     if (phaseRef.current !== 'input' || remaining > 0) return
 
     setStatus('')
-    void requestLoginOtp(contact, contactType).then((challenge) => {
+    const request = registration
+      ? requestRegistrationOtp(registration)
+      : requestLoginOtp(contact, contactType)
+    void request.then((challenge) => {
       setActiveChallengeId(challenge.challengeId)
       setRemaining(challenge.resendAfterSeconds)
       setStatus('کد تأیید دوباره ارسال شد.')

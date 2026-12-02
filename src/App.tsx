@@ -5,7 +5,7 @@ import persian from 'react-date-object/calendars/persian'
 import persianFa from 'react-date-object/locales/persian_fa'
 import './App.css'
 import OtpVerification from './OtpVerification'
-import { apiRequest, logoutFromApi, refreshAuthSession, requestLoginOtp, type AccountUser, type AuthSession, type LoginContactType } from './api'
+import { apiRequest, logoutFromApi, refreshAuthSession, requestLoginOtp, requestRegistrationOtp, type AccountUser, type AuthSession, type LoginContactType, type RegistrationProfile } from './api'
 import ApiWorkspace from './ApiWorkspace'
 import Icon, { type IconName } from './Icon'
 
@@ -1917,6 +1917,17 @@ function LoginShowcaseDetails({ mobile = false }: { mobile?: boolean }) {
   )
 }
 
+type RegistrationFormState = {
+  fullName: string
+  phone: string
+  email: string
+  nationalCode: string
+  birthDate: string
+  gender: RegistrationProfile['gender'] | ''
+  address: string
+  postalCode: string
+}
+
 function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }: {
   theme: Theme
   onToggleTheme: () => void
@@ -1926,12 +1937,38 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
   onLogin: (session: AuthSession) => void
 }) {
   const [step, setStep] = useState<'contact' | 'otp'>('contact')
+  const [mode, setMode] = useState<'login' | 'register'>('login')
   const [contact, setContact] = useState('')
   const [contactType, setContactType] = useState<LoginContactType>('phone')
+  const [registrationForm, setRegistrationForm] = useState<RegistrationFormState>({
+    fullName: '',
+    phone: '',
+    email: '',
+    nationalCode: '',
+    birthDate: '',
+    gender: '',
+    address: '',
+    postalCode: '',
+  })
+  const [activeRegistration, setActiveRegistration] = useState<RegistrationProfile | undefined>()
   const [challengeId, setChallengeId] = useState('')
   const [resendAfterSeconds, setResendAfterSeconds] = useState(60)
   const [isRequestingCode, setIsRequestingCode] = useState(false)
   const [requestError, setRequestError] = useState('')
+  const [loginAnimationKey, setLoginAnimationKey] = useState(0)
+  const registrationBirthDatePickerRef = useRef<DatePickerRef>(null)
+
+  const updateRegistrationField = <K extends keyof RegistrationFormState>(key: K, value: RegistrationFormState[K]) => {
+    setRegistrationForm((current) => ({ ...current, [key]: value }))
+  }
+
+  const changeMode = (nextMode: 'login' | 'register') => {
+    if (mode === 'register' && nextMode === 'login') {
+      setLoginAnimationKey((current) => current + 1)
+    }
+    setMode(nextMode)
+    setRequestError('')
+  }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1939,7 +1976,30 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
     setIsRequestingCode(true)
     setRequestError('')
     try {
-      const challenge = await requestLoginOtp(contact, contactType)
+      let challenge
+      if (mode === 'register') {
+        const profile: RegistrationProfile = {
+          fullName: registrationForm.fullName.trim(),
+          phone: registrationForm.phone.trim(),
+          ...(registrationForm.email.trim() ? { email: registrationForm.email.trim() } : {}),
+          ...(registrationForm.nationalCode.trim() ? { nationalCode: normalizeDigits(registrationForm.nationalCode.trim()) } : {}),
+          ...(registrationForm.birthDate ? { birthDate: registrationForm.birthDate } : {}),
+          ...(registrationForm.gender ? { gender: registrationForm.gender } : {}),
+          ...(registrationForm.address.trim() ? { address: registrationForm.address.trim() } : {}),
+          ...(registrationForm.postalCode.trim() ? { postalCode: normalizeDigits(registrationForm.postalCode.trim()) } : {}),
+        }
+        challenge = await requestRegistrationOtp(profile)
+        setActiveRegistration(profile)
+        setContact(profile.phone)
+        setContactType('phone')
+      } else {
+        const loginContact = contact.trim()
+        const loginType: LoginContactType = loginContact.includes('@') ? 'email' : 'phone'
+        challenge = await requestLoginOtp(loginContact, loginType)
+        setActiveRegistration(undefined)
+        setContact(loginContact)
+        setContactType(loginType)
+      }
       setChallengeId(challenge.challengeId)
       setResendAfterSeconds(challenge.resendAfterSeconds)
       setStep('otp')
@@ -1950,16 +2010,19 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
     }
   }
 
+  const isRegisterMode = mode === 'register'
+  const isRegistrationForm = isRegisterMode && step === 'contact'
+
   return (
-    <main className={`login-page${step === 'otp' ? ' login-page-otp' : ''}`}>
+    <main className={`login-page${step === 'otp' ? ' login-page-otp' : ''}${isRegistrationForm ? ' login-page-register' : ''}`}>
       <div className="login-toolbar">
         <div className="login-toolbar-actions">
           {canReturn && <button className="login-back-button" type="button" onClick={onBack}>بازگشت به سایت</button>}
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </div>
       </div>
-      <section className={`login-card${step === 'otp' ? ' login-card-otp' : ''}`} aria-labelledby="login-title">
-        <aside className="login-showcase" aria-hidden="true">
+      <section className={`login-card${step === 'otp' ? ' login-card-otp' : ''}${isRegistrationForm ? ' login-card-register' : ''}`} aria-labelledby="login-title">
+        <aside className="login-showcase" key={`showcase-${loginAnimationKey}`}>
           <div className="login-showcase-glow" />
           <div className="login-showcase-emblem">
             <div className="login-showcase-logo">
@@ -1982,7 +2045,7 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
             </svg>
           </div>
         </aside>
-        <div className={`login-form-panel${step === 'otp' ? ' login-form-panel-otp' : ''}`}>
+        <div className={`login-form-panel${step === 'otp' ? ' login-form-panel-otp' : ''}${isRegistrationForm ? ' login-form-panel-register' : ''}`} key={`panel-${loginAnimationKey}`}>
           <div
             aria-hidden={step !== 'contact'}
             className="login-contact-content"
@@ -1993,61 +2056,131 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
             <strong>کافی‌نت ایکس<span>.</span></strong>
           </div>
           <div className="login-form-heading login-form-heading-contact">
-            <span>خوش برگشتی</span>
-            <h2 id="login-title">ورود به حساب</h2>
-            <p>{contactType === 'phone' ? 'شمارهٔ همراهت را وارد کن تا کد ورود برایت پیامک شود.' : 'ایمیلت را وارد کن تا کد ورود برایت ایمیل شود.'}</p>
+            <span>{isRegisterMode ? 'همراه کافی‌نت ایکس شو' : 'خوش برگشتی'}</span>
+            <h2 id="login-title">{isRegisterMode ? 'ساخت حساب کاربری' : 'ورود به حساب'}</h2>
+            <p>{isRegisterMode ? 'اطلاعاتت را وارد کن؛ کد تأیید فقط به شمارهٔ همراهت ارسال می‌شود.' : 'با شمارهٔ همراه یا ایمیل وارد حسابت شو.'}</p>
           </div>
-          <h2 className="login-mobile-title" aria-hidden="true">ورود به کافی‌نت ایکس</h2>
+          <h2 className="login-mobile-title" aria-hidden="true">{isRegisterMode ? 'ثبت‌نام در کافی‌نت ایکس' : 'ورود به کافی‌نت ایکس'}</h2>
           <form className="login-form" onSubmit={(event) => { void handleSubmit(event) }}>
-            <div className="login-method-switch" role="group" aria-label="روش ورود">
+            <div className="login-method-switch" role="group" aria-label="حالت حساب">
               <button
-                aria-pressed={contactType === 'phone'}
-                className={contactType === 'phone' ? 'active' : ''}
-                onClick={() => { setContactType('phone'); setContact(''); setRequestError('') }}
+                aria-pressed={!isRegisterMode}
+                className={!isRegisterMode ? 'active' : ''}
+                onClick={() => changeMode('login')}
                 type="button"
               >
-                شماره همراه
+                ورود
               </button>
               <button
-                aria-pressed={contactType === 'email'}
-                className={contactType === 'email' ? 'active' : ''}
-                onClick={() => { setContactType('email'); setContact(''); setRequestError('') }}
+                aria-pressed={isRegisterMode}
+                className={isRegisterMode ? 'active' : ''}
+                onClick={() => changeMode('register')}
                 type="button"
               >
-                ایمیل
+                ثبت‌نام
               </button>
             </div>
-            <label className="login-field">
-              <span>{contactType === 'phone' ? 'شمارهٔ همراه' : 'آدرس ایمیل'}</span>
-              <input
-                type={contactType === 'phone' ? 'tel' : 'email'}
-                name={contactType}
-                autoComplete={contactType === 'phone' ? 'tel' : 'email'}
-                inputMode={contactType === 'phone' ? 'tel' : 'email'}
-                dir={contactType === 'phone' ? 'rtl' : 'ltr'}
-                placeholder={contactType === 'phone' ? 'مثلاً ۰۹۱۲۱۲۳۴۵۶۷' : 'name@example.com'}
-                value={contact}
-                onChange={(event) => setContact(event.target.value)}
-                required
-              />
-            </label>
+            {isRegisterMode ? (
+              <div className="login-registration-fields">
+                <label className="login-field">
+                  <span>نام و نام خانوادگی</span>
+                  <input autoComplete="name" maxLength={120} name="fullName" onChange={(event) => updateRegistrationField('fullName', event.target.value)} required value={registrationForm.fullName} />
+                </label>
+                <label className="login-field">
+                  <span>شمارهٔ همراه</span>
+                  <input autoComplete="tel" dir="auto" inputMode="tel" maxLength={24} name="phone" onChange={(event) => updateRegistrationField('phone', event.target.value)} placeholder="مثلاً ۰۹۱۲۱۲۳۴۵۶۷" required type="tel" value={registrationForm.phone} />
+                </label>
+                <label className="login-field">
+                  <span>ایمیل <small>اختیاری</small></span>
+                  <input autoComplete="email" dir="ltr" maxLength={254} name="email" onChange={(event) => updateRegistrationField('email', event.target.value)} placeholder="name@example.com" type="email" value={registrationForm.email} />
+                </label>
+                <label className="login-field">
+                  <span>کد ملی <small>اختیاری</small></span>
+                  <input autoComplete="off" dir="ltr" inputMode="numeric" maxLength={10} name="nationalCode" onChange={(event) => updateRegistrationField('nationalCode', event.target.value)} pattern="[0-9۰-۹٠-٩]{10}" title="کد ملی باید ۱۰ رقم باشد." value={registrationForm.nationalCode} />
+                </label>
+                <label className="login-field">
+                  <span>تاریخ تولد <small>اختیاری</small></span>
+                  <DatePicker
+                    ref={registrationBirthDatePickerRef}
+                    containerClassName="event-date-picker"
+                    calendar={persian}
+                    locale={persianFa}
+                    format="YYYY/MM/DD"
+                    calendarPosition="bottom-right"
+                    maxDate={maxBirthDate}
+                    onOpenPickNewDate={false}
+                    value={registrationForm.birthDate ? dateFromIso(registrationForm.birthDate) : ''}
+                    onChange={(date) => {
+                      updateRegistrationField('birthDate', date ? dateToIso(date.toDate()) : '')
+                      if (date) window.setTimeout(() => registrationBirthDatePickerRef.current?.closeCalendar(), 0)
+                    }}
+                    render={(_, openCalendar) => (
+                      <input
+                        type="text"
+                        className="event-date-input"
+                        aria-label="تاریخ تولد شمسی (اختیاری)"
+                        autoComplete="bday"
+                        value={registrationForm.birthDate ? formatPersianDateInput(registrationForm.birthDate) : ''}
+                        placeholder="انتخاب تاریخ شمسی"
+                        onClick={openCalendar}
+                        onFocus={openCalendar}
+                        readOnly
+                      />
+                    )}
+                  />
+                </label>
+                <label className="login-field">
+                  <span>کد پستی <small>اختیاری</small></span>
+                  <input autoComplete="postal-code" dir="ltr" inputMode="numeric" maxLength={10} name="postalCode" onChange={(event) => updateRegistrationField('postalCode', event.target.value)} pattern="[0-9۰-۹٠-٩]{10}" title="کد پستی باید ۱۰ رقم باشد." value={registrationForm.postalCode} />
+                </label>
+                <label className="login-field">
+                  <span>جنسیت <small>اختیاری</small></span>
+                  <select name="gender" onChange={(event) => updateRegistrationField('gender', event.target.value as RegistrationFormState['gender'])} value={registrationForm.gender}>
+                    <option value="">انتخاب نشده</option>
+                    <option value="FEMALE">زن</option>
+                    <option value="MALE">مرد</option>
+                    <option value="UNDISCLOSED">ترجیح می‌دهم نگویم</option>
+                  </select>
+                </label>
+                <label className="login-field login-field-address">
+                  <span>نشانی <small>اختیاری</small></span>
+                  <textarea autoComplete="street-address" maxLength={1000} name="address" onChange={(event) => updateRegistrationField('address', event.target.value)} rows={3} value={registrationForm.address} />
+                </label>
+              </div>
+            ) : (
+              <label className="login-field">
+                <span>شمارهٔ همراه یا ایمیل</span>
+                <input
+                  type="text"
+                  name="contact"
+                  autoComplete="username"
+                  inputMode="email"
+                  dir="auto"
+                  placeholder="شمارهٔ همراه یا name@example.com"
+                  value={contact}
+                  onChange={(event) => setContact(event.target.value)}
+                  required
+                />
+              </label>
+            )}
             {(requestError || notice) && <p className="login-notice" role="alert">{requestError || notice}</p>}
             <button className="login-submit-button" type="submit" disabled={isRequestingCode}>
-              <span>{isRequestingCode ? 'در حال ارسال کد…' : 'دریافت کد ورود'}</span>
+              <span>{isRequestingCode ? 'در حال ارسال کد…' : isRegisterMode ? 'ثبت‌نام و دریافت کد' : 'دریافت کد ورود'}</span>
               <Icon name="arrow" size={17} />
             </button>
           </form>
           <div className="login-mobile-showcase-details">
             <LoginShowcaseDetails mobile />
           </div>
-          <p className="login-demo-note">برای ورود، سرویس پیامک یا ایمیل باید روی سرور فعال باشد.</p>
+          <p className="login-demo-note">{isRegisterMode ? 'ایمیل در ثبت‌نام فقط برای اطلاعات حساب است و کد تأیید به آن ارسال نمی‌شود.' : 'برای ورود، سرویس پیامک یا ایمیل باید روی سرور فعال باشد.'}</p>
           <div className="login-form-footer"><span><Icon name="check" size={14} /> تجربه‌ای ساده و یکپارچه</span><span>کافی‌نت ایکس</span></div>
           </div>
           {step === 'otp' && (
             <div className="login-otp-content">
               <OtpVerification
-                contact={contact}
-                    contactType={contactType}
+                contact={activeRegistration?.phone ?? contact}
+                contactType={activeRegistration ? 'phone' : contactType}
+                registration={activeRegistration}
                 challengeId={challengeId}
                 resendAfterSeconds={resendAfterSeconds}
                 embedded
@@ -2548,6 +2681,7 @@ function App() {
   const paymentNoticeRef = useRef<HTMLParagraphElement>(null)
   const [profileImages, setProfileImages] = useState<Partial<Record<Role, string>>>(loadProfileImages)
   const [loginState, setLoginState] = useState<LoginState>({ pageOpen: false })
+  const [authSessionReady, setAuthSessionReady] = useState(false)
   const [loginNotice, setLoginNotice] = useState('')
   const paymentReturnHandled = useRef(false)
   useEffect(() => {
@@ -2787,6 +2921,8 @@ function App() {
       if (!active) return
       console.error('Could not restore the authenticated account session.', error)
       setLoginNotice('وضعیت ورود از سرور دریافت نشد؛ برای ادامه دوباره وارد شوید.')
+    }).finally(() => {
+      if (active) setAuthSessionReady(true)
     })
     return () => { active = false }
   }, [])
@@ -3973,14 +4109,26 @@ function App() {
     return () => document.removeEventListener('keydown', trapGateFocus, true)
   }, [customerConversationLockChecking, customerConversationLockGateVisible])
 
-  if (loginState.pageOpen || (!accountUser && activeNav === 'حساب کاربری')) {
+  const mobileLoginRequired = isMobileApp && authSessionReady && !accountUser
+  if (isMobileApp && !authSessionReady) {
+    return (
+      <div className="app-shell login-shell auth-restore-shell" data-theme={theme} data-site-style={siteStyle} dir="rtl">
+        <div className="auth-session-splash" role="status" aria-live="polite">
+          <img src="/kafinet-x-logo.png" alt="" />
+          <span>در حال بررسی وضعیت ورود…</span>
+        </div>
+      </div>
+    )
+  }
+
+  if (loginState.pageOpen || (!accountUser && activeNav === 'حساب کاربری') || mobileLoginRequired) {
     return (
       <div className="app-shell login-shell" data-theme={theme} data-site-style={siteStyle} dir="rtl">
         <LoginPage
           theme={theme}
           onToggleTheme={toggleTheme}
           notice={loginNotice}
-          canReturn
+          canReturn={!mobileLoginRequired}
           onBack={() => {
             setLoginState((current) => ({ ...current, pageOpen: false }))
             if (!accountUser) setActiveNav('خدمات')

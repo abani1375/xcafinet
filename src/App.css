@@ -14722,6 +14722,97 @@ html.goftino-mobile-fullscreen body {
   transition: border-color .18s ease, box-shadow .18s ease;
 }
 
+.login-field select,
+.login-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 13px;
+  border: 1px solid var(--nm-border);
+  border-radius: 12px;
+  outline: none;
+  color: var(--nm-text);
+  background: var(--nm-surface-soft);
+  font-family: inherit;
+  font-size: 12px;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+
+.login-field select {
+  height: 48px;
+}
+
+.login-field textarea {
+  min-height: 82px;
+  padding-top: 11px;
+  resize: vertical;
+}
+
+.login-field input:focus,
+.login-field select:focus,
+.login-field textarea:focus {
+  border-color: var(--nm-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--nm-accent) 15%, transparent);
+}
+
+.login-field > span small {
+  color: var(--nm-text-muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.login-registration-fields {
+  display: grid;
+  gap: 13px;
+}
+
+.login-page-register {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  width: min(1060px, calc(100% - 48px));
+  height: 100dvh;
+  margin: 0 auto;
+  padding: 24px 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.login-page-register .login-card {
+  min-height: 650px;
+  overflow: hidden;
+}
+
+.login-page-register .login-form-panel {
+  justify-content: flex-start;
+  padding-top: 40px;
+  padding-bottom: 24px;
+}
+
+.login-page-register .login-form {
+  gap: 15px;
+}
+
+.login-page-register .login-form-footer {
+  margin-top: 22px;
+}
+
+.auth-session-splash {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  color: var(--nm-text-secondary);
+  font-size: 13px;
+}
+
+.auth-session-splash img {
+  width: 68px;
+  height: 60px;
+  object-fit: contain;
+}
+
 .login-field input::placeholder {
   color: var(--nm-text-muted);
 }
@@ -15005,6 +15096,86 @@ html.goftino-mobile-fullscreen body {
   .login-demo-note {
     display: none;
   }
+
+  .login-page-register {
+    width: 100%;
+    height: 100dvh;
+    padding: 0;
+    background: var(--nm-surface-background);
+  }
+
+  .login-page-register .login-toolbar {
+    display: none;
+  }
+
+  .login-page-register .login-card {
+    --login-mobile-arc-center: 110px;
+    --login-mobile-arc-radius: 238px;
+    height: auto;
+    min-height: 100dvh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 0 auto;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    transition: grid-template-rows 700ms cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .login-page-register .login-showcase {
+    min-height: 0;
+    padding: 0;
+    filter: none;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(calc(0px - var(--login-mobile-arc-center) - var(--login-mobile-arc-radius)));
+    transition: min-height 700ms cubic-bezier(.22, 1, .36, 1), padding 700ms cubic-bezier(.22, 1, .36, 1), transform 700ms cubic-bezier(.22, 1, .36, 1), opacity 450ms ease;
+    animation: none;
+  }
+
+  .login-page-register .login-showcase-emblem {
+    top: 0;
+  }
+
+  .login-page-register .login-showcase-glow {
+    top: 0;
+  }
+
+  .login-page-register .login-form-panel {
+    min-height: 100dvh;
+    margin-top: 0;
+    padding: 20px 20px 24px;
+    -webkit-mask-image: none;
+    mask-image: none;
+    transition: margin-top 700ms cubic-bezier(.22, 1, .36, 1), padding 700ms cubic-bezier(.22, 1, .36, 1);
+    animation: none;
+  }
+
+  .login-page-register .login-mobile-title {
+    margin-bottom: 4px;
+    transform: none;
+  }
+
+  .login-page-register .login-form {
+    gap: 14px;
+    margin-top: 16px;
+  }
+
+  .login-page-register .login-registration-fields {
+    gap: 12px;
+  }
+
+  .login-page-register .login-mobile-showcase-details {
+    display: none;
+  }
+
+  .login-page-register .login-demo-note {
+    display: block;
+  }
+
+  .login-page-register .login-form-footer {
+    margin-top: 20px;
+    padding-top: 14px;
+  }
 }
 
 @keyframes login-mobile-color-enter {
@@ -15164,6 +15335,57 @@ html.goftino-mobile-fullscreen body {
 
   .login-page .login-form-panel-otp {
     min-height: 0;
+  }
+
+  .login-page-register {
+    height: 100dvh;
+    overflow-y: auto;
+  }
+
+  .login-page-register .login-card {
+    height: auto;
+    min-height: 100dvh;
+    grid-template-rows: 0 auto;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .login-page-register .login-showcase {
+    min-height: 0;
+    padding: 0;
+    filter: none;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(calc(0px - var(--login-mobile-arc-center) - var(--login-mobile-arc-radius)));
+    transition: min-height 700ms cubic-bezier(.22, 1, .36, 1), padding 700ms cubic-bezier(.22, 1, .36, 1), transform 700ms cubic-bezier(.22, 1, .36, 1), opacity 450ms ease;
+    animation: none;
+  }
+
+  .login-page-register .login-form-panel {
+    min-height: 100dvh;
+    margin-top: 0;
+    padding: 20px 20px 24px;
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
+  }
+
+  .login-page-register .login-mobile-title {
+    margin-bottom: 4px;
+    transform: none;
+  }
+
+  .login-page-register .login-form {
+    margin-top: 16px;
+  }
+
+  .login-page-register .login-mobile-showcase-details {
+    display: none;
+  }
+
+  .login-page-register .login-demo-note {
+    display: block;
   }
 }
 
