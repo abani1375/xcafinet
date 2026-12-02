@@ -633,9 +633,9 @@ function isWalletBankAccount(value: unknown): value is WalletBankAccount {
     && value.accountName.trim().length > 0
 }
 
-function loadWalletBankAccounts(role: Role): WalletBankAccount[] {
+function loadWalletBankAccounts(role: Role, storageKey = getWalletBankAccountsStorageKey(role)): WalletBankAccount[] {
   try {
-    const stored = localStorage.getItem(getWalletBankAccountsStorageKey(role))
+    const stored = localStorage.getItem(storageKey)
     if (stored === null) return []
 
     const parsed: unknown = JSON.parse(stored)
@@ -4210,12 +4210,12 @@ function App() {
             {activeNav !== 'خانه' && activeNav !== 'حساب کاربری' ? (
               <SectionPage section={activeNav} role={role} events={events} catalog={catalog} onOpenService={openEventService} onOpenContact={openSupportConversations} contactInfo={contactInfo} walletBalance={demoWalletBalance} />
             ) : displayedActivePage === 'داشبورد' && accountUser ? (
-              <ApiWorkspace key={accountUser.id} page="داشبورد" accountUser={accountUser} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={handleApiConversationOpened} />
+              <ApiWorkspace key={accountUser.id} page="داشبورد" accountUser={accountUser} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={handleApiConversationOpened} WalletAccountsManager={WalletAccountsManager} />
             ) : displayedActivePage === 'داشبورد' ? (
               <Dashboard role={role} range={range} setRange={setRange} search={search} setActivePage={setActivePage} setActiveNav={setActiveNav} walletBalance={demoWalletBalance} demoOrders={demoOrders} />
             ) : ['سفارشات', 'سفارشات چاپ', 'کیف پول', 'گفتگوها', 'کاربران', 'اپراتورها', 'مدیران'].includes(displayedActivePage)
               || displayedActivePage === 'چت همکاران' ? (
-              <ApiWorkspace key={accountUser!.id} page={displayedActivePage} accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={handleApiConversationOpened} />
+              <ApiWorkspace key={accountUser!.id} page={displayedActivePage} accountUser={accountUser!} catalog={catalog} search={search} onNavigate={setActivePage} onProfileUpdated={(profile) => setAccountUser((current) => current ? { ...current, ...profile } : current)} requestedConversationId={requestedConversationId} onConversationOpened={handleApiConversationOpened} WalletAccountsManager={WalletAccountsManager} />
             ) : (
               <PanelPage page={displayedActivePage} role={role} profileImage={profileImages[role] ?? ''} onProfileImageChange={updateProfileImage} search={search} catalog={catalog} events={events} siteStyle={siteStyle} setSiteStyle={updateSiteStyle} colleagueChatSettings={colleagueChatSettings} onSaveColleagueChatSettings={saveColleagueChatSettings} supportPageCode={supportPageCode} onSaveSupportPageCode={saveSupportPageCode} onPreviewSupport={openCustomSupportPreview} onOpenGoftinoSupport={openOnlineSupport} socialNetworks={socialNetworks} socialNetworksRevision={socialNetworksRevision} onSaveSocialNetworks={saveSocialNetworks} contactInfo={contactInfo} contactInfoRevision={contactInfoRevision} onSaveContactInfo={saveContactInfo} printSettings={printSettings} onSavePrintSettings={savePrintSettings} addCategory={addCategory} addService={addService} updateCategory={updateCategory} deleteCategory={deleteCategory} updateService={updateService} deleteService={deleteService} addEvent={addEvent} deleteEvent={deleteEvent} demoOrders={demoOrders} demoPrintOrders={demoPrintOrders} onGetDemoPrintOrderFile={getDemoPrintOrderFile} onUpdateDemoPrintOrderStatus={updateDemoPrintOrderStatus} activeDemoOrderId={activeDemoOrderId} operatorAlertOrderId={operatorAlertOrderId} onStopOperatorAlert={acknowledgeOperatorAlert} onOpenDemoOrder={setActiveDemoOrderId} onSendDemoMessage={sendDemoMessage} onEditDemoMessage={editDemoMessage} onOfferAdditionalService={offerDemoAdditionalService} onStartAdditionalServicePayment={startDemoAdditionalServicePayment} onCompleteAdditionalServicePayment={completeDemoAdditionalServicePayment} onCloseDemoConversation={closeDemoConversation} onDeferDemoConversation={deferDemoConversation} onRateDemoConversation={submitDemoOperatorRating} onCancelDemoOrder={cancelDemoOrder} walletBalance={demoWalletBalance} operatorIds={operatorIds} adminOperators={adminOperators} setAdminOperators={setAdminOperators} blockedServicesByOperator={blockedServicesByOperator} onSaveOperatorBlockedServices={saveOperatorBlockedServices} />
             )}
@@ -6218,8 +6218,9 @@ function SectionPage({
   )
 }
 
-function WalletAccountsManager({ role }: { role: Role }) {
-  const [accounts, setAccounts] = useState(() => loadWalletBankAccounts(role))
+function WalletAccountsManager({ role, storageKey }: { role: Role; storageKey?: string }) {
+  const accountStorageKey = storageKey ?? getWalletBankAccountsStorageKey(role)
+  const [accounts, setAccounts] = useState(() => loadWalletBankAccounts(role, accountStorageKey))
   const [dialog, setDialog] = useState<'list' | 'form' | null>(null)
   const [formReturnTo, setFormReturnTo] = useState<'list' | 'closed'>('closed')
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null)
@@ -6259,7 +6260,7 @@ function WalletAccountsManager({ role }: { role: Role }) {
 
   const persistAccounts = (nextAccounts: WalletBankAccount[]) => {
     try {
-      localStorage.setItem(getWalletBankAccountsStorageKey(role), JSON.stringify(nextAccounts))
+      localStorage.setItem(accountStorageKey, JSON.stringify(nextAccounts))
     } catch (error) {
       console.error('Could not save wallet bank accounts.', error)
       return false

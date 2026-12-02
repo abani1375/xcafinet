@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentType, type FormEvent } from 'react'
 import { apiRequest, apiRequestBlob, type AccountUser } from './api'
 import Icon, { type IconName } from './Icon'
 import './ApiWorkspace.css'
@@ -217,6 +217,7 @@ export default function ApiWorkspace({
   onProfileUpdated,
   requestedConversationId = null,
   onConversationOpened,
+  WalletAccountsManager,
 }: {
   page: string
   accountUser: AccountUser
@@ -229,6 +230,7 @@ export default function ApiWorkspace({
   onProfileUpdated: (profile: Pick<Profile, 'fullName' | 'phone' | 'email'>) => void
   requestedConversationId?: string | null
   onConversationOpened?: (conversationId: string, status: Conversation['status']) => void
+  WalletAccountsManager: ComponentType<{ role: 'user'; storageKey?: string }>
 }) {
   const [error, setError] = useState('')
   const errorMessageRef = useRef<HTMLParagraphElement>(null)
@@ -1570,8 +1572,9 @@ export default function ApiWorkspace({
                 {isCustomer && <button type="button" className="primary-button wallet-topup-button" onClick={() => { setError(''); setWalletDialog('topup') }}><Icon name="plus" size={16} />افزایش موجودی</button>}
                 {isCustomer && <button type="button" className="wallet-history-link" onClick={() => { setError(''); setWalletDialog('withdrawal') }}><Icon name="minus" size={16} />برداشت موجودی</button>}
                 {isAdmin && <button type="button" className="wallet-withdrawal-requests-button" onClick={() => setShowWithdrawalRequests((current) => !current)}>درخواست‌های برداشت{withdrawals.filter((withdrawal) => withdrawal.status === 'PENDING').length > 0 && <span className="wallet-request-alert" aria-label="درخواست‌های در انتظار">!</span>}</button>}
-                <button type="button" className="wallet-history-link" onClick={() => document.getElementById('wallet-transactions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Icon name="receipt" size={16} />مشاهدهٔ تاریخچه تراکنش‌ها</button>
+                {isAdmin && <button type="button" className="wallet-history-link" onClick={() => document.getElementById('wallet-transactions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Icon name="receipt" size={16} />مشاهدهٔ تاریخچه تراکنش‌ها</button>}
               </div>
+              {isCustomer && <WalletAccountsManager key={accountUser.id} role="user" storageKey={`xcafinet-wallet-bank-accounts-user-${accountUser.id}`} />}
               {isAdmin && <p className="wallet-operation-notice">{new Intl.NumberFormat('fa-IR').format(withdrawals.filter((withdrawal) => withdrawal.status === 'PENDING').length)} درخواست در انتظار بررسی</p>}
             </aside>
           </div>
