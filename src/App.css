@@ -15268,7 +15268,7 @@ html.goftino-mobile-fullscreen body {
   }
 }
 
-@media (min-width: 421px) and (max-width: 600px) {
+@media (min-width: 421px) and (max-width: 760px) {
   .app-shell.login-shell {
     position: fixed;
     inset: 0;
@@ -15284,6 +15284,7 @@ html.goftino-mobile-fullscreen body {
     z-index: 10000;
     inset: 0;
     width: 100%;
+    max-width: none;
     min-height: 100dvh;
     margin: 0;
   }
@@ -15389,8 +15390,8 @@ html.goftino-mobile-fullscreen body {
   }
 }
 
-@media (min-width: 421px) and (max-width: 600px) and (max-height: 760px) {
-  .login-page .login-card {
+@media (min-width: 421px) and (max-width: 760px) and (max-height: 760px) {
+  .login-page:not(.login-page-register) .login-card {
     --login-mobile-arc-center: clamp(55px, 12vh, 88px);
     --login-mobile-arc-radius: clamp(110px, 26vh, 180px);
     grid-template-rows:
@@ -15398,16 +15399,16 @@ html.goftino-mobile-fullscreen body {
       minmax(0, calc(100dvh - var(--login-mobile-arc-center) - var(--login-mobile-arc-radius) - 2px));
   }
 
-  .login-page .login-form-panel {
+  .login-page:not(.login-page-register) .login-form-panel {
     min-height: 0;
     padding-top: calc(var(--login-mobile-arc-radius) + 12px);
   }
 }
 
-@media (min-width: 421px) and (max-width: 600px) and (max-height: 650px) {
-  .login-page .login-mobile-showcase-details,
-  .login-page .login-form-footer,
-  .login-page .login-demo-note {
+@media (min-width: 421px) and (max-width: 760px) and (max-height: 650px) {
+  .login-page:not(.login-page-register) .login-mobile-showcase-details,
+  .login-page:not(.login-page-register) .login-form-footer,
+  .login-page:not(.login-page-register) .login-demo-note {
     display: none;
   }
 }
