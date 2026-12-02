@@ -2012,6 +2012,7 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
 
   const isRegisterMode = mode === 'register'
   const isRegistrationForm = isRegisterMode && step === 'contact'
+  const isEmailContact = contact.includes('@') || /[a-z]/i.test(contact)
 
   return (
     <main className={`login-page${step === 'otp' ? ' login-page-otp' : ''}${isRegistrationForm ? ' login-page-register' : ''}`}>
@@ -2155,7 +2156,8 @@ function LoginPage({ theme, onToggleTheme, notice, canReturn, onBack, onLogin }:
                   name="contact"
                   autoComplete="username"
                   inputMode="email"
-                  dir="auto"
+                  className="login-contact-input"
+                  dir={isEmailContact ? 'ltr' : 'rtl'}
                   placeholder="شمارهٔ همراه یا name@example.com"
                   value={contact}
                   onChange={(event) => setContact(event.target.value)}

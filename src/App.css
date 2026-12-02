@@ -14722,6 +14722,14 @@ html.goftino-mobile-fullscreen body {
   transition: border-color .18s ease, box-shadow .18s ease;
 }
 
+.login-contact-input {
+  text-align: right;
+}
+
+.login-contact-input[dir="ltr"] {
+  text-align: left;
+}
+
 .login-field select,
 .login-field textarea {
   width: 100%;
@@ -14910,6 +14918,11 @@ html.goftino-mobile-fullscreen body {
 @media (max-width: 760px) {
   .app-shell.login-shell {
     padding: 20px;
+  }
+
+  .login-page:not(.login-page-register) .login-form-footer,
+  .login-page:not(.login-page-register) .login-demo-note {
+    display: none;
   }
 
   .login-page {
