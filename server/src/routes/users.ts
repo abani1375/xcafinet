@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { AppError, badRequest, forbidden, notFound, unauthorized } from '../errors.js'
 import { normalizeEmail, normalizeIranianPhone } from '../auth.js'
+import { ensureStaffChatRooms } from '../chat-rooms.js'
 
 const profileSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional(),
@@ -331,9 +332,13 @@ export function registerUserRoutes(app: FastifyInstance) {
     const phone = normalizeIranianPhone(body.phone)
     if (!phone) throw badRequest('شمارهٔ همراه معتبر نیست.')
     try {
-      const operator = await app.prisma.user.create({
-        data: { phone, fullName: body.fullName, role: UserRole.OPERATOR, ...(body.email ? { email: body.email } : {}) },
-        select: { id: true, phone: true, email: true, fullName: true, role: true, isActive: true, createdAt: true },
+      const operator = await app.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: { phone, fullName: body.fullName, role: UserRole.OPERATOR, ...(body.email ? { email: body.email } : {}) },
+          select: { id: true, phone: true, email: true, fullName: true, role: true, isActive: true, createdAt: true },
+        })
+        await ensureStaffChatRooms(tx)
+        return created
       })
       return reply.code(201).send(operator)
     } catch (error) {
@@ -365,11 +370,15 @@ export function registerUserRoutes(app: FastifyInstance) {
           const activeAdmins = await tx.user.count({ where: { role: UserRole.ADMIN, isActive: true } })
           if (activeAdmins <= 1) throw badRequest('حداقل یک مدیر فعال باید در سامانه باقی بماند.')
         }
-        return tx.user.update({
+        const updated = await tx.user.update({
           where: { id },
           data: body,
           select: { id: true, role: true, fullName: true, phone: true, isActive: true, updatedAt: true },
         })
+        if (updated.isActive && (updated.role === UserRole.ADMIN || updated.role === UserRole.OPERATOR)) {
+          await ensureStaffChatRooms(tx)
+        }
+        return updated
       }, { isolationLevel: 'Serializable' })
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2034') {

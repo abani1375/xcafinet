@@ -2,6 +2,7 @@ import { OrderStatus, OrderType, PaymentMethod, PaymentStatus, UserRole } from '
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { badRequest, forbidden, notFound, unauthorized } from '../errors.js'
+import { ensureStaffChatRooms } from '../chat-rooms.js'
 import { generateOrderNumber } from './orders.js'
 
 const messageSchema = z.object({
@@ -12,6 +13,31 @@ const messageSchema = z.object({
 
 const chatPollingRateLimit = { max: 600, timeWindow: '1 minute' }
 const customerExitGracePeriodMs = 5 * 60 * 1000
+const staffRoomSyncIntervalMs = 60_000
+const staffRoomSyncState = new WeakMap<object, { lastSyncedAt: number; pending: Promise<void> | null }>()
+
+async function ensureStaffChatRoomsIfNeeded(app: FastifyInstance) {
+  const key = app.prisma as object
+  let state = staffRoomSyncState.get(key)
+  if (!state) {
+    state = { lastSyncedAt: 0, pending: null }
+    staffRoomSyncState.set(key, state)
+  }
+  if (state.pending) {
+    await state.pending
+    return
+  }
+  if (Date.now() - state.lastSyncedAt < staffRoomSyncIntervalMs) return
+
+  const pending = ensureStaffChatRooms(app.prisma)
+  state.pending = pending
+  try {
+    await pending
+    state.lastSyncedAt = Date.now()
+  } finally {
+    state.pending = null
+  }
+}
 
 export function registerChatRoutes(app: FastifyInstance) {
   const customerExitCloseTimer = setInterval(() => {
@@ -37,6 +63,7 @@ export function registerChatRoutes(app: FastifyInstance) {
   }, async (request) => {
     if (!request.auth) throw unauthorized()
     const requesterRole = request.auth.role
+    if (requesterRole !== UserRole.CUSTOMER) await ensureStaffChatRoomsIfNeeded(app)
     const where = requesterRole === UserRole.ADMIN
       ? {}
       : { participants: { some: { userId: request.auth.userId } } }
@@ -157,33 +184,6 @@ export function registerChatRoutes(app: FastifyInstance) {
         participants: { create: { userId: request.auth.userId } },
       },
       select: { id: true, orderId: true, type: true, status: true, createdAt: true },
-    })
-    return reply.code(201).send(conversation)
-  })
-
-  app.post('/api/admin/chat/conversations', {
-    preHandler: [app.authenticate, app.authorize([UserRole.ADMIN])],
-  }, async (request, reply) => {
-    if (!request.auth) throw unauthorized()
-    const body = z.object({
-      type: z.enum(['COLLEAGUE', 'ADMIN_PRIVATE']),
-      participantIds: z.array(z.string().uuid()).min(1).max(10),
-    }).strict().parse(request.body)
-    const participantIds = [...new Set([request.auth.userId, ...body.participantIds])]
-    const participants = await app.prisma.user.findMany({
-      where: { id: { in: participantIds }, isActive: true },
-      select: { id: true, role: true },
-    })
-    if (participants.length !== participantIds.length) throw badRequest('یک یا چند کاربر فعال پیدا نشد.')
-    if (body.type === 'COLLEAGUE' && participants.some((person) => person.role === UserRole.CUSTOMER)) {
-      throw badRequest('گفت‌وگوی همکاران فقط برای مدیران و اپراتورهاست.')
-    }
-    const conversation = await app.prisma.conversation.create({
-      data: {
-        type: body.type,
-        participants: { create: participantIds.map((userId) => ({ userId })) },
-      },
-      select: { id: true, type: true, status: true, createdAt: true },
     })
     return reply.code(201).send(conversation)
   })
@@ -450,6 +450,7 @@ export function registerChatRoutes(app: FastifyInstance) {
       include: { order: { select: { customerId: true, operatorId: true } } },
     })
     if (!conversation) throw notFound('گفت‌وگو پیدا نشد.')
+    if (conversation.type !== 'CUSTOMER_SUPPORT') throw forbidden('وضعیت گفتگوی داخلی قابل تغییر نیست.')
     const participant = await app.prisma.conversationParticipant.findUnique({
       where: { conversationId_userId: { conversationId: id, userId: request.auth.userId } },
       select: { userId: true },

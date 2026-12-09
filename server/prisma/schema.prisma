@@ -301,6 +301,7 @@ model Conversation {
   id        String             @id @default(uuid()) @db.Uuid
   type      ConversationType   @default(CUSTOMER_SUPPORT)
   status    ConversationStatus @default(OPEN)
+  systemKey String?            @unique
   orderId   String?            @unique @db.Uuid
   operatorId String?            @db.Uuid
   customerExitAt DateTime?

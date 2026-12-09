@@ -52,6 +52,7 @@ type Withdrawal = {
 type Conversation = {
   id: string
   type: 'CUSTOMER_SUPPORT' | 'COLLEAGUE' | 'ADMIN_PRIVATE'
+  systemKey: string | null
   status: 'OPEN' | 'DEFERRED' | 'CLOSED'
   operatorId: string | null
   orderId?: string | null
@@ -283,7 +284,6 @@ export default function ApiWorkspace({
   const [customerExitCountdownNow, setCustomerExitCountdownNow] = useState(() => Date.now())
   const [chartDays] = useState(recentTehranDateKeys)
   const [selectedOrderForChat, setSelectedOrderForChat] = useState('')
-  const [participantIds, setParticipantIds] = useState<string[]>([])
   const [newOperator, setNewOperator] = useState({ fullName: '', phone: '', email: '' })
   const [operatorDialogOpen, setOperatorDialogOpen] = useState(false)
   const [rejectionReasons, setRejectionReasons] = useState<Record<string, string>>({})
@@ -312,9 +312,20 @@ export default function ApiWorkspace({
     user.isActive ? 'فعال' : 'غیرفعال',
   ].filter(Boolean).join(' ').toLocaleLowerCase().includes(normalizedSearch))
   const conversationEntries = [...queue.map((conversation) => ({ ...conversation, isQueue: true })), ...conversations.map((conversation) => ({ ...conversation, isQueue: false }))]
-    .filter((conversation) => page === 'چت همکاران' ? conversation.type !== 'CUSTOMER_SUPPORT' : conversation.type === 'CUSTOMER_SUPPORT')
+    .filter((conversation) => page === 'چت همکاران'
+      ? conversation.type === 'COLLEAGUE'
+        ? conversation.systemKey === 'staff:colleague-team'
+        : conversation.type === 'ADMIN_PRIVATE' && conversation.systemKey?.startsWith('staff:manager:') === true
+      : conversation.type === 'CUSTOMER_SUPPORT')
     .filter((conversation) => !isOperator || page === 'چت همکاران' || conversation.status === conversationFilter)
     .filter((conversation) => !normalizedSearch || `${conversation.order?.orderNumber ?? ''} ${conversation.messages?.[0]?.body ?? ''} ${conversation.type}`.toLocaleLowerCase().includes(normalizedSearch))
+    .sort((left, right) => {
+      if (page !== 'چت همکاران') return 0
+      const priority = (conversation: Conversation) => isOperator
+        ? conversation.type === 'ADMIN_PRIVATE' ? 0 : 1
+        : conversation.type === 'COLLEAGUE' ? 0 : 1
+      return priority(left) - priority(right) || (left.systemKey ?? left.id).localeCompare(right.systemKey ?? right.id)
+    })
   const selectedConversation = conversations.find((conversation) => conversation.id === selectedConversationId)
   const customerExitDeadline = isOperator
     && selectedConversation?.type === 'CUSTOMER_SUPPORT'
@@ -459,6 +470,12 @@ export default function ApiWorkspace({
   const reloadConversations = useCallback(async () => {
     const result = await apiRequest<Conversation[]>('/chat/conversations')
     setConversations(result)
+    if (page === 'چت همکاران') {
+      const preferredType = isOperator ? 'ADMIN_PRIVATE' : 'COLLEAGUE'
+      const preferredKey = isOperator ? `staff:manager:${accountUser.id}` : 'staff:colleague-team'
+      const preferredConversation = result.find((conversation) => conversation.type === preferredType && conversation.systemKey === preferredKey)
+      setSelectedConversationId((current) => current || preferredConversation?.id || '')
+    }
     if (isOperator) {
       setCustomerExitCountdownNow(Date.now())
       const available = await apiRequest<Conversation[]>('/operator/chat/queue')
@@ -466,7 +483,7 @@ export default function ApiWorkspace({
     } else {
       setQueue([])
     }
-  }, [isOperator])
+  }, [accountUser.id, isOperator, page])
 
   const selectConversation = useCallback((conversationId: string) => {
     setSelectedConversationId(conversationId)
@@ -538,13 +555,6 @@ export default function ApiWorkspace({
           await reloadWallet()
         } else if (page === 'گفتگوها' || page === 'چت همکاران') {
           await reloadConversations()
-          if (isAdmin && page === 'چت همکاران') {
-            const [operatorsPage, adminsPage] = await Promise.all([
-              apiRequest<ApiPageResponse<AdminUser>>('/admin/users?role=OPERATOR&page=1&pageSize=100'),
-              apiRequest<ApiPageResponse<AdminUser>>('/admin/users?role=ADMIN&page=1&pageSize=100'),
-            ])
-            if (active) setAdminUsers([...operatorsPage.items, ...adminsPage.items].filter((user) => user.id !== accountUser.id))
-          }
         } else if (page === 'حساب من' || page === 'تنظیمات') {
           const result = await apiRequest<Profile>('/me')
           if (active) setProfile(result)
@@ -829,26 +839,6 @@ export default function ApiWorkspace({
     } catch (cause) {
       console.error('Could not create support conversation.', cause)
       setError(messageOf(cause, 'ایجاد گفت‌وگو انجام نشد.'))
-    }
-  }
-
-  const createColleagueConversation = async () => {
-    if (!participantIds.length) {
-      setError('حداقل یک همکار را انتخاب کنید.')
-      return
-    }
-    setError('')
-    try {
-      const conversation = await apiRequest<{ id: string }>('/admin/chat/conversations', {
-        method: 'POST',
-        body: JSON.stringify({ type: 'COLLEAGUE', participantIds }),
-      })
-      await reloadConversations()
-      selectConversation(conversation.id)
-      setParticipantIds([])
-    } catch (cause) {
-      console.error('Could not create colleague conversation.', cause)
-      setError(messageOf(cause, 'ایجاد گفت‌وگوی همکاران انجام نشد.'))
     }
   }
 
@@ -1160,8 +1150,11 @@ export default function ApiWorkspace({
     && ['SUBMITTED', 'UNDER_REVIEW', 'PROCESSING', 'READY_FOR_DELIVERY'].includes(selectedConversationOrder.status)
 
   const renderChatPanel = (className: string) => {
-    const otherParticipant = selectedConversation?.participants?.find((participant) => participant.userId !== accountUser.id)?.user
+    const otherParticipant = selectedConversation?.type === 'ADMIN_PRIVATE'
+      ? selectedConversation.participants?.find((participant) => participant.user.role === (isOperator ? 'ADMIN' : 'OPERATOR'))?.user
+      : selectedConversation?.participants?.find((participant) => participant.userId !== accountUser.id)?.user
     const isColleagueConversation = selectedConversation?.type === 'COLLEAGUE'
+    const isInternalConversation = isColleagueConversation || selectedConversation?.type === 'ADMIN_PRIVATE'
     const customerConversationActive = isCustomer
       && selectedConversation?.type === 'CUSTOMER_SUPPORT'
       && selectedConversation.status === 'OPEN'
@@ -1171,15 +1164,21 @@ export default function ApiWorkspace({
       && !selectedConversation.operatorId
     const displayName = waitingForOperator
       ? 'در حال اتصال به اپراتور'
+      : selectedConversation?.type === 'ADMIN_PRIVATE'
+      ? isOperator ? 'چت مدیریت' : otherParticipant?.fullName || 'اپراتور'
       : otherParticipant?.fullName
-      || (selectedConversation?.type === 'COLLEAGUE' ? 'گفتگوی همکاران' : selectedConversation?.order?.orderNumber || 'پشتیبانی')
+      || (isColleagueConversation ? 'گروه همکاران' : selectedConversation?.order?.orderNumber || 'پشتیبانی')
     return (
-      <section className={`demo-chat-main ${isColleagueConversation ? 'colleague-chat-main' : ''} ${className}`} aria-label="گفتگو">
+      <section className={`demo-chat-main ${isInternalConversation ? 'colleague-chat-main' : ''} ${className}`} aria-label="گفتگو">
         {selectedConversation ? <>
           <header className="demo-chat-header">
             <div className="demo-chat-header-person">
               <span className="demo-chat-avatar" aria-hidden="true">{displayName.trim().charAt(0) || '؟'}</span>
-              <div><h2>{displayName}</h2><p>{selectedConversation.type === 'COLLEAGUE' ? 'گفتگوی داخلی همکاران' : isOperator ? 'گفتگوی کاربر' : waitingForOperator ? 'در حال برقراری ارتباط' : 'اپراتور خدمات'}</p></div>
+              <div><h2>{displayName}</h2><p>{isColleagueConversation
+                ? 'گفتگوی داخلی همکاران'
+                : selectedConversation.type === 'ADMIN_PRIVATE'
+                  ? isOperator ? 'گفتگوی خصوصی با مدیریت' : 'پیام خصوصی با اپراتور'
+                  : isOperator ? 'گفتگوی کاربر' : waitingForOperator ? 'در حال برقراری ارتباط' : 'اپراتور خدمات'}</p></div>
             </div>
             {customerConversationActive
               ? <button type="button" className="demo-chat-close" aria-label="خروج از گفتگو" onClick={() => { setCustomerExitError(''); setCustomerExitDialogOpen(true) }}><Icon name="close" size={19} /></button>
@@ -1207,7 +1206,7 @@ export default function ApiWorkspace({
               )}
             </>
           )}
-          {isOperator && selectedConversation.status !== 'CLOSED' && (
+          {isOperator && selectedConversation.type === 'CUSTOMER_SUPPORT' && selectedConversation.status !== 'CLOSED' && (
             <div className="demo-chat-mobile-operator-actions">
               <div className="demo-chat-mobile-menu-wrap">
                 <button
@@ -1244,17 +1243,21 @@ export default function ApiWorkspace({
           <div className="demo-chat-message-area" aria-live="polite" onClick={(event) => {
             if (!(event.target instanceof Element) || !event.target.closest('.demo-chat-bubble')) setOpenMessageMenuId('')
           }}>
-            <div className="demo-chat-day-separator"><span>{selectedConversation.order ? 'گفتگوی سفارش' : isColleagueConversation ? 'گفتگوی داخلی همکاران' : 'گفتگوی پشتیبانی'}</span></div>
+            <div className="demo-chat-day-separator"><span>{selectedConversation.order
+              ? 'گفتگوی سفارش'
+              : isColleagueConversation
+                ? 'گفتگوی داخلی همکاران'
+                : selectedConversation.type === 'ADMIN_PRIVATE' ? 'گفتگوی خصوصی با مدیریت' : 'گفتگوی پشتیبانی'}</span></div>
             {messages.length ? messages.map((message) => {
               const isMine = message.senderId === accountUser.id
               const isMenuOpen = openMessageMenuId === message.id
               const bubble = <article
-                className={`demo-chat-bubble ${isColleagueConversation ? 'colleague-chat-message' : ''} ${isMine ? 'mine' : ''} ${isMenuOpen ? 'menu-open' : ''}`}
+                className={`demo-chat-bubble ${isInternalConversation ? 'colleague-chat-message' : ''} ${isMine ? 'mine' : ''} ${isMenuOpen ? 'menu-open' : ''}`}
                 key={message.id}
                 aria-label={`پیام ${message.sender.fullName || 'کاربر'}`}
-                onClick={isOperator && !isColleagueConversation ? () => setOpenMessageMenuId((openId) => openId === message.id ? '' : message.id) : undefined}
+                onClick={isOperator && !isInternalConversation ? () => setOpenMessageMenuId((openId) => openId === message.id ? '' : message.id) : undefined}
               >
-                {isOperator && !isColleagueConversation && (
+                {isOperator && !isInternalConversation && (
                   <button type="button" className="demo-chat-message-menu-trigger" aria-label={`گزینه‌های پیام ${message.sender.fullName || 'کاربر'}`} aria-haspopup="menu" aria-expanded={isMenuOpen} onClick={(event) => {
                     event.stopPropagation()
                     setOpenMessageMenuId((openId) => openId === message.id ? '' : message.id)
@@ -1262,16 +1265,16 @@ export default function ApiWorkspace({
                 )}
                 <strong>{message.sender.fullName || (message.sender.role === 'ADMIN' ? 'مدیر' : message.sender.role === 'OPERATOR' ? 'اپراتور' : 'کاربر')}</strong>
                 {message.replyTo && <div className="demo-chat-reply-quote"><strong>پاسخ به {message.replyTo.sender.fullName || 'همکار'}</strong><span>{message.replyTo.body}</span></div>}
-                {message.attachments.map((file) => <div className={`api-chat-file-row ${isColleagueConversation ? 'colleague-chat-file-row' : ''}`} key={file.id}>
-                  <div className={`demo-chat-file ${isColleagueConversation ? 'colleague-chat-file' : ''}`}><span><Icon name="receipt" size={19} /></span><div><b>{file.originalName}</b><small>{new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(file.sizeBytes / 1024)} کیلوبایت · پیوست</small></div></div>
-                  <button type="button" className={isColleagueConversation ? 'colleague-chat-file-download' : 'api-chat-file-download'} aria-label={`دریافت ${file.originalName}`} title="دریافت فایل" onClick={(event) => {
+                {message.attachments.map((file) => <div className={`api-chat-file-row ${isInternalConversation ? 'colleague-chat-file-row' : ''}`} key={file.id}>
+                  <div className={`demo-chat-file ${isInternalConversation ? 'colleague-chat-file' : ''}`}><span><Icon name="receipt" size={19} /></span><div><b>{file.originalName}</b><small>{new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(file.sizeBytes / 1024)} کیلوبایت · پیوست</small></div></div>
+                  <button type="button" className={isInternalConversation ? 'colleague-chat-file-download' : 'api-chat-file-download'} aria-label={`دریافت ${file.originalName}`} title="دریافت فایل" onClick={(event) => {
                     event.stopPropagation()
                     void downloadFile(file.id, file.originalName)
                   }}><Icon name="download" size={17} /></button>
                 </div>)}
                 {message.body && <p>{message.body}</p>}
                 <time dateTime={message.createdAt}>{new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.createdAt))}</time>
-                {isOperator && !isColleagueConversation && isMenuOpen && (
+                {isOperator && !isInternalConversation && isMenuOpen && (
                   <div className="demo-chat-message-menu" role="menu" aria-label="گزینه‌های پیام" onClick={(event) => event.stopPropagation()}>
                     <button type="button" role="menuitem" onClick={() => {
                       setReplyingToMessage(message)
@@ -1284,7 +1287,7 @@ export default function ApiWorkspace({
                   </div>
                 )}
               </article>
-              if (!isColleagueConversation) return bubble
+              if (!isInternalConversation) return bubble
               return <div className={`colleague-chat-message-row ${isMine ? 'mine' : ''}`} key={message.id}>
                 <span className={`colleague-chat-message-avatar ${message.sender.role === 'OPERATOR' ? 'operator' : ''}`} aria-label={message.sender.fullName || 'همکار'}>{message.sender.fullName?.trim().charAt(0) || '؟'}</span>
                 {bubble}
@@ -1656,17 +1659,16 @@ export default function ApiWorkspace({
           <div className="colleague-chat-layout">
             <aside className="panel colleague-chat-list">
               <header className="colleague-chat-list-header"><h2>گفتگوهای داخلی</h2><button type="button" className="wallet-history-link" onClick={() => void reloadConversations()}>تازه‌سازی</button></header>
-              {isAdmin && <form className="api-chat-start-form" onSubmit={(event) => { event.preventDefault(); void createColleagueConversation() }}>
-                <label className="settings-field"><span>انتخاب همکاران</span><select multiple value={participantIds} onChange={(event) => setParticipantIds(Array.from(event.currentTarget.selectedOptions, (option) => option.value))}>{adminUsers.map((user) => <option key={user.id} value={user.id}>{user.fullName || user.phone || user.id} ({user.role === 'ADMIN' ? 'مدیر' : 'اپراتور'})</option>)}</select></label>
-                <button type="submit" className="primary-button">گفتگوی همکاران</button>
-              </form>}
               {conversationEntries.map((conversation) => {
-                const participant = conversation.participants?.find((item) => item.userId !== accountUser.id)?.user
-                const title = conversation.type === 'CUSTOMER_SUPPORT'
-                  ? participant?.fullName || conversation.order?.orderNumber || 'گفتگوی پشتیبانی'
-                  : conversation.order?.orderNumber || 'گفتگوی همکاران'
+                const participant = conversation.type === 'ADMIN_PRIVATE'
+                  ? conversation.participants?.find((item) => item.user.role === (isOperator ? 'ADMIN' : 'OPERATOR'))?.user
+                  : conversation.participants?.find((item) => item.userId !== accountUser.id)?.user
+                const title = conversation.type === 'ADMIN_PRIVATE'
+                  ? isOperator ? 'چت مدیریت' : participant?.fullName || 'اپراتور'
+                  : conversation.type === 'COLLEAGUE' ? 'گروه همکاران'
+                    : participant?.fullName || conversation.order?.orderNumber || 'گفتگوی پشتیبانی'
                 return <button type="button" key={`${conversation.id}-${conversation.isQueue ? 'queue' : 'joined'}`} className={`colleague-chat-room ${selectedConversationId === conversation.id ? 'active' : ''}`} onClick={() => conversation.isQueue ? void joinConversation(conversation.id) : isCustomer ? void openCustomerConversation(conversation) : selectConversation(conversation.id)}>
-                  <span className="colleague-chat-room-avatar"><Icon name={conversation.type === 'CUSTOMER_SUPPORT' ? 'support' : 'users'} size={19} /></span><span className="colleague-chat-room-copy"><strong>{title}</strong><small>{conversation.messages?.[0]?.body || 'هنوز پیامی ارسال نشده'}</small></span><time>{conversation.status === 'OPEN' ? 'باز' : conversation.status === 'DEFERRED' ? 'تعویق' : 'بسته'}</time>
+                  <span className={`colleague-chat-room-avatar ${conversation.type === 'ADMIN_PRIVATE' ? 'manager' : ''}`}><Icon name={conversation.type === 'ADMIN_PRIVATE' ? 'support' : conversation.type === 'CUSTOMER_SUPPORT' ? 'support' : 'users'} size={19} /></span><span className="colleague-chat-room-copy"><strong>{title}</strong><small>{conversation.messages?.[0]?.body || (conversation.type === 'ADMIN_PRIVATE' ? 'پیام خصوصی با مدیریت' : 'هنوز پیامی ارسال نشده')}</small></span><time>{conversation.type === 'COLLEAGUE' || conversation.type === 'ADMIN_PRIVATE' ? 'ثابت' : conversation.status === 'OPEN' ? 'باز' : conversation.status === 'DEFERRED' ? 'تعویق' : 'بسته'}</time>
                 </button>
               })}
               {!conversationEntries.length && <p className="demo-chat-empty">گفتگویی برای نمایش وجود ندارد.</p>}
@@ -1704,7 +1706,7 @@ export default function ApiWorkspace({
               <section ref={chatDialogRef} tabIndex={-1} className={`demo-chat-dialog ${isOperator ? 'operator-chat-layout' : 'user-chat-layout'}`} role="dialog" aria-modal="true" aria-label="گفتگوی پشتیبانی" onMouseDown={(event) => event.stopPropagation()}>
                 <aside className="demo-chat-sidebar">
                   {isOperator && <header className="demo-sidebar-header">امکانات و جزئیات</header>}
-                  {isOperator && selectedConversation.status !== 'CLOSED' && <>
+                  {isOperator && selectedConversation.type === 'CUSTOMER_SUPPORT' && selectedConversation.status !== 'CLOSED' && <>
                     <div className="demo-sidebar-actions">
                       <button type="button" onClick={() => messageFileInputRef.current?.click()}><Icon name="paperclip" size={16} /> ارسال مدارک مشتری</button>
                       {canOfferAdditionalService && <button type="button" onClick={() => { setServiceOfferError(''); setServiceSearch(''); setServicePickerOpen(true) }}><Icon name="plus" size={16} /> افزودن خدمت</button>}
@@ -1745,7 +1747,7 @@ export default function ApiWorkspace({
                     </dl>
                   </section>}
                   {canCancelConversationOrder && selectedConversationOrder && <button type="button" className="demo-sidebar-cancel" onClick={() => { setCancelError(''); setCancelDialogOrder(selectedConversationOrder) }}>انصراف از خدمت</button>}
-                  {isOperator && selectedConversation.status !== 'CLOSED' && <div className="demo-sidebar-conversation-actions">
+                  {isOperator && selectedConversation.type === 'CUSTOMER_SUPPORT' && selectedConversation.status !== 'CLOSED' && <div className="demo-sidebar-conversation-actions">
                     <button type="button" className="demo-sidebar-defer" onClick={() => void setConversationStatus(selectedConversation.status === 'DEFERRED' ? 'OPEN' : 'DEFERRED')}>{selectedConversation.status === 'DEFERRED' ? 'بازگرداندن به گفتگوهای جاری' : 'موکول کردن گفتگو'}</button>
                     {selectedConversation.status !== 'DEFERRED' && <button type="button" className="demo-sidebar-complete" onClick={() => void setConversationStatus('CLOSED')}>بستن گفتگو</button>}
                   </div>}

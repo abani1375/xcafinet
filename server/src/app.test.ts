@@ -44,6 +44,8 @@ test('builds the API with health and catalog routes registered', async (t) => {
   const additionalServiceConversationId = '923e4567-e89b-42d3-a456-426614174000'
   const manyFileConversationId = 'a23e4567-e89b-42d3-a456-426614174000'
   const customerExitConversationId = 'd23e4567-e89b-42d3-a456-426614174000'
+  const lockedStaffConversationId = 'e23e4567-e89b-42d3-a456-426614174000'
+  const registeredOperatorId = '723e4567-e89b-42d3-a456-426614174000'
   const manyMessageFileIds = [
     'b23e4567-e89b-42d3-a456-426614174001',
     'b23e4567-e89b-42d3-a456-426614174002',
@@ -85,6 +87,8 @@ test('builds the API with health and catalog routes registered', async (t) => {
   let lastOperatorQueueScope: Record<string, unknown> | null = null
   let lastConversationInclude: unknown = null
   let chatConversationRows: Record<string, unknown>[] = []
+  const systemChatRooms = new Map<string, { id: string }>()
+  const systemChatParticipants = new Set<string>()
   const customerExitState: { at: Date | null } = { at: null }
   let customerExitConversationStatus = 'OPEN'
   let linkedMessageFileCount = 0
@@ -182,7 +186,20 @@ test('builds the API with health and catalog routes registered', async (t) => {
       }),
     },
     conversation: {
+      upsert: async ({ where, create }: {
+        where: { systemKey: string }
+        create: { type: string; participants: { create: Array<{ userId: string }> } }
+      }) => {
+        let room = systemChatRooms.get(where.systemKey)
+        if (!room) {
+          room = { id: `system-room-${systemChatRooms.size + 1}` }
+          systemChatRooms.set(where.systemKey, room)
+          create.participants.create.forEach(({ userId }) => systemChatParticipants.add(`${room!.id}:${userId}`))
+        }
+        return room
+      },
       findMany: async ({ where, include }: { where: Record<string, unknown>; include?: unknown }) => {
+        if ('systemKey' in where) return [...systemChatRooms.values()]
         lastOperatorQueueScope = where
         lastConversationInclude = include
         return chatConversationRows
@@ -197,6 +214,14 @@ test('builds the API with health and catalog routes registered', async (t) => {
             type: 'CUSTOMER_SUPPORT',
             status: customerExitConversationStatus,
             operatorId: 'operator-1',
+            order: null,
+          }
+        : where.id === lockedStaffConversationId
+          ? {
+            id: lockedStaffConversationId,
+            type: 'COLLEAGUE',
+            status: 'OPEN',
+            operatorId: null,
             order: null,
           }
         : where.id === additionalServiceConversationId
@@ -231,18 +256,28 @@ test('builds the API with health and catalog routes registered', async (t) => {
       },
     },
     conversationParticipant: {
+      deleteMany: async () => ({ count: 0 }),
+      createMany: async ({ data }: { data: Array<{ conversationId: string; userId: string }> }) => {
+        data.forEach(({ conversationId, userId }) => systemChatParticipants.add(`${conversationId}:${userId}`))
+        return { count: data.length }
+      },
       upsert: async ({ create }: { create: { conversationId: string; userId: string } }) => create,
       findUnique: async ({ where }: { where: { conversationId_userId: { conversationId: string; userId: string } } }) => (
-        [manyFileConversationId, customerExitConversationId].includes(where.conversationId_userId.conversationId)
+        [manyFileConversationId, customerExitConversationId, lockedStaffConversationId].includes(where.conversationId_userId.conversationId)
           ? { userId: where.conversationId_userId.userId }
           : null
       ),
     },
     user: {
+      findMany: async () => [
+        { id: 'admin-1', role: 'ADMIN' },
+        { id: 'operator-1', role: 'OPERATOR' },
+        ...(createdOperator ? [{ id: registeredOperatorId, role: 'OPERATOR' }] : []),
+      ],
       create: async ({ data }: { data: { phone: string; email?: string; fullName: string; role: string } }) => {
         createdOperator = data
         return {
-          id: '723e4567-e89b-42d3-a456-426614174000',
+          id: registeredOperatorId,
           ...data,
           isActive: true,
           createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -366,6 +401,13 @@ test('builds the API with health and catalog routes registered', async (t) => {
       email: 'operator@example.com',
       role: 'OPERATOR',
     })
+    const teamRoom = systemChatRooms.get('staff:colleague-team')
+    const newOperatorManagerRoom = systemChatRooms.get(`staff:manager:${registeredOperatorId}`)
+    assert.ok(teamRoom)
+    assert.ok(newOperatorManagerRoom)
+    assert.ok(systemChatParticipants.has(`${teamRoom.id}:${registeredOperatorId}`))
+    assert.ok(systemChatParticipants.has(`${newOperatorManagerRoom.id}:${registeredOperatorId}`))
+    assert.ok(systemChatParticipants.has(`${newOperatorManagerRoom.id}:admin-1`))
 
     const savedGateway = await app.inject({
       method: 'PUT',
@@ -632,6 +674,14 @@ test('builds the API with health and catalog routes registered', async (t) => {
     assert.equal(operatorDefersConversation.statusCode, 200)
     assert.equal(customerExitConversationStatus, 'DEFERRED')
     assert.equal(customerExitState.at, null)
+
+    const adminCannotChangeFixedStaffChat = await app.inject({
+      method: 'PATCH',
+      url: `/api/chat/conversations/${lockedStaffConversationId}/status`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { status: 'CLOSED' },
+    })
+    assert.equal(adminCannotChangeFixedStaffChat.statusCode, 403)
 
     const customerExitsDeferredConversation = await app.inject({
       method: 'PATCH',
